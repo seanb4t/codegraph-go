@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -77,11 +78,14 @@ func serveReconcile(indexRoot string, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
-	stats, err := indexer.Sync(indexRoot, paths.Store, indexer.Options{Quiet: true})
+	stats, err := runSync(indexRoot, paths.Store, indexer.Options{Quiet: true})
 	if err == nil {
 		warnFullIndex(stderr, paths.Store, stats)
 		return nil
 	}
+	// The store may be locked after the clean-up ran, so the warning
+	// comes before the check for the lock.
+	warnSweep(stderr, stats.SweepErr)
 	if !errors.Is(err, graphstore.ErrStoreLocked) {
 		return err
 	}
@@ -106,7 +110,8 @@ func worktreeIndexOff(flag bool) bool {
 // own with wtindex.Prepare and resolves the roots again. A build that
 // Prepare leaves pending is returned for serveWatchStart to finish, and
 // the roots stay borrowed meanwhile. When Prepare fails, one stderr line
-// says why and the roots stay borrowed.
+// says why, one warning line follows for each seed directory that it found
+// and did not remove, and the roots stay borrowed.
 func servePrepareIndex(ctx context.Context, start string, optOut bool, lim wtindex.Limits, stderr io.Writer) (indexRoot, confineRoot string, hasIndex bool, pending *wtindex.Build, err error) {
 	indexRoot, confineRoot, hasIndex, err = serveServerPaths(start)
 	if err != nil || !hasIndex || optOut {
@@ -118,7 +123,11 @@ func servePrepareIndex(ctx context.Context, start string, optOut bool, lim wtind
 	}
 	b, prepErr := wtindex.Prepare(ctx, m.WorktreeRoot, indexRoot, lim)
 	if prepErr != nil {
-		fmt.Fprintf(stderr, "codegraph serve: could not make an index for the worktree %s, using the index in %s: %v\n", m.WorktreeRoot, indexRoot, prepErr)
+		var sweepErr error
+		if b != nil {
+			sweepErr = b.SweepErr
+		}
+		warnWorktreeFailure(stderr, m.WorktreeRoot, indexRoot, prepErr, sweepErr)
 		return indexRoot, confineRoot, hasIndex, nil, nil
 	}
 	if !b.Ready {
@@ -127,6 +136,22 @@ func servePrepareIndex(ctx context.Context, start string, optOut bool, lim wtind
 	warnWorktreeBuild(stderr, b)
 	indexRoot, confineRoot, hasIndex, err = serveServerPaths(start)
 	return indexRoot, confineRoot, hasIndex, nil, err
+}
+
+// warnWorktreeFailure prints the line that says why no index was made for
+// the worktree at worktree, and that the index in using stays in use. The
+// paths and the text of the error go through the display sanitizer, and an
+// error that joins several errors prints them on that one line, apart with
+// "; ". Then it prints one warning for each seed directory that Prepare found
+// and did not remove (sweepErr).
+func warnWorktreeFailure(stderr io.Writer, worktree, using string, err, sweepErr error) {
+	var causes []string
+	for _, e := range leaves(err) {
+		causes = append(causes, sanitizePathForDisplay(e.Error()))
+	}
+	fmt.Fprintf(stderr, "codegraph serve: could not make an index for the worktree %s, using the index in %s: %s\n",
+		sanitizePathForDisplay(worktree), sanitizePathForDisplay(using), strings.Join(causes, "; "))
+	warnSweep(stderr, sweepErr)
 }
 
 // warnWorktreeBuild prints the warnings of a worktree index that is in
@@ -216,7 +241,7 @@ func serveWatchStart(
 			fmt.Fprintf(stderr, "codegraph serve: building an index for the worktree %s in the background (%s)\n", pending.WorktreeRoot(), why)
 			if err := pending.Finish(watchCtx); err != nil {
 				if !errors.Is(err, context.Canceled) {
-					fmt.Fprintf(stderr, "codegraph serve: could not make an index for the worktree %s, using the index in %s: %v\n", pending.WorktreeRoot(), repoPath, err)
+					warnWorktreeFailure(stderr, pending.WorktreeRoot(), repoPath, err, pending.SweepErr)
 				}
 				return
 			}

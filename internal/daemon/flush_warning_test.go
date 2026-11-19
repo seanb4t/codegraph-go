@@ -37,7 +37,7 @@ func TestFlushLogsTheWarningsOfASyncThatRanAFullIndex(t *testing.T) {
 		t.Errorf("the log holds a raw escape character: %q", logged.String())
 	}
 	for _, want := range []string{
-		"a full index of " + strconv.Quote(d.start.Store) + ` left scratch directories: "sweep\x1b[31m-err"`,
+		"scratch directories stay beside " + strconv.Quote(d.start.Store) + `: "sweep\x1b[31m-err"`,
 		"could not read the prior coverage generation of " + strconv.Quote(d.start.Store) + `: "prior-err"; rebuilding with floor 0`,
 		"the new index is in place at " + strconv.Quote(d.start.Store) + `, but a later step failed: "after-err"`,
 	} {

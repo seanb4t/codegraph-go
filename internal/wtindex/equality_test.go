@@ -224,9 +224,10 @@ func TestFinishReportsASeedDirectoryThatStaysWhenItYieldsToAnIndex(t *testing.T)
 	}
 }
 
-// TestFinishErrorHoldsTheSweepErrorOfPrepare checks that a build that fails
-// still tells the caller which old seed directories Prepare found.
-func TestFinishErrorHoldsTheSweepErrorOfPrepare(t *testing.T) {
+// TestFinishKeepsTheSweepErrorOfPrepareApartFromItsError checks that a build
+// that fails does not put the old seed directories that Prepare found into
+// its error, and that the Build still holds them.
+func TestFinishKeepsTheSweepErrorOfPrepareApartFromItsError(t *testing.T) {
 	b, wt := pendingBuildWith(t, map[string]string{filepath.Join(seedPrefix+"123", lockName): ""})
 	old := filepath.Join(wt, seedPrefix+"123")
 	b.lim.SeededFraction = 0
@@ -239,17 +240,18 @@ func TestFinishErrorHoldsTheSweepErrorOfPrepare(t *testing.T) {
 
 	err := b.Finish(context.Background())
 
-	if !errors.Is(err, errBuild) {
-		t.Fatalf("Finish = %v, want the error of the build", err)
+	if !errors.Is(err, errBuild) || strings.Contains(err.Error(), old) {
+		t.Errorf("Finish = %v, want the error of the build alone", err)
 	}
-	if !strings.Contains(err.Error(), old) {
-		t.Errorf("Finish = %v, want an error that names %s", err, old)
+	if b.SweepErr == nil || !strings.Contains(b.SweepErr.Error(), old) {
+		t.Errorf("Build.SweepErr = %v, want an error that names %s", b.SweepErr, old)
 	}
 }
 
-// TestPrepareErrorHoldsTheSweepError checks the path where the seed
-// directory cannot be made.
-func TestPrepareErrorHoldsTheSweepError(t *testing.T) {
+// TestPrepareReturnsTheSweepErrorWithItsError checks the path where the seed
+// directory cannot be made: the error does not hold the old seed
+// directories, and the Build that comes with it does.
+func TestPrepareReturnsTheSweepErrorWithItsError(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("a process that runs as root ignores directory permissions")
 	}
@@ -261,10 +263,114 @@ func TestPrepareErrorHoldsTheSweepError(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = os.Chmod(wt, 0o755) })
 
-	_, err := Prepare(context.Background(), wt, mainRoot, testLimits)
+	b, err := Prepare(context.Background(), wt, mainRoot, testLimits)
 
-	if err == nil || !strings.Contains(err.Error(), old) {
-		t.Fatalf("Prepare = %v, want an error that names %s", err, old)
+	if err == nil || strings.Contains(err.Error(), old) {
+		t.Fatalf("Prepare = %v, want an error that does not hold %s", err, old)
+	}
+	if b == nil || b.SweepErr == nil || !strings.Contains(b.SweepErr.Error(), old) {
+		t.Fatalf("Prepare returned the Build %+v, want SweepErr to name %s", b, old)
+	}
+}
+
+// failToRemoveSeed makes the root of the worktree read-only when it runs, so
+// that the seed directory that exists by then can be emptied but not
+// removed. It is called from a stub in the middle of Prepare or Finish.
+func failToRemoveSeed(t *testing.T, wt string) {
+	t.Helper()
+	if err := os.Chmod(wt, 0o555); err != nil {
+		t.Errorf("Chmod: %v", err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(wt, 0o755) })
+}
+
+// TestPreparedErrorsHoldTheFailedRemovalOfTheSeedDirectory checks each path
+// where Prepare or Finish fails and removes the seed directory: the removal
+// error is part of the error that comes back, and the old seed directories
+// that Prepare found are in the SweepErr of the Build, not in the error.
+func TestPreparedErrorsHoldTheFailedRemovalOfTheSeedDirectory(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("a process that runs as root ignores directory permissions")
+	}
+	errInjected := errors.New("injected error")
+	oldSeed := map[string]string{filepath.Join(seedPrefix+"123", lockName): ""}
+	fixture := func(t *testing.T) (mainRoot, wt string) {
+		mainRoot, wt = worktreeFixture(t, map[string]string{"base.go": "package wt\n\nfunc Base() {}\n"})
+		writeFiles(t, wt, oldSeed)
+		return mainRoot, wt
+	}
+	for _, tc := range []struct {
+		name string
+		// run makes the failure and returns the Build and the error of
+		// Prepare or Finish.
+		run func(t *testing.T) (wt string, b *Build, err error)
+		// want is the error that comes with the removal error.
+		want error
+	}{
+		{"the copy of the index fails", func(t *testing.T) (string, *Build, error) {
+			mainRoot, wt := fixture(t)
+			orig := sameDevice
+			sameDevice = func(string, string) (bool, error) {
+				failToRemoveSeed(t, wt)
+				return false, errInjected
+			}
+			t.Cleanup(func() { sameDevice = orig })
+			b, err := Prepare(context.Background(), wt, mainRoot, testLimits)
+			return wt, b, err
+		}, errInjected},
+		{"the sync of the copy fails", func(t *testing.T) (string, *Build, error) {
+			mainRoot, wt := fixture(t)
+			orig := syncIndex
+			syncIndex = func(string, string, indexer.Options) (indexer.Stats, error) {
+				failToRemoveSeed(t, wt)
+				return indexer.Stats{}, errInjected
+			}
+			t.Cleanup(func() { syncIndex = orig })
+			b, err := Prepare(context.Background(), wt, mainRoot, testLimits)
+			return wt, b, err
+		}, errInjected},
+		{"the context ends before the index is placed", func(t *testing.T) (string, *Build, error) {
+			mainRoot, wt := fixture(t)
+			ctx, cancel := context.WithCancel(context.Background())
+			orig := syncIndex
+			syncIndex = func(string, string, indexer.Options) (indexer.Stats, error) {
+				failToRemoveSeed(t, wt)
+				cancel()
+				return indexer.Stats{}, nil
+			}
+			t.Cleanup(func() { syncIndex = orig })
+			b, err := Prepare(ctx, wt, mainRoot, testLimits)
+			return wt, b, err
+		}, context.Canceled},
+		{"the build of Finish fails", func(t *testing.T) (string, *Build, error) {
+			b, wt := pendingBuildWith(t, oldSeed)
+			b.lim.SeededFraction = 0
+			orig := fullIndex
+			fullIndex = func(string, string, indexer.Options) (indexer.Stats, error) {
+				failToRemoveSeed(t, wt)
+				return indexer.Stats{}, errInjected
+			}
+			t.Cleanup(func() { fullIndex = orig })
+			return wt, b, b.Finish(context.Background())
+		}, errInjected},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			wt, b, err := tc.run(t)
+
+			if !errors.Is(err, tc.want) {
+				t.Fatalf("error = %v, want it to hold %v", err, tc.want)
+			}
+			if !strings.Contains(err.Error(), "codegraph could not remove "+filepath.Join(wt, seedPrefix)) {
+				t.Errorf("error = %v, want it to hold the failed removal of a seed directory under %s", err, wt)
+			}
+			old := filepath.Join(wt, seedPrefix+"123")
+			if strings.Contains(err.Error(), old) {
+				t.Errorf("error = %v, want it not to hold the old seed directory %s", err, old)
+			}
+			if b == nil || b.SweepErr == nil || !strings.Contains(b.SweepErr.Error(), old) {
+				t.Errorf("the Build is %+v, want SweepErr to name %s", b, old)
+			}
+		})
 	}
 }
 

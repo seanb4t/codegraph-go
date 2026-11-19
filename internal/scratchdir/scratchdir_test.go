@@ -243,7 +243,7 @@ func TestSweepInASharedParent(t *testing.T) {
 			t.Errorf("Sweep removed %s", f)
 		}
 	}
-	for _, want := range []string{"remove it by hand if it is not yours", "codegraph left"} {
+	for _, want := range []string{"remove it by hand if it is not yours", "codegraph did not remove"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("the error does not contain %q: %v", want, err)
 		}
@@ -370,6 +370,71 @@ func TestSweepReportsALeftoverThatStays(t *testing.T) {
 	}
 	if !exists(t, filepath.Join(dir, "sub", "data")) {
 		t.Errorf("the leftover lost a file that Sweep could not remove")
+	}
+}
+
+// TestSweepGivesEachEntryItCannotRemoveAnErrorOfItsOwn checks that the error
+// of a leftover that cannot be emptied is a join with one complete error for
+// each entry, and that each one names its path once and holds no newline.
+// The entry is the top entry of the directory that fails.
+func TestSweepGivesEachEntryItCannotRemoveAnErrorOfItsOwn(t *testing.T) {
+	skipAsRoot(t)
+	parent := t.TempDir()
+	dir := filepath.Join(parent, testPrefix+"1")
+	write(t, filepath.Join(dir, LockName), "")
+	for _, sub := range []string{"sub1", "sub2"} {
+		write(t, filepath.Join(dir, sub, "data"), "data")
+		// A directory without the write bit keeps its entries.
+		if err := os.Chmod(filepath.Join(dir, sub), 0o555); err != nil {
+			t.Fatal(err)
+		}
+		sub := sub
+		t.Cleanup(func() { _ = os.Chmod(filepath.Join(dir, sub), 0o755) })
+	}
+
+	err := Sweep(parent, testPrefix, PrivateParent)
+
+	parts := joinedErrors(err)
+	if len(parts) != 2 {
+		t.Fatalf("Sweep = %v, want a join of two errors", err)
+	}
+	for i, e := range parts {
+		text := e.Error()
+		path := filepath.Join(dir, []string{"sub1", "sub2"}[i])
+		if strings.Contains(text, "\n") || strings.Count(text, dir) != 1 || !strings.Contains(text, path) || !strings.HasSuffix(text, "remove it by hand") {
+			t.Errorf("error %d = %q, want one line that names %s once and ends by saying to remove it by hand", i, text, path)
+		}
+	}
+	if !exists(t, dir) {
+		t.Errorf("Sweep removed a directory that it could not empty")
+	}
+}
+
+// joinedErrors returns the errors that err joins, flattened, or err itself.
+func joinedErrors(err error) []error {
+	joined, ok := err.(interface{ Unwrap() []error })
+	if !ok {
+		return []error{err}
+	}
+	var out []error
+	for _, e := range joined.Unwrap() {
+		out = append(out, joinedErrors(e)...)
+	}
+	return out
+}
+
+func TestSweepReportsAParentThatCannotBeRead(t *testing.T) {
+	skipAsRoot(t)
+	parent := t.TempDir()
+	if err := os.Chmod(parent, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(parent, 0o755) })
+
+	err := Sweep(parent, testPrefix, PrivateParent)
+
+	if err == nil || strings.Count(err.Error(), parent) != 1 || strings.Contains(err.Error(), "scratchdir:") {
+		t.Fatalf("Sweep = %v, want an error that names %s once", err, parent)
 	}
 }
 

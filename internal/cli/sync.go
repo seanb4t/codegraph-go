@@ -16,6 +16,10 @@ import (
 // from-scratch rebuild. Mirrors newIndexCmd exactly: requires .codegraph/
 // to already exist (ErrNotInitialized otherwise, directing the user to
 // `codegraph init` first), same --quiet/--verbose flags (D-01b).
+// runSync is indexer.Sync. A test replaces it to give `sync` and the startup
+// sync of `serve` the stats of a sync that left directories and then failed.
+var runSync = indexer.Sync
+
 func newSyncCmd() *cobra.Command {
 	var quiet, verbose bool
 	var workers int
@@ -47,7 +51,7 @@ func newSyncCmd() *cobra.Command {
 			// indexer.Sync error.
 			defer startProgress(quiet, "syncing")()
 
-			stats, err := indexer.Sync(root, storeDir, indexer.Options{
+			stats, err := runSync(root, storeDir, indexer.Options{
 				Workers: workers,
 				Verbose: verbose,
 				Quiet:   quiet,

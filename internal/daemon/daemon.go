@@ -544,7 +544,7 @@ func (d *Daemon) flush(_ map[string]struct{}) error {
 		log.Printf("daemon: sync: could not read the prior coverage generation of %q: %q; rebuilding with floor 0", d.start.Store, stats.PriorGenerationErr.Error())
 	}
 	if stats.SweepErr != nil {
-		log.Printf("daemon: sync: a full index of %q left scratch directories: %q", d.start.Store, stats.SweepErr.Error())
+		log.Printf("daemon: sync: scratch directories stay beside %q: %q", d.start.Store, stats.SweepErr.Error())
 	}
 	if stats.AfterReplaceErr != nil {
 		log.Printf("daemon: sync: the new index is in place at %q, but a later step failed: %q", d.start.Store, stats.AfterReplaceErr.Error())

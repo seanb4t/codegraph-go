@@ -4,12 +4,15 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/seanb4t/codegraph-go/internal/graphstore"
 	"github.com/seanb4t/codegraph-go/internal/indexer"
 	"github.com/seanb4t/codegraph-go/internal/wtindex"
 )
@@ -113,7 +116,7 @@ func linkedStoreRepo(t *testing.T) (root, shaped string) {
 
 func requireNamedAndKept(t *testing.T, stderr string, shaped string) {
 	t.Helper()
-	for _, want := range []string{"warning: codegraph left " + shaped + ", which has the name of a scratch directory", "remove it by hand if it is not yours"} {
+	for _, want := range []string{"warning: codegraph did not remove " + shaped + ", which has the name of a scratch directory", "remove it by hand if it is not yours"} {
 		if !strings.Contains(stderr, want) {
 			t.Errorf("stderr %q does not contain %q", stderr, want)
 		}
@@ -178,7 +181,7 @@ func TestServePrepareIndexWarnsOfAnOldSeedDirectory(t *testing.T) {
 	if err != nil || !hasIndex || pending != nil {
 		t.Fatalf("servePrepareIndex = hasIndex %v, pending %v, err %v; want a ready worktree index", hasIndex, pending, err)
 	}
-	if !strings.Contains(stderr.String(), "warning: codegraph left "+old+", which has the name of a scratch directory") {
+	if !strings.Contains(stderr.String(), "warning: codegraph did not remove "+old+", which has the name of a scratch directory") {
 		t.Errorf("stderr = %q, want a warning that names %s", stderr.String(), old)
 	}
 	if _, err := os.Stat(filepath.Join(old, ".lock")); err != nil {
@@ -216,7 +219,7 @@ func TestServeWatchStartWarnsAfterAPendingWorktreeBuild(t *testing.T) {
 	if err != nil || !hasIndex || pending == nil {
 		t.Fatalf("servePrepareIndex = hasIndex %v, pending %v, err %v; want a pending build", hasIndex, pending, err)
 	}
-	if strings.Contains(prepared.String(), "codegraph left") {
+	if strings.Contains(prepared.String(), "codegraph did not remove") {
 		t.Fatalf("Prepare printed the warning of a build that is still pending: %q", prepared.String())
 	}
 	stderr := newSyncWriter()
@@ -232,11 +235,11 @@ func TestServeWatchStartWarnsAfterAPendingWorktreeBuild(t *testing.T) {
 
 	out := stderr.String()
 	ready := strings.Index(out, "is ready")
-	warning := strings.Index(out, "warning: codegraph left "+old+", which has the name of a scratch directory")
+	warning := strings.Index(out, "warning: codegraph did not remove "+old+", which has the name of a scratch directory")
 	if ready < 0 || warning < ready {
 		t.Errorf("stderr = %q, want the warning about %s after the line that says the index is ready", out, old)
 	}
-	if strings.Count(out, "codegraph left") != 1 {
+	if strings.Count(out, "codegraph did not remove") != 1 {
 		t.Errorf("stderr = %q, want the warning once", out)
 	}
 }
@@ -277,5 +280,210 @@ func TestInitWarnsOfWhatAFailedFullIndexLeft(t *testing.T) {
 	}
 	if !strings.Contains(stderr, "warning: left-dir\n") {
 		t.Errorf("stderr %q does not contain the clean-up warning", stderr)
+	}
+}
+
+// initializedDir returns a copy of the fixture with an empty .codegraph/store,
+// so that `index` and `sync` accept it. The tests below replace the full index
+// and the sync, so the store stays empty.
+func initializedDir(t *testing.T) string {
+	t.Helper()
+	dir := copyFixture(t)
+	if err := os.MkdirAll(filepath.Join(dir, codegraphDirName, storeDirName), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+func TestLeavesSplitsOnlyAJoin(t *testing.T) {
+	a, b := errors.New("a-text"), errors.New("b-text")
+	for _, tc := range []struct {
+		name string
+		err  error
+		want []string
+	}{
+		{"nil", nil, nil},
+		{"one error", a, []string{"a-text"}},
+		{"a join", errors.Join(a, b), []string{"a-text", "b-text"}},
+		{"nested joins", errors.Join(a, errors.Join(b, errors.New("c-text"))), []string{"a-text", "b-text", "c-text"}},
+		{"two errors that fmt.Errorf wraps in one sentence", fmt.Errorf("%w: %w", a, b), []string{"a-text: b-text"}},
+		{"one error that wraps another", fmt.Errorf("outer: %w", a), []string{"outer: a-text"}},
+		{"a text with a newline", errors.New("a-text\nwarning: forged"), []string{"a-text\nwarning: forged"}},
+	} {
+		var got []string
+		for _, e := range leaves(tc.err) {
+			got = append(got, e.Error())
+		}
+		if !slices.Equal(got, tc.want) {
+			t.Errorf("%s: leaves = %q, want %q", tc.name, got, tc.want)
+		}
+	}
+
+	// The printer gives each of them one line, and the escaped newline of a
+	// forged text does not make a line.
+	var stderr bytes.Buffer
+	warnFullIndex(&stderr, "/store", indexer.Stats{
+		AfterReplaceErr: fmt.Errorf("%w: %w", a, b),
+		SweepErr:        errors.New("dir\nwarning: forged"),
+	})
+	lines := strings.Split(strings.TrimSpace(stderr.String()), "\n")
+	if len(lines) != 2 || strings.Count(stderr.String(), "warning: forged") != 1 || !strings.HasPrefix(lines[0], "warning: dir<U+000A>warning: forged") ||
+		lines[1] != "warning: the new index is in place at /store, but a later step failed: a-text: b-text" {
+		t.Errorf("the warnings are %q, want two lines and no forged line", stderr.String())
+	}
+}
+
+func TestIndexWarnsOfWhatAFailedFullIndexLeft(t *testing.T) {
+	for name, errRun := range map[string]error{
+		"a failure":      errors.New("injected run error"),
+		"a locked store": fmt.Errorf("%w: injected", graphstore.ErrStoreLocked),
+	} {
+		t.Run(name, func(t *testing.T) {
+			saved := runFullIndex
+			t.Cleanup(func() { runFullIndex = saved })
+			runFullIndex = func(string, string, indexer.Options) (indexer.Stats, error) {
+				return indexer.Stats{SweepErr: errors.New("left-dir")}, errRun
+			}
+
+			_, stderr, err := execCmd("index", "--force", initializedDir(t))
+
+			if !errors.Is(err, errRun) {
+				t.Fatalf("index = %v, want the error of the full index", err)
+			}
+			if !strings.Contains(stderr, "warning: left-dir\n") {
+				t.Errorf("stderr %q does not contain the clean-up warning", stderr)
+			}
+		})
+	}
+}
+
+func TestSyncWarnsOfWhatAFailedSyncLeft(t *testing.T) {
+	saved := runSync
+	t.Cleanup(func() { runSync = saved })
+	errRun := errors.New("injected sync error")
+	runSync = func(string, string, indexer.Options) (indexer.Stats, error) {
+		return indexer.Stats{SweepErr: errors.New("left-dir")}, errRun
+	}
+
+	_, stderr, err := execCmd("sync", initializedDir(t))
+
+	if !errors.Is(err, errRun) {
+		t.Fatalf("sync = %v, want the error of the sync", err)
+	}
+	if !strings.Contains(stderr, "warning: left-dir\n") {
+		t.Errorf("stderr %q does not contain the clean-up warning", stderr)
+	}
+}
+
+func TestServeReconcileWarnsOfWhatAFailedSyncLeft(t *testing.T) {
+	for name, errRun := range map[string]error{
+		"a failure":      errors.New("injected sync error"),
+		"a locked store": fmt.Errorf("%w: injected", graphstore.ErrStoreLocked),
+	} {
+		t.Run(name, func(t *testing.T) {
+			saved := runSync
+			t.Cleanup(func() { runSync = saved })
+			runSync = func(string, string, indexer.Options) (indexer.Stats, error) {
+				return indexer.Stats{SweepErr: errors.New("left-dir")}, errRun
+			}
+			var stderr bytes.Buffer
+
+			err := serveReconcile(initializedDir(t), &stderr)
+
+			if errors.Is(errRun, graphstore.ErrStoreLocked) != (err == nil) {
+				t.Fatalf("serveReconcile = %v for %v", err, errRun)
+			}
+			if !strings.Contains(stderr.String(), "warning: left-dir\n") {
+				t.Errorf("stderr %q does not contain the clean-up warning", stderr.String())
+			}
+		})
+	}
+}
+
+// TestServePrepareIndexWarnsWhenPrepareFails checks the failure line and the
+// warning lines of a Prepare that cannot make its seed directory: the
+// warning is a line of its own and is not part of the failure.
+func TestServePrepareIndexWarnsWhenPrepareFails(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("a process that runs as root ignores directory permissions")
+	}
+	wt, _ := siblingWorktreeFixture(t)
+	wt, err := filepath.EvalSymlinks(wt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := filepath.Join(wt, ".codegraph.seed-123")
+	if err := os.MkdirAll(old, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(wt, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(wt, 0o755) })
+	var stderr bytes.Buffer
+
+	_, _, hasIndex, pending, err := servePrepareIndex(context.Background(), wt, false, wtindex.DefaultLimits, &stderr)
+
+	if err != nil || !hasIndex || pending != nil {
+		t.Fatalf("servePrepareIndex = hasIndex %v, pending %v, err %v; want the borrowed index and nothing pending", hasIndex, pending, err)
+	}
+	lines := strings.Split(strings.TrimSpace(stderr.String()), "\n")
+	if len(lines) != 2 || !strings.HasPrefix(lines[0], "codegraph serve: could not make an index for the worktree "+wt+", using the index in ") ||
+		strings.Contains(lines[0], old) || lines[1] != "warning: codegraph did not remove "+old+", which has the name of a scratch directory: remove it by hand if it is not yours" {
+		t.Errorf("stderr = %q, want the failure line and then one warning line for %s", stderr.String(), old)
+	}
+}
+
+// TestServeWatchStartWarnsWhenAPendingBuildFails is the same check for a
+// pending build that Finish cannot place.
+func TestServeWatchStartWarnsWhenAPendingBuildFails(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("a process that runs as root ignores directory permissions")
+	}
+	t.Setenv("CODEGRAPH_NO_WATCH", "")
+	wt, _ := siblingWorktreeFixture(t)
+	wt, err := filepath.EvalSymlinks(wt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := filepath.Join(wt, ".codegraph.seed-123")
+	if err := os.MkdirAll(old, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, src := range map[string]string{
+		"onlyhere.go": "package fixture\n\nfunc OnlyHere() {}\n",
+		"other.go":    "package fixture\n\nfunc Other() {}\n",
+	} {
+		if err := os.WriteFile(filepath.Join(wt, name), []byte(src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var prepared bytes.Buffer
+	indexRoot, _, _, pending, err := servePrepareIndex(context.Background(), wt, false, wtindex.Limits{Foreground: 1, SeededFraction: 1}, &prepared)
+	if err != nil || pending == nil {
+		t.Fatalf("servePrepareIndex = pending %v, err %v; want a pending build", pending, err)
+	}
+	// With a root that cannot change, the build works inside its seed
+	// directory but cannot be placed.
+	if err := os.Chmod(wt, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(wt, 0o755) })
+	stderr := newSyncWriter()
+
+	cancel, done := serveWatchStart(indexRoot, true, pending, false, true, indexer.Options{Quiet: true}, stderr, nil)
+	select {
+	case <-done:
+	case <-time.After(30 * time.Second):
+		cancel()
+		t.Fatalf("serveWatchStart did not stop after the build failed; stderr: %q", stderr.String())
+	}
+	cancel()
+
+	out := stderr.String()
+	failure := strings.Index(out, "codegraph serve: could not make an index for the worktree "+wt+", using the index in ")
+	warning := strings.Index(out, "\nwarning: codegraph did not remove "+old+", which has the name of a scratch directory")
+	if failure < 0 || warning < failure || strings.Contains(out[failure:warning], old) || strings.Contains(out[failure:warning], "<U+000A>") {
+		t.Errorf("stderr = %q, want the failure line and then a warning line for %s", out, old)
 	}
 }

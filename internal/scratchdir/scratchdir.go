@@ -174,11 +174,7 @@ func (d *Dir) Path() string {
 // handle on that directory, so a link that replaced path is never followed.
 // A directory that Remove cannot delete stays, and the error names it.
 func (d *Dir) Remove() error {
-	var err error
-	if rmErr := d.remove(); rmErr != nil {
-		err = fmt.Errorf("codegraph could not remove %s: %w: remove it by hand", d.path, rmErr)
-	}
-	return errors.Join(err, d.lock.Close())
+	return errors.Join(d.remove(), d.lock.Close())
 }
 
 func (d *Dir) remove() error {
@@ -187,13 +183,13 @@ func (d *Dir) remove() error {
 		return nil
 	}
 	if err != nil {
-		return err
+		return byHand(d.path, err)
 	}
 	defer root.Close()
 	onDisk, err := root.Lstat(LockName)
 	held, heldErr := d.lock.Stat()
 	if err != nil || heldErr != nil || !os.SameFile(onDisk, held) {
-		return errors.New("it does not hold the lock file that this process holds")
+		return byHand(d.path, errors.New("it does not hold the lock file that this process holds"))
 	}
 	return removeDir(root, d.path, d.id)
 }
@@ -220,7 +216,7 @@ func (d *Dir) Unlock() error {
 //
 // In any other parent, Sweep removes nothing and creates nothing. It
 // returns an error for each directory that no live process holds. The error
-// names the directory and says that codegraph left it, because a person
+// names the directory and says that codegraph did not remove it, because a person
 // may have made it.
 func Sweep(parent, prefix string, scope Parent) error {
 	if err := checkPrefix(prefix); err != nil {
@@ -231,7 +227,7 @@ func Sweep(parent, prefix string, scope Parent) error {
 		return nil
 	}
 	if err != nil {
-		return fmt.Errorf("scratchdir: looking for directories of prefix %q in %s: %w", prefix, parent, err)
+		return fmt.Errorf("codegraph could not look for scratch directories: %w", err)
 	}
 	var errs []error
 	for _, e := range entries {
@@ -268,7 +264,7 @@ func reportShared(path string) error {
 			}
 		}
 	}
-	return fmt.Errorf("codegraph left %s, which has the name of a scratch directory: remove it by hand if it is not yours", path)
+	return fmt.Errorf("codegraph did not remove %s, which has the name of a scratch directory: remove it by hand if it is not yours", path)
 }
 
 // sweepPrivate removes the leftover directory at path, in a PrivateParent.
@@ -311,7 +307,7 @@ func sweepPrivate(path string, pending bool) error {
 		if pending && errors.Is(err, fs.ErrNotExist) && !older(root) {
 			return nil
 		}
-		return sweepError(path, removeDir(root, path, info))
+		return removeDir(root, path, info)
 	default:
 		return sweepError(path, err)
 	}
@@ -323,7 +319,23 @@ func sweepError(path string, err error) error {
 	if err == nil || errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
-	return fmt.Errorf("codegraph could not clear %s, a scratch directory of an earlier run: %w: remove it by hand", path, err)
+	return byHand(path, err)
+}
+
+// byHand says that codegraph could not remove path and that a person
+// can. The text names the cause and names the path once: when err is a
+// *fs.PathError, its path, taken from path when it is relative, is the one
+// that fails, and its error is the cause.
+func byHand(path string, err error) error {
+	var pathErr *fs.PathError
+	if errors.As(err, &pathErr) {
+		failed := pathErr.Path
+		if !filepath.IsAbs(failed) {
+			failed = filepath.Join(path, failed)
+		}
+		return fmt.Errorf("codegraph could not remove %s: %w: remove it by hand", failed, pathErr.Err)
+	}
+	return fmt.Errorf("codegraph could not remove %s: %w: remove it by hand", path, err)
 }
 
 // openRoot opens the directory at path as a root and checks that it is the
@@ -353,25 +365,30 @@ func older(root *os.Root) bool {
 }
 
 // removeDir removes everything in the directory that root holds, then the
-// directory at path.
+// directory at path. It returns one error for each entry that it could not
+// remove, joined, and leaves the directory then. Each error is complete: it
+// names its path and says to remove it by hand. A directory that is gone
+// already is no error.
 func removeDir(root *os.Root, path string, id os.FileInfo) error {
 	dir, err := root.Open(".")
 	if err != nil {
-		return fmt.Errorf("reading %s: %w", path, err)
+		return byHand(path, err)
 	}
 	names, err := dir.Readdirnames(-1)
 	dir.Close()
 	if err != nil {
-		return fmt.Errorf("reading %s: %w", path, err)
+		return byHand(path, err)
 	}
 	var errs []error
 	for _, name := range names {
-		errs = append(errs, root.RemoveAll(name))
+		if err := root.RemoveAll(name); err != nil {
+			errs = append(errs, byHand(path, err))
+		}
 	}
-	if err := errors.Join(errs...); err != nil {
-		return fmt.Errorf("emptying %s: %w", path, err)
+	if len(errs) > 0 {
+		return errors.Join(errs...)
 	}
-	return removeNamed(path, id)
+	return sweepError(path, removeNamed(path, id))
 }
 
 // removeNamed removes the empty directory at path with rmdir, when path

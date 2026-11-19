@@ -57,9 +57,10 @@ type Build struct {
 	// SweepErr names the seed directories under the worktree root that
 	// Prepare found with the name of one and left, and the scratch
 	// directories that the full index of Finish left (indexer.Stats.SweepErr).
-	// Prepare sets it, and Finish adds to it. A caller reads it after
-	// Prepare returned a Build. When Prepare or Finish returns an error, the
-	// error holds it.
+	// Prepare sets it, and Finish adds to it. It is kept apart from the
+	// errors of Prepare and Finish: a caller reads it after Prepare returned,
+	// with a Build also when it returned an error, and after Finish returned,
+	// with an error or without.
 	SweepErr error
 	// AfterReplaceErr is the error of a step that failed after the new
 	// index was in place, such as the removal of the temporary directory
@@ -86,28 +87,33 @@ type Build struct {
 // changed files. It returns a ready Build when <worktree>/.codegraph
 // exists, and a pending Build when the index is left to Finish. It never
 // changes mainRoot's index. An error means no index will be made, and the
-// temporary directory is gone.
+// temporary directory is gone or the error says that it stays. With an error,
+// Prepare returns a Build that holds only SweepErr, so that the caller can
+// report the seed directories that Prepare found.
 func Prepare(ctx context.Context, worktreeRoot, mainRoot string, lim Limits) (*Build, error) {
 	if _, err := os.Lstat(filepath.Join(worktreeRoot, indexDirName)); err == nil {
 		return &Build{Ready: true, worktreeRoot: worktreeRoot}, nil
 	}
 	sweepErr := sweep(worktreeRoot)
+	fail := func(err error) (*Build, error) {
+		return &Build{worktreeRoot: worktreeRoot, SweepErr: sweepErr}, err
+	}
 	dir, err := newSeedDir(worktreeRoot)
 	if err != nil {
-		return nil, errors.Join(err, sweepErr)
+		return fail(err)
 	}
 	b := &Build{worktreeRoot: worktreeRoot, lim: lim, dir: dir, SweepErr: sweepErr}
 
 	reason, err := b.seed(filepath.Join(mainRoot, indexDirName, storeDirName))
 	if err != nil {
-		return nil, errors.Join(err, sweepErr, dir.remove())
+		return fail(errors.Join(err, dir.remove()))
 	}
 	if reason != "" {
 		b.Reason = reason
 		return b, nil
 	}
 
-	_, err = indexer.Sync(worktreeRoot, dir.storePath(), indexer.Options{Quiet: true, MaxChanged: lim.Foreground})
+	_, err = syncIndex(worktreeRoot, dir.storePath(), indexer.Options{Quiet: true, MaxChanged: lim.Foreground})
 	var tooMany *indexer.ErrTooManyChanges
 	switch {
 	case errors.As(err, &tooMany):
@@ -115,10 +121,10 @@ func Prepare(ctx context.Context, worktreeRoot, mainRoot string, lim Limits) (*B
 		b.Changed, b.Total = tooMany.Changed, tooMany.Total
 		return b, nil
 	case err != nil:
-		return nil, errors.Join(err, sweepErr, dir.remove())
+		return fail(errors.Join(err, dir.remove()))
 	}
 	if err := b.place(ctx); err != nil {
-		return nil, errors.Join(err, sweepErr)
+		return fail(err)
 	}
 	return b, nil
 }
@@ -197,18 +203,16 @@ func (b *Build) Finish(ctx context.Context) error {
 	case err := <-done:
 		defer close(b.stopped)
 		if err != nil {
-			return errors.Join(err, b.SweepErr, b.dir.remove())
+			return errors.Join(err, b.dir.remove())
 		}
-		if err := b.place(ctx); err != nil {
-			return errors.Join(err, b.SweepErr)
-		}
-		return nil
+		return b.place(ctx)
 	case <-ctx.Done():
 		go func() {
 			defer close(b.stopped)
 			<-done
 			// The caller has its answer, the error of ctx, so a directory
-			// that stays is not reported. The next Prepare names it.
+			// that stays is not reported. A later Prepare names it while
+			// the worktree has no index.
 			_ = b.dir.remove()
 		}()
 		return ctx.Err()
@@ -233,6 +237,10 @@ func (b *Build) build() error {
 // fullIndex is the full index that build runs. A test replaces it to give
 // the build a warning.
 var fullIndex = indexer.Run
+
+// syncIndex is the sync that Prepare runs on the copied index. A test
+// replaces it to make Prepare fail or to end its context.
+var syncIndex = indexer.Sync
 
 // place moves the build's directory into place, unless ctx has ended. An
 // index already at the worktree root counts as placed.

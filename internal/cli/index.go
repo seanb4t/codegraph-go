@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -66,11 +67,16 @@ func newIndexCmd() *cobra.Command {
 			// it in the place of the store only when it succeeds, so this
 			// command no longer deletes the store first. Run also reads
 			// the prior coverage generation and takes the locks itself.
-			stats, err := indexer.Run(root, storeDir, indexer.Options{
+			stats, err := runFullIndex(root, storeDir, indexer.Options{
 				Workers: workers,
 				Verbose: verbose,
 				Quiet:   quiet,
 			})
+			if err != nil {
+				// The store may be locked after the clean-up ran, so the
+				// warning comes before the check for the lock.
+				warnSweep(cmd.ErrOrStderr(), stats.SweepErr)
+			}
 			if errors.Is(err, graphstore.ErrStoreLocked) {
 				// Another process holds the store open or writes to it
 				// (D-10): name the holder and the two live remedies.
@@ -79,7 +85,6 @@ func newIndexCmd() *cobra.Command {
 				return fmt.Errorf("%w: another process holds %s open — stop it first with `codegraph daemon stop`, or run `codegraph daemon unlock` once it has exited", err, sanitizePathForDisplay(storeDir))
 			}
 			if err != nil {
-				warnSweep(cmd.ErrOrStderr(), stats.SweepErr)
 				return err
 			}
 			warnFullIndex(cmd.ErrOrStderr(), storeDir, stats)
@@ -131,13 +136,29 @@ func leaves(err error) []error {
 	if err == nil {
 		return nil
 	}
-	joined, ok := err.(interface{ Unwrap() []error })
-	if !ok {
+	wrapper, ok := err.(interface{ Unwrap() []error })
+	if !ok || !isJoin(err, wrapper.Unwrap()) {
 		return []error{err}
 	}
 	var out []error
-	for _, e := range joined.Unwrap() {
+	for _, e := range wrapper.Unwrap() {
 		out = append(out, leaves(e)...)
 	}
 	return out
+}
+
+// isJoin reports whether err, which wraps children, is an errors.Join: its
+// text is the texts of the children, one on each line. An error that wraps
+// several errors with fmt.Errorf prints them in one sentence and is not a
+// join. The test never splits a text at a newline, so a newline inside an
+// error text cannot make a line of its own.
+func isJoin(err error, children []error) bool {
+	texts := make([]string, len(children))
+	for i, c := range children {
+		if c == nil {
+			return false
+		}
+		texts[i] = c.Error()
+	}
+	return err.Error() == strings.Join(texts, "\n")
 }
