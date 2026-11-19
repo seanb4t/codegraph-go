@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -24,6 +25,9 @@ func TestResolveRefusesAStoreThatIsTheRoot(t *testing.T) {
 			var rootStore *RootStoreError
 			if !errors.As(err, &rootStore) || !errors.Is(err, ErrOutsideRoot) {
 				t.Fatalf("Resolve = %v, want a *RootStoreError that matches ErrOutsideRoot", err)
+			}
+			if !strings.HasSuffix(err.Error(), "remove the link or point it inside that directory") {
+				t.Errorf("the error %q does not end with the next step for the user", err)
 			}
 		})
 	}

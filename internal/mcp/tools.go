@@ -73,6 +73,9 @@ func confineToRepoRoot(path, repoPath string) (string, error) {
 			continue
 		}
 		if _, err := indexdir.Resolve(dir); err != nil {
+			if errors.As(err, new(*indexdir.RootStoreError)) {
+				return "", fmt.Errorf("mcp: the index of path %q is refused: %w", path, err)
+			}
 			if errors.Is(err, indexdir.ErrOutsideRoot) {
 				return "", fmt.Errorf("mcp: path %q is outside the server's configured repo root: %w", path, err)
 			}

@@ -98,6 +98,9 @@ func mapContextError(err error) error {
 //     IndexingInProgress detail (SRV-04's degrade path, D-14/D-15) —
 //     errIndexingInProgress() builds the one shape every non-GetStatus
 //     handler's degraded response uses
+//   - *indexdir.RootStoreError -> connect.CodeFailedPrecondition with the
+//     fixed, path-free indexRootStoreMessage; the full error goes to the
+//     diagnostic stream
 //   - indexdir.ErrOutsideRoot -> connect.CodeFailedPrecondition with
 //     the fixed, path-free indexOutsideRootMessage; the full error goes to
 //     the diagnostic stream
@@ -125,6 +128,9 @@ func mapEngineError(err error) error {
 		return connect.NewError(connect.CodeAborted, err)
 	case errors.Is(err, graphstore.ErrStoreLocked):
 		return errIndexingInProgress()
+	case errors.As(err, new(*indexdir.RootStoreError)):
+		writeDiagLine("%v", err)
+		return connect.NewError(connect.CodeFailedPrecondition, indexRootStoreError{})
 	case errors.Is(err, indexdir.ErrOutsideRoot):
 		writeDiagLine("%v", err)
 		return connect.NewError(connect.CodeFailedPrecondition, indexOutsideRootError{})

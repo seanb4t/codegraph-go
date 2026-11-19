@@ -33,6 +33,25 @@ func TestNewRefusesIndexLinkedOutside(t *testing.T) {
 	}
 }
 
+func TestNewRefusesAStoreThatIsTheRoot(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "repo")
+	if err := os.MkdirAll(filepath.Join(root, codegraphDirName), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("..", filepath.Join(root, codegraphDirName, storeDirName)); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := New(root, indexer.Options{Quiet: true})
+	if !errors.As(err, new(*indexdir.RootStoreError)) || !errors.Is(err, indexdir.ErrOutsideRoot) {
+		t.Fatalf("New = %v, want a *indexdir.RootStoreError that matches indexdir.ErrOutsideRoot", err)
+	}
+	entries, readErr := os.ReadDir(filepath.Dir(root))
+	if readErr != nil || len(entries) != 1 {
+		t.Fatalf("the parent of the repository holds %d entries (err %v), want only the repository", len(entries), readErr)
+	}
+}
+
 func TestNewUsesResolvedIndexPaths(t *testing.T) {
 	root := t.TempDir()
 	if err := os.Mkdir(filepath.Join(root, ".cg-real"), 0o755); err != nil {

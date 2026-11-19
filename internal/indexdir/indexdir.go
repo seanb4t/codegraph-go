@@ -20,8 +20,8 @@ const Name = ".codegraph"
 // StoreName is the Pebble store's subdirectory under Name.
 const StoreName = "store"
 
-// ErrOutsideRoot is the sentinel an *OutsideRootError matches with
-// errors.Is.
+// ErrOutsideRoot is the sentinel that *OutsideRootError and
+// *RootStoreError match with errors.Is.
 var ErrOutsideRoot = errors.New("the index leads outside the directory that holds it")
 
 // OutsideRootError reports that Link resolves to Target, which is not Root
@@ -42,16 +42,18 @@ func (e *OutsideRootError) Is(target error) bool {
 }
 
 // RootStoreError reports that the store at Link resolves to Root, the
-// repository root. The store of a repository is a directory inside it, so
-// a store that is the root would put the lock files of the store, which
-// sit beside it, in the parent of the repository. It matches
-// ErrOutsideRoot with errors.Is, because it is refused in the same way.
+// repository root. The lock files and scratch directories of a store are
+// entries beside it, in its parent directory, so a store that is the root
+// would put them in the parent of the repository. Link is the store joined
+// to the root as the caller spelled it, and is not resolved. Root is the
+// resolved root. It matches ErrOutsideRoot with errors.Is, so a caller
+// refuses it as it refuses an index outside the root.
 type RootStoreError struct {
 	Link, Root string
 }
 
 func (e *RootStoreError) Error() string {
-	return fmt.Sprintf("%q leads to %q, the directory that holds the index, and the store must be a directory inside it: remove the link or point it at a directory inside", e.Link, e.Root)
+	return fmt.Sprintf("%q leads to %q, the directory that holds the index, and not to a directory inside it: remove the link or point it inside that directory", e.Link, e.Root)
 }
 
 // Is reports whether target is ErrOutsideRoot.

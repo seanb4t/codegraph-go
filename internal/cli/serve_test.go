@@ -105,6 +105,23 @@ func TestServeServerPathsRefusesIndexLinkedOutside(t *testing.T) {
 	}
 }
 
+func TestServeServerPathsRefusesAStoreThatIsTheRepositoryRoot(t *testing.T) {
+	repo := filepath.Join(t.TempDir(), "repo")
+	if err := os.MkdirAll(filepath.Join(repo, codegraphDirName), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	symlinkT(t, "..", filepath.Join(repo, codegraphDirName, storeDirName))
+
+	_, _, _, err := serveServerPaths(repo)
+	if !errors.Is(err, indexdir.ErrOutsideRoot) {
+		t.Fatalf("serveServerPaths(%s) err = %v, want indexdir.ErrOutsideRoot", repo, err)
+	}
+	entries, err := os.ReadDir(filepath.Dir(repo))
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("the parent of the repository holds %d entries (err %v), want only the repository", len(entries), err)
+	}
+}
+
 // TestServeWatchStartDeferred is WATCH-02's mutation-proof structural test
 // (D-08): it exercises the REAL serveWatchStart the RunE body calls, not a
 // hand-built replica living only in this test file. It proves

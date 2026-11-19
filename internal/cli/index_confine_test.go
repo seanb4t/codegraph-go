@@ -2,14 +2,20 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
+	"github.com/spf13/cobra"
+
+	"github.com/seanb4t/codegraph-go/internal/daemon"
 	"github.com/seanb4t/codegraph-go/internal/graphstore"
 	"github.com/seanb4t/codegraph-go/internal/indexdir"
+	"github.com/seanb4t/codegraph-go/internal/indexer"
 )
 
 func symlinkT(t *testing.T, target, link string) {
@@ -198,21 +204,58 @@ func TestDaemonUnlockRefusesIndexLinkedOutside(t *testing.T) {
 }
 
 func TestCommandsRefuseAStoreThatIsTheRepositoryRoot(t *testing.T) {
-	dir := copyFixture(t)
-	if err := os.Mkdir(filepath.Join(dir, codegraphDirName), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	symlinkT(t, "..", filepath.Join(dir, codegraphDirName, storeDirName))
-	parent := filepath.Dir(dir)
+	savedDaemon := runDaemon
+	t.Cleanup(func() { runDaemon = savedDaemon })
 
-	for _, args := range [][]string{{"status", "-p", dir}, {"callers", "foo", "-p", dir}, {"sync", dir}, {"index", "--force", dir}} {
-		_, _, err := execCmd(args...)
-		if !errors.Is(err, indexdir.ErrOutsideRoot) {
-			t.Errorf("%v: err = %v, want indexdir.ErrOutsideRoot", args, err)
-		}
-		entries, readErr := os.ReadDir(parent)
-		if readErr != nil || len(entries) != 1 {
-			t.Fatalf("after %v the parent of the repository holds %d entries (err %v), want only the repository", args, len(entries), readErr)
+	for name, args := range map[string][]string{
+		"init":         {"init"},
+		"status":       {"status", "-p", "{dir}"},
+		"callers":      {"callers", "foo", "-p", "{dir}"},
+		"sync":         {"sync", "{dir}"},
+		"index":        {"index", "--force", "{dir}"},
+		"daemon start": {"daemon", "start", "-p", "{dir}"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := copyFixture(t)
+			if err := os.Mkdir(filepath.Join(dir, codegraphDirName), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			symlinkT(t, "..", filepath.Join(dir, codegraphDirName, storeDirName))
+			runDaemon = func(*daemon.Daemon, context.Context) error {
+				t.Error("daemon start ran the watcher on a store that is the repository root")
+				return nil
+			}
+			cmdArgs := make([]string, len(args))
+			for i, a := range args {
+				cmdArgs[i] = strings.ReplaceAll(a, "{dir}", dir)
+			}
+			if args[0] == "init" {
+				cmdArgs = append(cmdArgs, dir)
+			}
+
+			_, _, err := execCmd(cmdArgs...)
+
+			if !errors.Is(err, indexdir.ErrOutsideRoot) {
+				t.Errorf("err = %v, want indexdir.ErrOutsideRoot", err)
+			}
+			entries, readErr := os.ReadDir(filepath.Dir(dir))
+			if readErr != nil || len(entries) != 1 {
+				t.Errorf("the parent of the repository holds %d entries (err %v), want only the repository", len(entries), readErr)
+			}
+		})
+	}
+}
+
+func TestWarnAfterReplaceReportsALeftoverThatStays(t *testing.T) {
+	var stderr bytes.Buffer
+	cmd := &cobra.Command{}
+	cmd.SetErr(&stderr)
+
+	warnAfterReplace(cmd, "/repo/store-real", indexer.Stats{SweepErr: errors.New("scratchdir: /repo/store-real.scratch-1: remove it by hand")})
+
+	for _, want := range []string{"warning:", "/repo/store-real", "/repo/store-real.scratch-1", "remove it by hand"} {
+		if !strings.Contains(stderr.String(), want) {
+			t.Errorf("the warning %q does not contain %q", stderr.String(), want)
 		}
 	}
 }

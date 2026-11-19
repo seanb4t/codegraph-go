@@ -43,6 +43,30 @@ func TestGetStatusReportsIndexOutsideRoot(t *testing.T) {
 	}
 }
 
+func TestGetStatusReportsAStoreThatIsTheRepositoryRoot(t *testing.T) {
+	dir := copyGofixture(t)
+	if err := os.Mkdir(filepath.Join(dir, ".codegraph"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("..", filepath.Join(dir, ".codegraph", "store")); err != nil {
+		t.Fatal(err)
+	}
+	srv := startedServer(t, dir)
+	client := uiv1connect.NewUIServiceClient(http.DefaultClient, srv.URL())
+
+	_, err := client.GetStatus(context.Background(), connect.NewRequest(&uiv1.GetStatusRequest{}))
+	if code := connect.CodeOf(err); code != connect.CodeFailedPrecondition {
+		t.Fatalf("GetStatus code = %v (err %v), want CodeFailedPrecondition", code, err)
+	}
+	var cerr *connect.Error
+	if !errors.As(err, &cerr) || cerr.Message() != indexRootStoreMessage {
+		t.Fatalf("GetStatus message = %v, want %q", err, indexRootStoreMessage)
+	}
+	if strings.Contains(err.Error(), dir) {
+		t.Fatalf("GetStatus error %q puts a host path on the wire", err)
+	}
+}
+
 func TestComputeChangeDoesNotPublishNotInitializedForIndexOutsideRoot(t *testing.T) {
 	dir, _ := linkIndexOutside(t)
 
