@@ -196,3 +196,23 @@ func TestDaemonUnlockRefusesIndexLinkedOutside(t *testing.T) {
 		t.Fatalf("the lock outside the repository is gone: %v", statErr)
 	}
 }
+
+func TestCommandsRefuseAStoreThatIsTheRepositoryRoot(t *testing.T) {
+	dir := copyFixture(t)
+	if err := os.Mkdir(filepath.Join(dir, codegraphDirName), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	symlinkT(t, "..", filepath.Join(dir, codegraphDirName, storeDirName))
+	parent := filepath.Dir(dir)
+
+	for _, args := range [][]string{{"status", "-p", dir}, {"callers", "foo", "-p", dir}, {"sync", dir}, {"index", "--force", dir}} {
+		_, _, err := execCmd(args...)
+		if !errors.Is(err, indexdir.ErrOutsideRoot) {
+			t.Errorf("%v: err = %v, want indexdir.ErrOutsideRoot", args, err)
+		}
+		entries, readErr := os.ReadDir(parent)
+		if readErr != nil || len(entries) != 1 {
+			t.Fatalf("after %v the parent of the repository holds %d entries (err %v), want only the repository", args, len(entries), readErr)
+		}
+	}
+}

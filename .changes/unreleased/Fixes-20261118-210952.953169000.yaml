@@ -1,0 +1,3 @@
+kind: Fixes
+body: A store link that leads to the repository root is now refused before any command creates a lock file in the parent of the repository.
+time: 2026-11-18T21:09:52.953169-05:00

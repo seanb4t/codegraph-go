@@ -41,6 +41,24 @@ func (e *OutsideRootError) Is(target error) bool {
 	return target == ErrOutsideRoot
 }
 
+// RootStoreError reports that the store at Link resolves to Root, the
+// repository root. The store of a repository is a directory inside it, so
+// a store that is the root would put the lock files of the store, which
+// sit beside it, in the parent of the repository. It matches
+// ErrOutsideRoot with errors.Is, because it is refused in the same way.
+type RootStoreError struct {
+	Link, Root string
+}
+
+func (e *RootStoreError) Error() string {
+	return fmt.Sprintf("%q leads to %q, the directory that holds the index, and the store must be a directory inside it: remove the link or point it at a directory inside", e.Link, e.Root)
+}
+
+// Is reports whether target is ErrOutsideRoot.
+func (e *RootStoreError) Is(target error) bool {
+	return target == ErrOutsideRoot
+}
+
 // Paths are the resolved locations of an index: its .codegraph directory
 // and the store inside it.
 type Paths struct {
@@ -48,10 +66,11 @@ type Paths struct {
 }
 
 // Resolve resolves root's .codegraph directory and the store inside it.
-// It returns an *OutsideRootError when either resolves outside root. A
-// path that does not exist yet resolves to where it would be created,
-// through any link to a missing target. When the resolved .codegraph
-// exists and is not a directory, Store is joined to it without resolving.
+// It returns an *OutsideRootError when either resolves outside root, and a
+// *RootStoreError when the store resolves to root itself. A path that does
+// not exist yet resolves to where it would be created, through any link to
+// a missing target. When the resolved .codegraph exists and is not a
+// directory, Store is joined to it without resolving.
 func Resolve(root string) (Paths, error) {
 	rootReal, dir, err := resolveDir(root)
 	if err != nil {
@@ -61,9 +80,13 @@ func Resolve(root string) (Paths, error) {
 	if info, err := os.Stat(dir); err == nil && !info.IsDir() {
 		return Paths{Dir: dir, Store: filepath.Join(dir, StoreName)}, nil
 	}
-	store, err := resolveInside(rootReal, filepath.Join(index, StoreName))
+	link := filepath.Join(index, StoreName)
+	store, err := resolveInside(rootReal, link)
 	if err != nil {
 		return Paths{}, err
+	}
+	if store == rootReal {
+		return Paths{}, &RootStoreError{Link: link, Root: rootReal}
 	}
 	return Paths{Dir: dir, Store: store}, nil
 }
