@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -72,11 +71,9 @@ func newIndexCmd() *cobra.Command {
 				Verbose: verbose,
 				Quiet:   quiet,
 			})
-			if err != nil {
-				// The store may be locked after the clean-up ran, so the
-				// warning comes before the check for the lock.
-				warnSweep(cmd.ErrOrStderr(), stats.SweepErr)
-			}
+			// The store may be locked after the clean-up ran, so the
+			// warnings come before the check for the lock.
+			warnFullIndex(cmd.ErrOrStderr(), storeDir, stats, err)
 			if errors.Is(err, graphstore.ErrStoreLocked) {
 				// Another process holds the store open or writes to it
 				// (D-10): name the holder and the two live remedies.
@@ -87,7 +84,6 @@ func newIndexCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			warnFullIndex(cmd.ErrOrStderr(), storeDir, stats)
 			printSummary(cmd, stats, quiet, verbose)
 			return nil
 		},
@@ -101,64 +97,14 @@ func newIndexCmd() *cobra.Command {
 	return cmd
 }
 
-// warnFullIndex prints a warning to w for each problem that a full index met
-// and survived, one line for each directory or error that it joined. The
-// index is good, so the command succeeds. A full index can also run inside
-// sync, which falls back to one.
-func warnFullIndex(w io.Writer, storeDir string, stats indexer.Stats) {
-	store := sanitizePathForDisplay(storeDir)
-	for _, e := range leaves(stats.PriorGenerationErr) {
-		// A store that is corrupt or cannot be read: the run could not
-		// read its prior coverage generation, so it started again from 0.
-		// `--force` is the sanctioned way to repair exactly this case.
-		fmt.Fprintf(w, "warning: could not read prior coverage generation from %s (%s); rebuilding with floor 0\n", store, sanitizePathForDisplay(e.Error()))
+// warnFullIndex prints a warning to w for each line that WarningLines returns
+// for a full index: the problems that it met and survived, one line for each
+// directory or error. runErr is the error of the run. When the run failed,
+// only the clean-up lines print. The command calls it once, before it
+// handles the error of the run. A full index can also run inside sync, which
+// falls back to one. The lines go through the display sanitizer.
+func warnFullIndex(w io.Writer, storeDir string, stats indexer.Stats, runErr error) {
+	for _, line := range stats.WarningLines(storeDir, runErr != nil) {
+		fmt.Fprintf(w, "warning: %s\n", sanitizePathForDisplay(line))
 	}
-	warnSweep(w, stats.SweepErr)
-	for _, e := range leaves(stats.AfterReplaceErr) {
-		fmt.Fprintf(w, "warning: the new index is in place at %s, but a later step failed: %s\n", store, sanitizePathForDisplay(e.Error()))
-	}
-}
-
-// warnSweep prints one warning to w for each scratch directory that a full
-// index left or could not clear. The errors name the directory, so they
-// serve a run that failed as well as one that succeeded.
-func warnSweep(w io.Writer, sweepErr error) {
-	for _, e := range leaves(sweepErr) {
-		fmt.Fprintf(w, "warning: %s\n", sanitizePathForDisplay(e.Error()))
-	}
-}
-
-// leaves returns the errors that err joins with errors.Join, flattened, or
-// err itself when it joins nothing. It returns nothing for a nil error. A
-// printer uses it to give each error a line of its own, because the
-// sanitizer escapes the newline that a joined error holds.
-func leaves(err error) []error {
-	if err == nil {
-		return nil
-	}
-	wrapper, ok := err.(interface{ Unwrap() []error })
-	if !ok || !isJoin(err, wrapper.Unwrap()) {
-		return []error{err}
-	}
-	var out []error
-	for _, e := range wrapper.Unwrap() {
-		out = append(out, leaves(e)...)
-	}
-	return out
-}
-
-// isJoin reports whether err, which wraps children, is an errors.Join: its
-// text is the texts of the children, one on each line. An error that wraps
-// several errors with fmt.Errorf prints them in one sentence and is not a
-// join. The test never splits a text at a newline, so a newline inside an
-// error text cannot make a line of its own.
-func isJoin(err error, children []error) bool {
-	texts := make([]string, len(children))
-	for i, c := range children {
-		if c == nil {
-			return false
-		}
-		texts[i] = c.Error()
-	}
-	return err.Error() == strings.Join(texts, "\n")
 }

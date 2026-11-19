@@ -56,11 +56,10 @@ func newSyncCmd() *cobra.Command {
 				Verbose: verbose,
 				Quiet:   quiet,
 			})
+			warnFullIndex(cmd.ErrOrStderr(), storeDir, stats, err)
 			if err != nil {
-				warnSweep(cmd.ErrOrStderr(), stats.SweepErr)
 				return err
 			}
-			warnFullIndex(cmd.ErrOrStderr(), storeDir, stats)
 			printSyncSummary(cmd, stats, quiet, verbose)
 			return nil
 		},

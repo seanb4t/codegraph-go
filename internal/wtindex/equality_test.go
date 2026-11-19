@@ -401,11 +401,13 @@ func TestFinishKeepsTheWarningsOfItsIndex(t *testing.T) {
 	b.lim.SeededFraction = 0
 	errLate := errors.New("injected late error")
 	errLeft := errors.New("injected leftover error")
+	errPrior := errors.New("injected prior generation error")
 	orig := fullIndex
 	fullIndex = func(repoRoot, storeDir string, opts indexer.Options) (indexer.Stats, error) {
 		stats, err := orig(repoRoot, storeDir, opts)
 		stats.AfterReplaceErr = errLate
 		stats.SweepErr = errLeft
+		stats.PriorGenerationErr = errPrior
 		return stats, err
 	}
 	t.Cleanup(func() { fullIndex = orig })
@@ -421,6 +423,9 @@ func TestFinishKeepsTheWarningsOfItsIndex(t *testing.T) {
 	}
 	if !errors.Is(b.SweepErr, errLeft) {
 		t.Errorf("Build.SweepErr = %v, want the clean-up error of the full index", b.SweepErr)
+	}
+	if !errors.Is(b.PriorGenerationErr, errPrior) {
+		t.Errorf("Build.PriorGenerationErr = %v, want the prior generation error of the full index", b.PriorGenerationErr)
 	}
 	if !b.Ready || !exists(t, filepath.Join(wt, indexDirName, storeDirName)) {
 		t.Errorf("Finish did not place the index: Ready %v", b.Ready)

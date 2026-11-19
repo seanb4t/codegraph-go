@@ -215,9 +215,10 @@ func (d *Dir) Unlock() error {
 //     and says to remove it by hand.
 //
 // In any other parent, Sweep removes nothing and creates nothing. It
-// returns an error for each directory that no live process holds. The error
-// names the directory and says that codegraph did not remove it, because a person
-// may have made it.
+// returns an error for each directory that no live process holds. A pending
+// directory counts as held while its temporary lock file is held. The error
+// names the directory and says that codegraph did not remove it, because a
+// person may have made it.
 func Sweep(parent, prefix string, scope Parent) error {
 	if err := checkPrefix(prefix); err != nil {
 		return err
@@ -239,7 +240,7 @@ func Sweep(parent, prefix string, scope Parent) error {
 		if scope == PrivateParent {
 			errs = append(errs, sweepPrivate(path, pending))
 		} else {
-			errs = append(errs, reportShared(path))
+			errs = append(errs, reportShared(path, pending))
 		}
 	}
 	return errors.Join(errs...)
@@ -247,24 +248,77 @@ func Sweep(parent, prefix string, scope Parent) error {
 
 // reportShared returns an error that names the directory at path when it
 // is a real directory that no live process holds, and nil otherwise. It
-// opens the lock file for reading only.
-func reportShared(path string) error {
+// opens the lock files for reading only. A pending directory that a live New
+// still builds holds its temporary lock file, so that file counts too.
+func reportShared(path string, pending bool) error {
 	info, err := os.Lstat(path)
 	if err != nil || !info.IsDir() {
 		return nil
 	}
 	if root, err := openRoot(path, info); err == nil {
 		defer root.Close()
-		if lockInfo, err := root.Lstat(LockName); err == nil && lockInfo.Mode().IsRegular() {
-			if f, err := root.Open(LockName); err == nil {
-				defer f.Close()
-				if err := flock.Acquire(f, flock.Exclusive); flock.IsHeld(err) {
-					return nil
-				}
+		names := []string{LockName}
+		if pending {
+			names = append(names, tmpLockName)
+		}
+		for _, name := range names {
+			f, state, err := probeLock(root, name, os.O_RDONLY)
+			if state == lockHeld {
+				return nil
+			}
+			if err == nil && f != nil {
+				f.Close()
 			}
 		}
 	}
 	return fmt.Errorf("codegraph did not remove %s, which has the name of a scratch directory: remove it by hand if it is not yours", path)
+}
+
+// lockState is what probeLock found.
+type lockState int
+
+const (
+	// noLockFile: the file does not exist.
+	noLockFile lockState = iota
+	// notRegularLock: the file is a link or another kind of file.
+	notRegularLock
+	// lockHeld: another handle holds the lock.
+	lockHeld
+	// lockTaken: the probe holds the lock, and returns the open file.
+	lockTaken
+)
+
+// probeLock tries to lock the lock file name in the directory that root
+// holds. The file must be regular, and the opened file must be the one that
+// was checked. The flag is how it is opened. With lockTaken the caller owns
+// the open file and its lock. In every other state the file is closed.
+func probeLock(root *os.Root, name string, flag int) (*os.File, lockState, error) {
+	info, err := root.Lstat(name)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, noLockFile, nil
+	}
+	if err != nil {
+		return nil, noLockFile, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, notRegularLock, nil
+	}
+	f, err := root.OpenFile(name, flag, 0)
+	if err != nil {
+		return nil, noLockFile, err
+	}
+	if opened, err := f.Stat(); err != nil || !os.SameFile(opened, info) {
+		f.Close()
+		return nil, noLockFile, errors.New("the lock file changed while it was opened")
+	}
+	if err := flock.Acquire(f, flock.Exclusive); err != nil {
+		f.Close()
+		if flock.IsHeld(err) {
+			return nil, lockHeld, nil
+		}
+		return nil, noLockFile, err
+	}
+	return f, lockTaken, nil
 }
 
 // sweepPrivate removes the leftover directory at path, in a PrivateParent.
@@ -282,35 +336,18 @@ func sweepPrivate(path string, pending bool) error {
 	}
 	defer root.Close()
 
-	lockInfo, err := root.Lstat(LockName)
+	f, state, err := probeLock(root, LockName, os.O_RDWR)
 	switch {
-	case err == nil && lockInfo.Mode().IsRegular():
-		f, err := root.OpenFile(LockName, os.O_RDWR, 0)
-		if err != nil {
-			return sweepError(path, err)
-		}
-		if opened, err := f.Stat(); err != nil || !os.SameFile(opened, lockInfo) {
-			f.Close()
-			return sweepError(path, errors.New("the lock file changed while it was opened"))
-		}
-		if err := flock.Acquire(f, flock.Exclusive); err != nil {
-			f.Close()
-			if flock.IsHeld(err) {
-				return nil
-			}
-			return sweepError(path, err)
-		}
-		return (&Dir{path: path, lock: f, id: info}).Remove()
-	case err == nil || errors.Is(err, fs.ErrNotExist):
-		// The lock file is a link or another kind of file, or it does not
-		// exist.
-		if pending && errors.Is(err, fs.ErrNotExist) && !older(root) {
-			return nil
-		}
-		return removeDir(root, path, info)
-	default:
+	case err != nil:
 		return sweepError(path, err)
+	case state == lockHeld:
+		return nil
+	case state == lockTaken:
+		return (&Dir{path: path, lock: f, id: info}).Remove()
+	case state == noLockFile && pending && !older(root):
+		return nil
 	}
+	return removeDir(root, path, info)
 }
 
 // sweepError names the leftover directory that an error is about. It

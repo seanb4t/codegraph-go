@@ -79,13 +79,12 @@ func serveReconcile(indexRoot string, stderr io.Writer) error {
 		return err
 	}
 	stats, err := runSync(indexRoot, paths.Store, indexer.Options{Quiet: true})
+	// The store may be locked after the clean-up ran, so the warnings come
+	// before the check for the lock.
+	warnFullIndex(stderr, paths.Store, stats, err)
 	if err == nil {
-		warnFullIndex(stderr, paths.Store, stats)
 		return nil
 	}
-	// The store may be locked after the clean-up ran, so the warning
-	// comes before the check for the lock.
-	warnSweep(stderr, stats.SweepErr)
 	if !errors.Is(err, graphstore.ErrStoreLocked) {
 		return err
 	}
@@ -146,12 +145,12 @@ func servePrepareIndex(ctx context.Context, start string, optOut bool, lim wtind
 // and did not remove (sweepErr).
 func warnWorktreeFailure(stderr io.Writer, worktree, using string, err, sweepErr error) {
 	var causes []string
-	for _, e := range leaves(err) {
+	for _, e := range indexer.Leaves(err) {
 		causes = append(causes, sanitizePathForDisplay(e.Error()))
 	}
 	fmt.Fprintf(stderr, "codegraph serve: could not make an index for the worktree %s, using the index in %s: %s\n",
 		sanitizePathForDisplay(worktree), sanitizePathForDisplay(using), strings.Join(causes, "; "))
-	warnSweep(stderr, sweepErr)
+	warnFullIndex(stderr, filepath.Join(worktree, indexdir.Name, indexdir.StoreName), indexer.Stats{SweepErr: sweepErr}, err)
 }
 
 // warnWorktreeBuild prints the warnings of a worktree index that is in
@@ -160,7 +159,7 @@ func warnWorktreeFailure(stderr io.Writer, worktree, using string, err, sweepErr
 // warning appears once.
 func warnWorktreeBuild(stderr io.Writer, b *wtindex.Build) {
 	store := filepath.Join(b.WorktreeRoot(), indexdir.Name, indexdir.StoreName)
-	warnFullIndex(stderr, store, indexer.Stats{SweepErr: b.SweepErr, AfterReplaceErr: b.AfterReplaceErr})
+	warnFullIndex(stderr, store, indexer.Stats{SweepErr: b.SweepErr, AfterReplaceErr: b.AfterReplaceErr, PriorGenerationErr: b.PriorGenerationErr}, nil)
 }
 
 // watchRetryInterval is the base cadence (before jitter) serveWatchStart's

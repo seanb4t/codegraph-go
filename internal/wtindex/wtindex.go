@@ -70,6 +70,11 @@ type Build struct {
 	// returned nil. A temporary directory that stays after a Finish that its
 	// context ended is not reported at all.
 	AfterReplaceErr error
+	// PriorGenerationErr is the error of the full index of Finish that
+	// could not read the coverage generation of the copied store, which it
+	// replaced (indexer.Stats.PriorGenerationErr). The index is good. A
+	// caller reads it after Finish returned nil.
+	PriorGenerationErr error
 
 	worktreeRoot string
 	lim          Limits
@@ -231,6 +236,7 @@ func (b *Build) build() error {
 	stats, err := fullIndex(b.worktreeRoot, store, indexer.Options{Quiet: true})
 	b.SweepErr = errors.Join(b.SweepErr, stats.SweepErr)
 	b.AfterReplaceErr = errors.Join(b.AfterReplaceErr, stats.AfterReplaceErr)
+	b.PriorGenerationErr = stats.PriorGenerationErr
 	return err
 }
 

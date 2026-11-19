@@ -3,11 +3,16 @@ package scratchdir
 import (
 	"errors"
 	"io/fs"
+	"math"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"pgregory.net/rapid"
 
 	"github.com/seanb4t/codegraph-go/internal/flock"
 )
@@ -71,6 +76,8 @@ func TestIsName(t *testing.T) {
 		name string
 		want bool
 	}{
+		{"store.scratch-0", true},
+		{"store.scratch.pending-0", true},
 		{"store.scratch-1", true},
 		{"store.scratch-4294967295", true},
 		{"store.scratch.pending-123", true},
@@ -87,6 +94,56 @@ func TestIsName(t *testing.T) {
 	} {
 		if got := IsName(tc.name, testPrefix); got != tc.want {
 			t.Errorf("IsName(%q) = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
+// canonicalDecimal and canonicalUint32 are the independent statement of what IsName accepts after
+// the prefix: the decimal digits of a 32-bit number, with no sign, no
+// separator and no leading zero.
+var canonicalDecimal = regexp.MustCompile(`^(0|[1-9][0-9]*)$`)
+
+func canonicalUint32(s string) bool {
+	if !canonicalDecimal.MatchString(s) {
+		return false
+	}
+	n, err := strconv.ParseUint(s, 10, 64)
+	return err == nil && n <= math.MaxUint32
+}
+
+// TestIsNameAcceptsExactlyTheNamesOfMkdirTemp checks, for every 32-bit
+// number and for strings that are and are not canonical decimal, that IsName
+// accepts the prefix with the digits, in both forms, and nothing else. It
+// also checks the names that os.MkdirTemp gives.
+func TestIsNameAcceptsExactlyTheNamesOfMkdirTemp(t *testing.T) {
+	rapid.Check(t, func(t *rapid.T) {
+		n := rapid.Uint32().Draw(t, "n")
+		digits := strconv.FormatUint(uint64(n), 10)
+		if !IsName(testPrefix+digits, testPrefix) || !IsName(PendingPrefix(testPrefix)+digits, testPrefix) {
+			t.Fatalf("IsName rejects the name of the number %d", n)
+		}
+		s := rapid.OneOf(
+			rapid.String(),
+			rapid.StringMatching(`[0-9]{0,12}`),
+			rapid.StringMatching(`[+-]?[0-9_]{0,11}`),
+		).Draw(t, "s")
+		want := canonicalUint32(s)
+		if got := IsName(testPrefix+s, testPrefix); got != want {
+			t.Fatalf("IsName(prefix+%q) = %v, want %v", s, got, want)
+		}
+		if got := IsName(PendingPrefix(testPrefix)+s, testPrefix); got != want {
+			t.Fatalf("IsName(pending prefix+%q) = %v, want %v", s, got, want)
+		}
+	})
+
+	dir := t.TempDir()
+	for range 50 {
+		name, err := os.MkdirTemp(dir, testPrefix+"*")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if base := filepath.Base(name); !IsName(base, testPrefix) {
+			t.Errorf("IsName rejects %q, a name that os.MkdirTemp gave", base)
 		}
 	}
 }
@@ -201,6 +258,16 @@ func TestSweepInASharedParent(t *testing.T) {
 	}
 	defer lock.Close()
 
+	// A directory that a live New still builds holds its temporary lock
+	// file, and has no lock file yet.
+	buildingDir := filepath.Join(parent, PendingPrefix(testPrefix)+"9")
+	write(t, filepath.Join(buildingDir, tmpLockName), "")
+	building, err := flock.OpenExisting(filepath.Join(buildingDir, tmpLockName), flock.Exclusive)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer building.Close()
+
 	ignored := []string{
 		filepath.Join(parent, testPrefix+"notes"), // not the shape of New
 		filepath.Join(parent, testPrefix+"012"),   // not the shape of New
@@ -230,14 +297,14 @@ func TestSweepInASharedParent(t *testing.T) {
 			t.Errorf("Sweep removed %s", d)
 		}
 	}
-	for _, d := range append([]string{heldDir, file, link}, ignored...) {
+	for _, d := range append([]string{heldDir, buildingDir, file, link}, ignored...) {
 		if strings.Contains(err.Error(), d) {
 			t.Errorf("the error names %s, which is held or is not a directory with the name of a scratch directory", d)
 		}
 	}
 	for _, f := range []string{
 		filepath.Join(named[0], "a.go"), filepath.Join(named[1], "b.go"), filepath.Join(named[2], "c.go"),
-		filepath.Join(named[3], "d.go"), filepath.Join(heldDir, LockName), filepath.Join(ignored[0], "keep.go"),
+		filepath.Join(named[3], "d.go"), filepath.Join(heldDir, LockName), filepath.Join(buildingDir, tmpLockName), filepath.Join(ignored[0], "keep.go"),
 	} {
 		if !exists(t, f) {
 			t.Errorf("Sweep removed %s", f)

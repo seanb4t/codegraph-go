@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -24,7 +23,7 @@ func TestWarnFullIndexPrintsEachProblemWithItsOwnWording(t *testing.T) {
 		PriorGenerationErr: errors.New("prior-err"),
 		SweepErr:           errors.New("sweep-err"),
 		AfterReplaceErr:    errors.New("after-err"),
-	})
+	}, nil)
 
 	lines := strings.Split(strings.TrimSpace(stderr.String()), "\n")
 	if len(lines) != 3 {
@@ -48,7 +47,7 @@ func TestWarnFullIndexPrintsEachProblemWithItsOwnWording(t *testing.T) {
 	warnFullIndex(&stderr, "/repo/store-real", indexer.Stats{
 		SweepErr:        errors.Join(errors.New("dir-one"), errors.Join(errors.New("dir-two"), errors.New("dir-three"))),
 		AfterReplaceErr: errors.Join(errors.New("after-one"), errors.New("after-two")),
-	})
+	}, nil)
 	if got := stderr.String(); strings.Contains(got, "<U+000A>") {
 		t.Errorf("the warnings hold an escaped newline: %q", got)
 	}
@@ -75,7 +74,7 @@ func TestWarnFullIndexPrintsEachProblemWithItsOwnWording(t *testing.T) {
 		PriorGenerationErr: errors.New("prior\x1b]0;x\a"),
 		SweepErr:           errors.New("sweep\x1b[2J"),
 		AfterReplaceErr:    errors.New("after\x07"),
-	})
+	}, nil)
 	for _, r := range stderr.String() {
 		if r != '\n' && (r < 0x20 || r == 0x7f) {
 			t.Errorf("the warnings hold the control character %U: %q", r, stderr.String())
@@ -83,7 +82,7 @@ func TestWarnFullIndexPrintsEachProblemWithItsOwnWording(t *testing.T) {
 	}
 
 	stderr.Reset()
-	warnFullIndex(&stderr, "/repo/store-real", indexer.Stats{})
+	warnFullIndex(&stderr, "/repo/store-real", indexer.Stats{}, nil)
 	if stderr.Len() != 0 {
 		t.Errorf("a clean full index printed %q", stderr.String())
 	}
@@ -295,41 +294,59 @@ func initializedDir(t *testing.T) string {
 	return dir
 }
 
-func TestLeavesSplitsOnlyAJoin(t *testing.T) {
+// TestWarnFullIndexPrintsEachLeafOnItsOwnLine checks the printer: a wrapper of
+// two errors is one line, and the escaped newline of a forged text does not
+// make a line.
+func TestWarnFullIndexPrintsEachLeafOnItsOwnLine(t *testing.T) {
 	a, b := errors.New("a-text"), errors.New("b-text")
-	for _, tc := range []struct {
-		name string
-		err  error
-		want []string
-	}{
-		{"nil", nil, nil},
-		{"one error", a, []string{"a-text"}},
-		{"a join", errors.Join(a, b), []string{"a-text", "b-text"}},
-		{"nested joins", errors.Join(a, errors.Join(b, errors.New("c-text"))), []string{"a-text", "b-text", "c-text"}},
-		{"two errors that fmt.Errorf wraps in one sentence", fmt.Errorf("%w: %w", a, b), []string{"a-text: b-text"}},
-		{"one error that wraps another", fmt.Errorf("outer: %w", a), []string{"outer: a-text"}},
-		{"a text with a newline", errors.New("a-text\nwarning: forged"), []string{"a-text\nwarning: forged"}},
-	} {
-		var got []string
-		for _, e := range leaves(tc.err) {
-			got = append(got, e.Error())
-		}
-		if !slices.Equal(got, tc.want) {
-			t.Errorf("%s: leaves = %q, want %q", tc.name, got, tc.want)
-		}
-	}
-
-	// The printer gives each of them one line, and the escaped newline of a
-	// forged text does not make a line.
 	var stderr bytes.Buffer
+
 	warnFullIndex(&stderr, "/store", indexer.Stats{
 		AfterReplaceErr: fmt.Errorf("%w: %w", a, b),
 		SweepErr:        errors.New("dir\nwarning: forged"),
-	})
+	}, nil)
+
 	lines := strings.Split(strings.TrimSpace(stderr.String()), "\n")
 	if len(lines) != 2 || strings.Count(stderr.String(), "warning: forged") != 1 || !strings.HasPrefix(lines[0], "warning: dir<U+000A>warning: forged") ||
 		lines[1] != "warning: the new index is in place at /store, but a later step failed: a-text: b-text" {
 		t.Errorf("the warnings are %q, want two lines and no forged line", stderr.String())
+	}
+}
+
+// TestWarnFullIndexOfAFailedRunPrintsOnlyTheCleanUp checks that a run that
+// failed reports the directories that it left and nothing about an index
+// that is in place.
+// TestWarnWorktreeBuildPrintsEveryFieldOfTheBuild checks that serve prints the
+// three warnings of a worktree index, each as the full index prints them.
+func TestWarnWorktreeBuildPrintsEveryFieldOfTheBuild(t *testing.T) {
+	var stderr bytes.Buffer
+
+	warnWorktreeBuild(&stderr, &wtindex.Build{
+		PriorGenerationErr: errors.New("prior-err"),
+		SweepErr:           errors.New("sweep-err"),
+		AfterReplaceErr:    errors.New("after-err"),
+	})
+
+	lines := strings.Split(strings.TrimSpace(stderr.String()), "\n")
+	if len(lines) != 3 ||
+		!strings.HasPrefix(lines[0], "warning: could not read prior coverage generation from ") || !strings.HasSuffix(lines[0], "(prior-err); rebuilding with floor 0") ||
+		lines[1] != "warning: sweep-err" ||
+		!strings.HasPrefix(lines[2], "warning: the new index is in place at ") || !strings.HasSuffix(lines[2], "but a later step failed: after-err") {
+		t.Errorf("the warnings are %q, want the prior generation, clean-up and late lines", stderr.String())
+	}
+}
+
+func TestWarnFullIndexOfAFailedRunPrintsOnlyTheCleanUp(t *testing.T) {
+	var stderr bytes.Buffer
+
+	warnFullIndex(&stderr, "/store", indexer.Stats{
+		PriorGenerationErr: errors.New("prior-err"),
+		SweepErr:           errors.New("sweep-err"),
+		AfterReplaceErr:    errors.New("after-err"),
+	}, errors.New("the run failed"))
+
+	if got := stderr.String(); got != "warning: sweep-err\n" {
+		t.Errorf("the warnings are %q, want only the clean-up line", got)
 	}
 }
 

@@ -314,7 +314,7 @@ func TestWarnFullIndexEscapesTheStorePathAndErrors(t *testing.T) {
 		AfterReplaceErr:    errors.New("sync " + bidi + "failed"),
 		SweepErr:           errors.New("sweep " + bidi + "failed"),
 		PriorGenerationErr: errors.New("prior " + bidi + "failed"),
-	})
+	}, nil)
 
 	got := stderr.String()
 	if strings.Contains(got, bidi) || !strings.Contains(got, "gpj.<U+202E>exe") {

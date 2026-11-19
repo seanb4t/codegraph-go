@@ -31,6 +31,8 @@ func TestFilterSkipsThePartsOfTheIndex(t *testing.T) {
 		{"store-real" + WriterLockSuffix, true},
 		{"store-real" + ScratchSuffix + "123", true},
 		{"store-real.scratch.pending-123", true},
+		{"store-real.scratch-0", true},
+		{"store-real.scratch.pending-0", true},
 		{"store-real.scratch-4294967295", true},
 		{"store-real.scratch-notes", false},
 		{"store-real.scratch-012", false},

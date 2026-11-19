@@ -10,7 +10,7 @@ Two weaker proofs of ownership were tried and dropped. A name that starts with t
 
 ### D1: The kind of the parent decides
 
-`scratchdir.Sweep` takes `PrivateParent` or `SharedParent`. The zero value is `SharedParent`, so a caller that forgets to choose cannot delete. Every test in the package compares with `PrivateParent`.
+`scratchdir.Sweep` takes `PrivateParent` or `SharedParent`. The zero value is `SharedParent`, so a caller that forgets to choose cannot delete. In `scratchdir`, the code branches on `PrivateParent` alone, so a value that is not `PrivateParent` can only be shared. Each test that expects a removal passes `PrivateParent`, and each test of a shared parent expects that nothing is removed.
 
 `indexer.scratchParent` returns `PrivateParent` only when `Lstat(<repo>/.codegraph)` is a real directory and the parent of the store is that same directory (`os.SameFile`). A `.codegraph` that is a link, a store that a link moved, and a store outside the repository are all `SharedParent`. The worktree root of `wtindex` is `SharedParent`.
 
@@ -28,7 +28,13 @@ A scratch name is the prefix followed by the decimal digits of a 32-bit number, 
 
 ### D5: One warning path
 
-`warnFullIndex` prints the prior-generation error, the sweep error and the late error of a full index, each with its own wording. Every command that can run a full index calls it. The worktree index of `serve` has the same fields in `wtindex.Build`.
+`indexer.Stats.WarningLines` returns the text of the warnings of a full index, the prior-generation error, the sweep error and the late error, each with its own wording. When the run failed, it returns only the sweep lines. `warnFullIndex` prints them with the display sanitizer, and the daemon logs them quoted. Every command that can run a full index calls `warnFullIndex` once, before it handles the error of the run. The worktree index of `serve` has the three fields in `wtindex.Build`.
+
+Each printer gives one line to each leaf of a joined error. `indexer.Leaves` splits only an `errors.Join`, which it recognizes by its text: the texts of the children, one on each line. An error that wraps several errors with `fmt.Errorf` stays one line. The split never cuts a text at a newline, because the display sanitizer escapes a newline, and a text must not be able to make a line of its own.
+
+### D6: A store that is the repository directory is refused
+
+`indexdir.Resolve` returns `*RootStoreError` when the store resolves to the repository directory. Both refusals match `ErrIndexRefused`, and only `*OutsideRootError` matches `ErrOutsideRoot`, so a caller that refuses an index for any reason does not depend on the order of its checks. The layout was refused before with `graphstore.ErrNotStore`, but only after the lock of the store had made a file in the parent of the repository. The refusal comes first now. It is part of this change because the lock files and the scratch directories sit beside the store, and a store at the root puts them outside the repository. `realpath.Within` is unchanged, because other callers need it to accept the root.
 
 ## Risks
 

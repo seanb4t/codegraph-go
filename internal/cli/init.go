@@ -92,11 +92,10 @@ func newInitCmd() *cobra.Command {
 				Verbose: verbose,
 				Quiet:   quiet,
 			})
+			warnFullIndex(cmd.ErrOrStderr(), storeDir, stats, err)
 			if err != nil {
-				warnSweep(cmd.ErrOrStderr(), stats.SweepErr)
 				return err
 			}
-			warnFullIndex(cmd.ErrOrStderr(), storeDir, stats)
 			// D-11: resolve colour ONCE for this RunE and thread it through
 			// both print helpers below — printSummaryMode and
 			// printWatchFallbackAdvisory each used to call resolveColor
