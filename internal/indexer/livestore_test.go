@@ -5,8 +5,10 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/seanb4t/codegraph-go/internal/graphstore"
+	"github.com/seanb4t/codegraph-go/internal/indexer/goextract"
 	"github.com/seanb4t/codegraph-go/internal/nofollow"
 )
 
@@ -83,6 +85,37 @@ func TestIndexRefusesLiveStoreBeforeBuilding(t *testing.T) {
 				}
 				check(t)
 			})
+		}
+	}
+}
+
+func TestIndexKeepsDirectoriesBesideALinkedStore(t *testing.T) {
+	root := goTree(t, 20, false)
+	storeDir := filepath.Join(root, "store-real")
+	notes := map[string]string{
+		filepath.Join(root, "store-real.scratch-notes", "a.go"):         "package a\n\nfunc Notes() {}\n",
+		filepath.Join(root, "store-real.scratch.pending-notes", "b.go"): "package b\n\nfunc Pending() {}\n",
+	}
+	for path, src := range notes {
+		writeFile(t, path, src)
+		old := time.Now().Add(-time.Hour)
+		if err := os.Chtimes(filepath.Dir(path), old, old); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if _, err := Run(root, storeDir, Options{}); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+
+	for path, src := range notes {
+		if data, err := os.ReadFile(path); err != nil || string(data) != src {
+			t.Errorf("%s = %q, %v, want it unchanged", path, data, err)
+		}
+	}
+	for _, name := range []string{"Notes", "Pending"} {
+		if got := storeNodes(t, storeDir, goextract.KindFunction, name); len(got) != 1 {
+			t.Errorf("the store holds %d functions named %s, want 1", len(got), name)
 		}
 	}
 }

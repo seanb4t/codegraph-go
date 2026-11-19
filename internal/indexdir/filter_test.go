@@ -15,6 +15,19 @@ func TestFilterSkipsThePartsOfTheIndex(t *testing.T) {
 	if err := os.Symlink(filepath.Join("..", "store-real"), filepath.Join(root, Name, StoreName)); err != nil {
 		t.Fatal(err)
 	}
+	for _, dir := range []string{"store-real.scratch-abc", "store-real.scratch.pending-abc", "store-real.scratch-bare", "store-real.scratch-linked"} {
+		if err := os.Mkdir(filepath.Join(root, dir), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, lock := range []string{"store-real.scratch-abc/.lock", "store-real.scratch.pending-abc/.lock.tmp"} {
+		if err := os.WriteFile(filepath.Join(root, lock), nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink("main.go", filepath.Join(root, "store-real.scratch-linked", ".lock")); err != nil {
+		t.Fatal(err)
+	}
 	f, err := NewFilter(root)
 	if err != nil {
 		t.Fatalf("NewFilter: %v", err)
@@ -29,6 +42,9 @@ func TestFilterSkipsThePartsOfTheIndex(t *testing.T) {
 		{"store-real" + WriterLockSuffix, true},
 		{"store-real" + ScratchSuffix + "abc", true},
 		{"store-real.scratch.pending-abc", true},
+		{"store-real.scratch-gone", true},
+		{"store-real.scratch-bare", false},
+		{"store-real.scratch-linked", false},
 		{"main.go", false},
 		{"store-real2.swap", false},
 		{"store-real.scratchpad", false},

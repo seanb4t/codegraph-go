@@ -179,6 +179,9 @@ func TestOpenSkipsTheIndexBehindAStoreLink(t *testing.T) {
 	if err := os.Symlink(filepath.Join("..", "store-real"), filepath.Join(root, ".codegraph", "store")); err != nil {
 		t.Fatalf("Symlink: %v", err)
 	}
+	if err := os.WriteFile(filepath.Join(root, "store-real.scratch-abc", ".lock"), nil, 0o644); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
 	w, err := Open(root)
 	if err != nil {
 		t.Fatalf("Open: %v", err)

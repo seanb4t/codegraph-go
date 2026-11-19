@@ -56,13 +56,14 @@ func TestSweep(t *testing.T) {
 		wantGone bool
 	}{
 		{"final, unlocked", false, unheld, 0, true},
-		{"final, no lock file", false, noLock, 0, true},
+		{"final, no lock file", false, noLock, 0, false},
 		{"pending, lock file that no process holds", true, unheld, 0, true},
 		{"pending, lock held by another handle", true, held, 0, false},
 		{"pending, temporary lock file only, new", true, tmpOnly, 0, false},
 		{"pending, temporary lock file only, past the age limit", true, tmpOnly, PendingMaxAge + time.Second, true},
 		{"pending, no lock file, under the age limit", true, noLock, PendingMaxAge - time.Second, false},
-		{"pending, no lock file, past the age limit", true, noLock, PendingMaxAge + time.Second, true},
+		{"pending, no lock file, past the age limit", true, noLock, PendingMaxAge + time.Second, false},
+		{"final, temporary lock file only", false, tmpOnly, PendingMaxAge + time.Second, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			parent := t.TempDir()
@@ -209,7 +210,7 @@ func TestPrefixMustEndInDash(t *testing.T) {
 	}
 }
 
-func TestSweepRemovesDirectoryWithLinkedLock(t *testing.T) {
+func TestSweepLeavesDirectoryWithLinkedLock(t *testing.T) {
 	outside := filepath.Join(t.TempDir(), "outside")
 	if err := os.WriteFile(outside, []byte("keep me\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -233,11 +234,54 @@ func TestSweepRemovesDirectoryWithLinkedLock(t *testing.T) {
 	Sweep(parent, testPrefix)
 
 	for _, d := range dirs {
-		if exists(t, filepath.Join(parent, d.name)) {
-			t.Errorf("Sweep left %s, whose lock file is a link", d.name)
+		if !exists(t, filepath.Join(parent, d.name, LockName)) {
+			t.Errorf("Sweep removed %s, whose lock file is a link", d.name)
 		}
 	}
 	if got, err := os.ReadFile(outside); err != nil || string(got) != "keep me\n" {
 		t.Fatalf("outside file = %q, %v, want it unchanged", got, err)
+	}
+}
+
+// TestSweepLeavesDirectoryThatNewDidNotMake checks the files of a directory
+// whose name has the prefix but that holds no lock file of New.
+func TestSweepLeavesDirectoryThatNewDidNotMake(t *testing.T) {
+	parent := t.TempDir()
+	notes := filepath.Join(parent, testPrefix+"notes", "a.go")
+	pending := filepath.Join(parent, PendingPrefix(testPrefix)+"notes", "b.go")
+	for _, f := range []string{notes, pending} {
+		if err := os.MkdirAll(filepath.Dir(f), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(f, []byte("package a\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		old := time.Now().Add(-2 * PendingMaxAge)
+		if err := os.Chtimes(filepath.Dir(f), old, old); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	Sweep(parent, testPrefix)
+
+	for _, f := range []string{notes, pending} {
+		if !exists(t, f) {
+			t.Errorf("Sweep removed %s", f)
+		}
+	}
+}
+
+func TestOwned(t *testing.T) {
+	parent := t.TempDir()
+	d, err := New(parent, testPrefix, false)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	defer func() { _ = d.Remove() }()
+	if !Owned(d.Path()) {
+		t.Errorf("Owned(%s) = false for a directory that New made", d.Path())
+	}
+	if Owned(parent) {
+		t.Errorf("Owned(%s) = true for a directory without a lock file", parent)
 	}
 }

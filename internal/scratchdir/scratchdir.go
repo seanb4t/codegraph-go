@@ -108,9 +108,21 @@ func (d *Dir) Path() string {
 	return d.path
 }
 
-// Remove deletes the directory, then releases its lock.
+// Remove deletes the directory, then releases its lock. It deletes the
+// lock file last. When the directory itself cannot go, Remove puts an
+// empty lock file back, so that the leftover directory still holds the
+// proof that Sweep needs.
 func (d *Dir) Remove() error {
-	err := os.RemoveAll(d.path)
+	var err error
+	entries, _ := os.ReadDir(d.path)
+	for _, e := range entries {
+		if e.Name() != LockName {
+			err = errors.Join(err, os.RemoveAll(filepath.Join(d.path, e.Name())))
+		}
+	}
+	if rmErr := os.RemoveAll(d.path); rmErr != nil {
+		err = errors.Join(err, rmErr, nofollow.WriteFile(filepath.Join(d.path, LockName), nil, 0o644))
+	}
 	return errors.Join(err, d.lock.Close())
 }
 
@@ -120,20 +132,31 @@ func (d *Dir) Unlock() error {
 	return d.lock.Close()
 }
 
+// Owned reports whether dir holds the lock file that New makes, or the
+// temporary lock file that New makes before it. A name that starts with a
+// prefix does not show that New made a directory, because any directory
+// can have such a name. The lock file does, so Sweep removes, and a walk of
+// a repository skips, only a directory that Owned accepts. A link of that
+// name does not count.
+func Owned(dir string) bool {
+	for _, name := range []string{LockName, tmpLockName} {
+		if info, err := os.Lstat(filepath.Join(dir, name)); err == nil && info.Mode().IsRegular() {
+			return true
+		}
+	}
+	return false
+}
+
 // Sweep removes each leftover directory of prefix under parent. It never
-// creates a lock file.
+// creates a lock file, and it leaves every directory that Owned does not
+// accept.
 //
 //   - A directory whose lock file Sweep can lock goes away. Its owner
 //     stopped.
 //   - A directory whose lock another handle holds stays.
-//   - A directory whose lock file is a symbolic link goes away, and the
-//     link goes with it. New never makes the lock file a link.
-//   - A finished directory with no lock file goes away. New names the lock
-//     file before the directory, so this is an owner that a kill stopped
-//     during its own Remove.
-//   - A pending directory with no lock file is an owner in its first
-//     instants, or one that a kill stopped then. It goes away once it is
-//     older than PendingMaxAge.
+//   - A pending directory that holds only the temporary lock file is an
+//     owner in its first instants, or one that a kill stopped then. It goes
+//     away once it is older than PendingMaxAge.
 func Sweep(parent, prefix string) {
 	if checkPrefix(prefix) != nil {
 		return
@@ -149,16 +172,15 @@ func Sweep(parent, prefix string) {
 			continue
 		}
 		path := filepath.Join(parent, e.Name())
+		if !Owned(path) {
+			continue
+		}
 		lock, err := flock.OpenExisting(filepath.Join(path, LockName), flock.Exclusive)
 		switch {
 		case err == nil:
 			_ = (&Dir{path: path, lock: lock}).Remove()
-		case errors.Is(err, nofollow.ErrSymlink):
-			_ = os.RemoveAll(path)
-		case !errors.Is(err, os.ErrNotExist):
+		case !errors.Is(err, os.ErrNotExist) || !pending:
 			// Another handle holds the lock, or the file cannot be read.
-		case !pending:
-			_ = os.RemoveAll(path)
 		default:
 			if info, err := e.Info(); err == nil && time.Since(info.ModTime()) > PendingMaxAge {
 				_ = os.RemoveAll(path)
