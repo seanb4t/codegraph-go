@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/seanb4t/codegraph-go/internal/indexer"
@@ -147,11 +148,19 @@ func minus(a, b []string) []string {
 // worktree changes two files and the foreground limit is 1.
 func pendingBuild(t *testing.T) (b *Build, wt string) {
 	t.Helper()
+	return pendingBuildWith(t, nil)
+}
+
+// pendingBuildWith is pendingBuild for a worktree that also holds the
+// files in extra, which Prepare sees.
+func pendingBuildWith(t *testing.T, extra map[string]string) (b *Build, wt string) {
+	t.Helper()
 	mainRoot, wt := worktreeFixture(t, map[string]string{"base.go": "package wt\n\nfunc Base() {}\n"})
 	writeFiles(t, wt, map[string]string{
 		"only.go":  "package wt\n\nfunc OnlyHere() {}\n",
 		"other.go": "package wt\n\nfunc Other() {}\n",
 	})
+	writeFiles(t, wt, extra)
 	b, err := Prepare(context.Background(), wt, mainRoot, Limits{Foreground: 1, SeededFraction: 1})
 	if err != nil {
 		t.Fatalf("Prepare: %v", err)
@@ -184,12 +193,87 @@ func TestFinishYieldsToExistingIndex(t *testing.T) {
 	}
 }
 
+// TestFinishReportsASeedDirectoryThatStaysWhenItYieldsToAnIndex checks that
+// the removal error of the seed directory is not lost when another index is
+// at the worktree root: Finish succeeds, and the build carries the error.
+func TestFinishReportsASeedDirectoryThatStaysWhenItYieldsToAnIndex(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("a process that runs as root ignores directory permissions")
+	}
+	b, wt := pendingBuild(t)
+	seed := b.dir.Path()
+	writeFiles(t, wt, map[string]string{filepath.Join(indexDirName, "marker"): "theirs"})
+	// A root without the write bit keeps its entries, so neither the rename
+	// nor the removal of the seed directory can change the root. The build
+	// itself works inside the seed directory.
+	if err := os.Chmod(wt, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(wt, 0o755) })
+
+	err := b.Finish(context.Background())
+
+	if err != nil {
+		t.Fatalf("Finish: %v", err)
+	}
+	if !b.Ready {
+		t.Errorf("Finish did not report the worktree as ready")
+	}
+	if b.AfterReplaceErr == nil || !strings.Contains(b.AfterReplaceErr.Error(), seed) {
+		t.Errorf("Build.AfterReplaceErr = %v, want an error that names %s", b.AfterReplaceErr, seed)
+	}
+}
+
+// TestFinishErrorHoldsTheSweepErrorOfPrepare checks that a build that fails
+// still tells the caller which old seed directories Prepare found.
+func TestFinishErrorHoldsTheSweepErrorOfPrepare(t *testing.T) {
+	b, wt := pendingBuildWith(t, map[string]string{filepath.Join(seedPrefix+"123", lockName): ""})
+	old := filepath.Join(wt, seedPrefix+"123")
+	b.lim.SeededFraction = 0
+	errBuild := errors.New("injected build error")
+	orig := fullIndex
+	fullIndex = func(string, string, indexer.Options) (indexer.Stats, error) {
+		return indexer.Stats{}, errBuild
+	}
+	t.Cleanup(func() { fullIndex = orig })
+
+	err := b.Finish(context.Background())
+
+	if !errors.Is(err, errBuild) {
+		t.Fatalf("Finish = %v, want the error of the build", err)
+	}
+	if !strings.Contains(err.Error(), old) {
+		t.Errorf("Finish = %v, want an error that names %s", err, old)
+	}
+}
+
+// TestPrepareErrorHoldsTheSweepError checks the path where the seed
+// directory cannot be made.
+func TestPrepareErrorHoldsTheSweepError(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("a process that runs as root ignores directory permissions")
+	}
+	mainRoot, wt := worktreeFixture(t, map[string]string{"base.go": "package wt\n\nfunc Base() {}\n"})
+	old := filepath.Join(wt, seedPrefix+"123")
+	writeFiles(t, wt, map[string]string{filepath.Join(seedPrefix+"123", lockName): ""})
+	if err := os.Chmod(wt, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(wt, 0o755) })
+
+	_, err := Prepare(context.Background(), wt, mainRoot, testLimits)
+
+	if err == nil || !strings.Contains(err.Error(), old) {
+		t.Fatalf("Prepare = %v, want an error that names %s", err, old)
+	}
+}
+
 func TestFinishCancelled(t *testing.T) {
 	b, wt := pendingBuild(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
-	if err := b.Finish(ctx); err != context.Canceled {
+	if err := b.Finish(ctx); !errors.Is(err, context.Canceled) {
 		t.Fatalf("Finish error = %v; want context.Canceled", err)
 	}
 	<-b.stopped

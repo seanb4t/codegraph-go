@@ -57,13 +57,17 @@ type Build struct {
 	// SweepErr names the seed directories under the worktree root that
 	// Prepare found with the name of one and left, and the scratch
 	// directories that the full index of Finish left (indexer.Stats.SweepErr).
-	// Prepare sets it, and Finish adds to it. The index is good.
+	// Prepare sets it, and Finish adds to it. A caller reads it after
+	// Prepare returned a Build. When Prepare or Finish returns an error, the
+	// error holds it.
 	SweepErr error
 	// AfterReplaceErr is the error of a step that failed after the new
-	// index was in place, or after the build was dropped, such as the removal
-	// of the temporary directory (indexer.Stats.AfterReplaceErr). The
-	// index is good. A caller reads it after Prepare returned a ready Build,
-	// or after Finish returned nil.
+	// index was in place, such as the removal of the temporary directory
+	// when another index was already there. The late error of a full index
+	// (indexer.Stats.AfterReplaceErr) is added to it. The index is good. A
+	// caller reads it after Prepare returned a ready Build, or after Finish
+	// returned nil. A temporary directory that stays after a Finish that its
+	// context ended is not reported at all.
 	AfterReplaceErr error
 
 	worktreeRoot string
@@ -90,7 +94,7 @@ func Prepare(ctx context.Context, worktreeRoot, mainRoot string, lim Limits) (*B
 	sweepErr := sweep(worktreeRoot)
 	dir, err := newSeedDir(worktreeRoot)
 	if err != nil {
-		return nil, err
+		return nil, errors.Join(err, sweepErr)
 	}
 	b := &Build{worktreeRoot: worktreeRoot, lim: lim, dir: dir, SweepErr: sweepErr}
 
@@ -193,14 +197,19 @@ func (b *Build) Finish(ctx context.Context) error {
 	case err := <-done:
 		defer close(b.stopped)
 		if err != nil {
-			return errors.Join(err, b.dir.remove())
+			return errors.Join(err, b.SweepErr, b.dir.remove())
 		}
-		return b.place(ctx)
+		if err := b.place(ctx); err != nil {
+			return errors.Join(err, b.SweepErr)
+		}
+		return nil
 	case <-ctx.Done():
 		go func() {
 			defer close(b.stopped)
 			<-done
-			b.AfterReplaceErr = errors.Join(b.AfterReplaceErr, b.dir.remove())
+			// The caller has its answer, the error of ctx, so a directory
+			// that stays is not reported. The next Prepare names it.
+			_ = b.dir.remove()
 		}()
 		return ctx.Err()
 	}

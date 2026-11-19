@@ -15,8 +15,8 @@ func TestFilterSkipsThePartsOfTheIndex(t *testing.T) {
 	if err := os.Symlink(filepath.Join("..", "store-real"), filepath.Join(root, Name, StoreName)); err != nil {
 		t.Fatal(err)
 	}
-	// The skip decides by name and reads no file, so no entry exists: a
-	// path that was removed, and one that was never made, are skipped alike.
+	// No scratch directory exists on disk. Missing and never-created paths
+	// are both skipped.
 	f, err := NewFilter(root)
 	if err != nil {
 		t.Fatalf("NewFilter: %v", err)

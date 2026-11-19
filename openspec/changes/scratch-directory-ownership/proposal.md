@@ -16,7 +16,7 @@ A name does not show who made a directory, and a lock file or a marker file does
 - The removal of a scratch directory works through a handle on the directory that was checked, so a link that replaces the directory is never followed. The directory itself goes with `rmdir`.
 - `codegraph index`, `codegraph init`, `codegraph sync`, `codegraph serve --mcp` and the daemon report the warning and the errors of the clean-up. The worktree index of `serve` reports its own.
 
-**BREAKING** (narrow): a full index no longer removes a scratch directory that a killed run left beside a store that a link moved. It names the directory and leaves it.
+- A full index no longer removes a scratch directory that a killed run left beside a store that a link moved. It names the directory and leaves it. The preparation of a worktree index does the same for the old `.codegraph.seed-<digits>` directories that it finds under a worktree root.
 
 Out of scope:
 

@@ -92,7 +92,9 @@ type Stats struct {
 	// a store that a link moved, a full index removes nothing and names each
 	// directory that has the name of a scratch directory and that no live
 	// process holds. The run goes on either way, because a leftover does not
-	// change the store. Nil means that nothing stays.
+	// change the store. A run that fails after the clean-up returns the
+	// stats with SweepErr set, so a command can report it as well. Nil means
+	// that nothing stays.
 	SweepErr error
 }
 

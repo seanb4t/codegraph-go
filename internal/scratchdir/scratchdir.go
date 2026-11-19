@@ -10,8 +10,9 @@
 // there. It returns an error that names each such directory that no live
 // process holds.
 //
-// Every removal goes through a handle on the directory that was checked,
-// so a link that replaces the directory afterwards is never followed.
+// Remove and Sweep delete through a handle on the directory that they
+// checked, so a link that replaces the directory afterwards is never
+// followed.
 package scratchdir
 
 import (
@@ -175,7 +176,7 @@ func (d *Dir) Path() string {
 func (d *Dir) Remove() error {
 	var err error
 	if rmErr := d.remove(); rmErr != nil {
-		err = fmt.Errorf("scratchdir: %s could not be removed: %w: remove it by hand", d.path, rmErr)
+		err = fmt.Errorf("codegraph could not remove %s: %w: remove it by hand", d.path, rmErr)
 	}
 	return errors.Join(err, d.lock.Close())
 }
@@ -219,7 +220,7 @@ func (d *Dir) Unlock() error {
 //
 // In any other parent, Sweep removes nothing and creates nothing. It
 // returns an error for each directory that no live process holds. The error
-// names the directory and says that codegraph leaves it, because a person
+// names the directory and says that codegraph left it, because a person
 // may have made it.
 func Sweep(parent, prefix string, scope Parent) error {
 	if err := checkPrefix(prefix); err != nil {
@@ -267,7 +268,7 @@ func reportShared(path string) error {
 			}
 		}
 	}
-	return fmt.Errorf("scratchdir: %s has the name of a codegraph scratch directory, and codegraph leaves it: remove it by hand if it is not yours", path)
+	return fmt.Errorf("codegraph left %s, which has the name of a scratch directory: remove it by hand if it is not yours", path)
 }
 
 // sweepPrivate removes the leftover directory at path, in a PrivateParent.
@@ -322,7 +323,7 @@ func sweepError(path string, err error) error {
 	if err == nil || errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
-	return fmt.Errorf("scratchdir: a leftover directory could not be checked or removed: %s: %w: remove it by hand", path, err)
+	return fmt.Errorf("codegraph could not clear %s, a scratch directory of an earlier run: %w: remove it by hand", path, err)
 }
 
 // openRoot opens the directory at path as a root and checks that it is the

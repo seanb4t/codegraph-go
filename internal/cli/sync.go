@@ -53,6 +53,7 @@ func newSyncCmd() *cobra.Command {
 				Quiet:   quiet,
 			})
 			if err != nil {
+				warnSweep(cmd.ErrOrStderr(), stats.SweepErr)
 				return err
 			}
 			warnFullIndex(cmd.ErrOrStderr(), storeDir, stats)

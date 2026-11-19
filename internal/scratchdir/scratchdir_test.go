@@ -243,7 +243,7 @@ func TestSweepInASharedParent(t *testing.T) {
 			t.Errorf("Sweep removed %s", f)
 		}
 	}
-	for _, want := range []string{"remove it by hand", "leaves it"} {
+	for _, want := range []string{"remove it by hand if it is not yours", "codegraph left"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("the error does not contain %q: %v", want, err)
 		}
@@ -582,6 +582,37 @@ func TestRemoveNamedLeavesALinkThatReplacedTheDirectory(t *testing.T) {
 	}
 	if !exists(t, filepath.Join(victim, "keep.txt")) {
 		t.Errorf("removeNamed deleted keep.txt in the directory that the link leads to")
+	}
+}
+
+// TestRemoveNamedLeavesAnotherEmptyDirectory checks the identity test of the
+// last step on its own: a link is refused by rmdir anyway, but another
+// empty directory at the path is not.
+func TestRemoveNamedLeavesAnotherEmptyDirectory(t *testing.T) {
+	parent := t.TempDir()
+	path := filepath.Join(parent, testPrefix+"1")
+	if err := os.Mkdir(path, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	id, err := os.Lstat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The first directory moves away and stays, so that the new one cannot
+	// reuse its identity.
+	if err := os.Rename(path, filepath.Join(parent, "moved")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(path, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := removeNamed(path, id); err == nil {
+		t.Errorf("removeNamed of a directory that is not the one that was emptied gave no error")
+	}
+
+	if !exists(t, path) {
+		t.Errorf("removeNamed removed another empty directory")
 	}
 }
 
