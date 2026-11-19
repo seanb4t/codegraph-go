@@ -541,10 +541,10 @@ func (d *Daemon) flush(_ map[string]struct{}) error {
 	d.syncMu.Unlock()
 
 	if stats.SweepErr != nil {
-		log.Printf("daemon: sync: codegraph could not clear these scratch directories beside %s: %v", d.start.Store, stats.SweepErr)
+		log.Printf("daemon: sync: codegraph could not clear these scratch directories beside %q: %q", d.start.Store, stats.SweepErr.Error())
 	}
 	if stats.AfterReplaceErr != nil {
-		log.Printf("daemon: sync: the new index is in place at %s, but a later step failed: %v", d.start.Store, stats.AfterReplaceErr)
+		log.Printf("daemon: sync: the new index is in place at %q, but a later step failed: %q", d.start.Store, stats.AfterReplaceErr.Error())
 	}
 	if err != nil {
 		log.Printf("daemon: sync: %v", err)

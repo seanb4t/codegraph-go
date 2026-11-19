@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"log"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -21,7 +22,7 @@ func TestFlushLogsTheWarningsOfASyncThatRanAFullIndex(t *testing.T) {
 		t.Fatalf("New: %v", err)
 	}
 	d.syncFn = func(_, _ string, _ indexer.Options) (indexer.Stats, error) {
-		return indexer.Stats{SweepErr: errors.New("sweep-err"), AfterReplaceErr: errors.New("after-err")}, nil
+		return indexer.Stats{SweepErr: errors.New("sweep\x1b[31m-err"), AfterReplaceErr: errors.New("after-err")}, nil
 	}
 	var logged bytes.Buffer
 	previous := log.Writer()
@@ -32,9 +33,12 @@ func TestFlushLogsTheWarningsOfASyncThatRanAFullIndex(t *testing.T) {
 		t.Fatalf("flush: %v", err)
 	}
 
+	if strings.ContainsRune(logged.String(), 0x1b) {
+		t.Errorf("the log holds a raw escape character: %q", logged.String())
+	}
 	for _, want := range []string{
-		"could not clear these scratch directories beside " + d.start.Store + ": sweep-err",
-		"the new index is in place at " + d.start.Store + ", but a later step failed: after-err",
+		"could not clear these scratch directories beside " + strconv.Quote(d.start.Store) + `: "sweep\x1b[31m-err"`,
+		"the new index is in place at " + strconv.Quote(d.start.Store) + `, but a later step failed: "after-err"`,
 	} {
 		if !strings.Contains(logged.String(), want) {
 			t.Errorf("the log %q does not contain %q", logged.String(), want)

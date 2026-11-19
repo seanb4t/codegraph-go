@@ -39,6 +39,19 @@ func TestWarnFullIndexPrintsEachProblemWithItsOwnWording(t *testing.T) {
 		t.Errorf("a sweep error is worded as a later step that failed: %q", lines[1])
 	}
 
+	// Control characters in a path or an error never reach the terminal.
+	stderr.Reset()
+	warnFullIndex(&stderr, "/repo/\x1b[31mstore", indexer.Stats{
+		PriorGenerationErr: errors.New("prior\x1b]0;x\a"),
+		SweepErr:           errors.New("sweep\x1b[2J"),
+		AfterReplaceErr:    errors.New("after\x07"),
+	})
+	for _, r := range stderr.String() {
+		if r != '\n' && (r < 0x20 || r == 0x7f) {
+			t.Errorf("the warnings hold the control character %U: %q", r, stderr.String())
+		}
+	}
+
 	stderr.Reset()
 	warnFullIndex(&stderr, "/repo/store-real", indexer.Stats{})
 	if stderr.Len() != 0 {

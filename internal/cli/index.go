@@ -41,13 +41,13 @@ func newIndexCmd() *cobra.Command {
 			}
 			storeDir := paths.Store
 			if _, err := os.Stat(paths.Dir); os.IsNotExist(err) {
-				return fmt.Errorf("%w: %s does not exist — run `codegraph init` first", ErrNotInitialized, codegraphDir)
+				return fmt.Errorf("%w: %s does not exist — run `codegraph init` first", ErrNotInitialized, sanitizePathForDisplay(codegraphDir))
 			} else if err != nil {
 				return err
 			}
 
 			if !force {
-				ok, err := confirm(cmd, fmt.Sprintf("Rebuild the graph at %s from scratch?", codegraphDir))
+				ok, err := confirm(cmd, fmt.Sprintf("Rebuild the graph at %s from scratch?", sanitizePathForDisplay(codegraphDir)))
 				if err != nil {
 					return err
 				}
@@ -76,7 +76,7 @@ func newIndexCmd() *cobra.Command {
 				// (D-10): name the holder and the two live remedies.
 				// `codegraph daemon unlock` is the live verb (Phase 3
 				// VERB-04, D-08). The store did not change.
-				return fmt.Errorf("%w: another process holds %s open — stop it first with `codegraph daemon stop`, or run `codegraph daemon unlock` once it has exited", err, storeDir)
+				return fmt.Errorf("%w: another process holds %s open — stop it first with `codegraph daemon stop`, or run `codegraph daemon unlock` once it has exited", err, sanitizePathForDisplay(storeDir))
 			}
 			if err != nil {
 				return err
@@ -99,16 +99,17 @@ func newIndexCmd() *cobra.Command {
 // and survived. The index is good, so the command succeeds. A full index
 // can also run inside sync, which falls back to one.
 func warnFullIndex(w io.Writer, storeDir string, stats indexer.Stats) {
+	store := sanitizePathForDisplay(storeDir)
 	if stats.PriorGenerationErr != nil {
 		// A store that is corrupt or cannot be read: the run could not
 		// read its prior coverage generation, so it started again from 0.
 		// `--force` is the sanctioned way to repair exactly this case.
-		fmt.Fprintf(w, "warning: could not read prior coverage generation from %s (%v); rebuilding with floor 0\n", storeDir, stats.PriorGenerationErr)
+		fmt.Fprintf(w, "warning: could not read prior coverage generation from %s (%s); rebuilding with floor 0\n", store, sanitizePathForDisplay(stats.PriorGenerationErr.Error()))
 	}
 	if stats.SweepErr != nil {
-		fmt.Fprintf(w, "warning: codegraph could not clear these scratch directories beside %s: %v\n", storeDir, stats.SweepErr)
+		fmt.Fprintf(w, "warning: codegraph could not clear these scratch directories beside %s: %s\n", store, sanitizePathForDisplay(stats.SweepErr.Error()))
 	}
 	if stats.AfterReplaceErr != nil {
-		fmt.Fprintf(w, "warning: the new index is in place at %s, but a later step failed: %v\n", storeDir, stats.AfterReplaceErr)
+		fmt.Fprintf(w, "warning: the new index is in place at %s, but a later step failed: %s\n", store, sanitizePathForDisplay(stats.AfterReplaceErr.Error()))
 	}
 }
