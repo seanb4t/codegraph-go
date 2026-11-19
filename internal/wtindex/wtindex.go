@@ -54,9 +54,10 @@ type Build struct {
 	// and the worktree's files. Prepare sets them only when it stopped its
 	// sync because more than Limits.Foreground files changed.
 	Changed, Total int
-	// Warning is the error of a step that came after Finish put a new
-	// index in place (indexer.Stats.AfterReplaceErr). The index is good.
-	// Finish sets it, and a caller reads it after Finish returned nil.
+	// Warning is the error of a step that did not stop the build: the
+	// removal of old seed directories in Prepare, and the steps after Finish
+	// put a new index in place (indexer.Stats.AfterReplaceErr and SweepErr).
+	// The index is good. A caller reads it after Finish returned nil.
 	Warning error
 
 	worktreeRoot string
@@ -80,12 +81,12 @@ func Prepare(ctx context.Context, worktreeRoot, mainRoot string, lim Limits) (*B
 	if _, err := os.Lstat(filepath.Join(worktreeRoot, indexDirName)); err == nil {
 		return &Build{Ready: true, worktreeRoot: worktreeRoot}, nil
 	}
-	sweep(worktreeRoot)
+	sweepErr := sweep(worktreeRoot)
 	dir, err := newSeedDir(worktreeRoot)
 	if err != nil {
 		return nil, err
 	}
-	b := &Build{worktreeRoot: worktreeRoot, lim: lim, dir: dir}
+	b := &Build{worktreeRoot: worktreeRoot, lim: lim, dir: dir, Warning: sweepErr}
 
 	reason, err := b.seed(filepath.Join(mainRoot, indexDirName, storeDirName))
 	if err != nil {
@@ -212,7 +213,7 @@ func (b *Build) build() error {
 	// A full index replaces the copied store in one step, so the copy
 	// needs no removal first.
 	stats, err := fullIndex(b.worktreeRoot, store, indexer.Options{Quiet: true})
-	b.Warning = stats.AfterReplaceErr
+	b.Warning = errors.Join(b.Warning, stats.AfterReplaceErr, stats.SweepErr)
 	return err
 }
 

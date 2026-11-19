@@ -47,9 +47,12 @@ func (d *seedDir) remove() error {
 	return d.Remove()
 }
 
-// sweep removes each seed directory under root that no build holds.
-func sweep(root string) {
-	scratchdir.Sweep(root, seedPrefix)
+// sweep removes each seed directory under root that no build holds. The
+// root of a worktree holds the files of the repository, so a directory
+// counts as a seed directory only when it holds the lock file that
+// scratchdir.New writes.
+func sweep(root string) error {
+	return scratchdir.Sweep(root, seedPrefix, scratchdir.SharedParent)
 }
 
 // place renames d to <root>/.codegraph. os.Rename refuses a target that is

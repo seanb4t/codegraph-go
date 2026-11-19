@@ -4,12 +4,15 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/seanb4t/codegraph-go/internal/graphstore"
+	"github.com/seanb4t/codegraph-go/internal/indexdir"
 	"github.com/seanb4t/codegraph-go/internal/indexer/goextract"
 	"github.com/seanb4t/codegraph-go/internal/nofollow"
+	"github.com/seanb4t/codegraph-go/internal/scratchdir"
 )
 
 func TestIndexRefusesLiveStoreBeforeBuilding(t *testing.T) {
@@ -89,33 +92,93 @@ func TestIndexRefusesLiveStoreBeforeBuilding(t *testing.T) {
 	}
 }
 
-func TestIndexKeepsDirectoriesBesideALinkedStore(t *testing.T) {
-	root := goTree(t, 20, false)
-	storeDir := filepath.Join(root, "store-real")
-	notes := map[string]string{
-		filepath.Join(root, "store-real.scratch-notes", "a.go"):         "package a\n\nfunc Notes() {}\n",
-		filepath.Join(root, "store-real.scratch.pending-notes", "b.go"): "package b\n\nfunc Pending() {}\n",
+// linkedStoreTree returns a tree whose .codegraph/store is a link to
+// store-real at the root, and the resolved store.
+func linkedStoreTree(t *testing.T) (root, storeDir string) {
+	t.Helper()
+	root = goTree(t, 20, false)
+	if err := os.MkdirAll(filepath.Join(root, ".codegraph"), 0o755); err != nil {
+		t.Fatal(err)
 	}
-	for path, src := range notes {
+	if err := os.Symlink(filepath.Join("..", "store-real"), filepath.Join(root, ".codegraph", "store")); err != nil {
+		t.Fatal(err)
+	}
+	paths, err := indexdir.Resolve(root)
+	if err != nil {
+		t.Fatalf("Resolve: %v", err)
+	}
+	return root, paths.Store
+}
+
+// TestIndexSweepsOnlyWhatScratchdirMadeBesideALinkedStore runs a full index
+// of a tree whose store is a link to a directory at the root. The
+// directories beside the store that scratchdir.New made as leftovers go,
+// and the directories that only look like them stay and are indexed.
+func TestIndexSweepsOnlyWhatScratchdirMadeBesideALinkedStore(t *testing.T) {
+	root, storeDir := linkedStoreTree(t)
+	old := time.Now().Add(-time.Hour)
+	userFiles := map[string]string{
+		// The name is not the shape of New.
+		filepath.Join(root, "store-real.scratch-notes", "a.go"):         "package a\n\nfunc Notes() {}\n",
+		filepath.Join(root, "store-real.scratch-notes", ".lock"):        scratchdir.Marker,
+		filepath.Join(root, "store-real.scratch.pending-notes", "b.go"): "package b\n\nfunc Pending() {}\n",
+		// The name has the shape of New, and the lock file has no marker.
+		filepath.Join(root, "store-real.scratch-123", "c.go"):  "package c\n\nfunc Shaped() {}\n",
+		filepath.Join(root, "store-real.scratch-123", ".lock"): "",
+	}
+	leftover := filepath.Join(root, "store-real.scratch-777")
+	writeFile(t, filepath.Join(leftover, ".lock"), scratchdir.Marker)
+	writeFile(t, filepath.Join(leftover, "staging", "000001.sst"), "data")
+	for path, src := range userFiles {
 		writeFile(t, path, src)
-		old := time.Now().Add(-time.Hour)
 		if err := os.Chtimes(filepath.Dir(path), old, old); err != nil {
 			t.Fatal(err)
 		}
 	}
 
-	if _, err := Run(root, storeDir, Options{}); err != nil {
+	stats, err := Run(root, storeDir, Options{})
+	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 
-	for path, src := range notes {
+	if stats.SweepErr != nil {
+		t.Errorf("Stats.SweepErr = %v, want nil", stats.SweepErr)
+	}
+	for path, src := range userFiles {
 		if data, err := os.ReadFile(path); err != nil || string(data) != src {
 			t.Errorf("%s = %q, %v, want it unchanged", path, data, err)
 		}
 	}
-	for _, name := range []string{"Notes", "Pending"} {
+	if _, err := os.Lstat(leftover); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("Lstat(%s) = %v, want the leftover of an earlier run gone", leftover, err)
+	}
+	for _, name := range []string{"Notes", "Pending", "Shaped"} {
 		if got := storeNodes(t, storeDir, goextract.KindFunction, name); len(got) != 1 {
 			t.Errorf("the store holds %d functions named %s, want 1", len(got), name)
 		}
+	}
+}
+
+func TestIndexReportsALeftoverThatItCannotRemove(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("a process that runs as root ignores directory permissions")
+	}
+	root, storeDir := linkedStoreTree(t)
+	leftover := filepath.Join(root, "store-real.scratch-777")
+	writeFile(t, filepath.Join(leftover, ".lock"), scratchdir.Marker)
+	writeFile(t, filepath.Join(leftover, "sub", "data"), "data")
+	// A directory without the write bit keeps its entries.
+	if err := os.Chmod(filepath.Join(leftover, "sub"), 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(filepath.Join(leftover, "sub"), 0o755) })
+
+	stats, err := Run(root, storeDir, Options{})
+	if err != nil {
+		t.Fatalf("Run: %v, want the leftover not to fail the run", err)
+	}
+
+	if stats.SweepErr == nil || !strings.Contains(stats.SweepErr.Error(), leftover) {
+		t.Fatalf("Stats.SweepErr = %v, want an error that names %s", stats.SweepErr, leftover)
 	}
 }

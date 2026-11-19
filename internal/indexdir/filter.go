@@ -1,9 +1,7 @@
 package indexdir
 
 import (
-	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -76,9 +74,9 @@ func NewFilter(root string) (Filter, error) {
 
 // Skip reports whether path, a path under the root of f, is the top path of
 // a part of the index: the .codegraph directory, the store, or an entry
-// beside the store. A scratch directory is a part of the index only while
-// it holds its lock file. It does not match a path below one of them, so a walk
-// must prune each path that Skip matches. A name that differs from the
+// beside the store. Skip matches a scratch directory by besideStore's rule.
+// It does not match a path below any of these parts, so a walk must prune
+// each path that Skip matches. A name that differs from the
 // index only in letter case matches when both name the same file, as on a
 // case-insensitive file system.
 func (f Filter) Skip(path string) bool {
@@ -107,24 +105,28 @@ func (f Filter) same(path, rel, want string) bool {
 	return strings.EqualFold(rel, want) && sameFile(path, filepath.Join(f.root, want))
 }
 
-// besideStore reports whether the entry at path is a lock file or a
-// scratch directory of the store named store. A scratch directory is one
-// that scratchdir.Owned accepts: the name alone does not show that codegraph
-// made it, so a directory with such a name and no lock file is source.
+// besideStore reports whether the entry at path is the swap or writer lock
+// file of the store named store, or one of its scratch directories. A
+// scratch directory counts when its name has the exact shape that
+// scratchdir.New gives and either it holds the lock file with the marker,
+// or the path does not exist or cannot be examined. A directory that only
+// looks like a scratch directory, and so holds no such file, is source.
 func besideStore(store, path string) bool {
 	name := filepath.Base(path)
 	if name == store+SwapLockSuffix || name == store+WriterLockSuffix {
 		return true
 	}
-	scratch := store + ScratchSuffix
-	if !strings.HasPrefix(name, scratch) && !strings.HasPrefix(name, scratchdir.PendingPrefix(scratch)) {
+	if !scratchdir.IsName(name, store+ScratchSuffix) {
 		return false
 	}
 	// A path that does not exist holds nothing to index, and the events of
 	// a scratch directory that a run removed reach a watcher after the
 	// removal.
-	_, err := os.Lstat(path)
-	return errors.Is(err, fs.ErrNotExist) || scratchdir.Owned(path)
+	if _, err := os.Lstat(path); err != nil {
+		return true
+	}
+	owned, err := scratchdir.Owned(path)
+	return owned || err != nil
 }
 
 func sameFile(a, b string) bool {

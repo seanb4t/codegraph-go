@@ -22,6 +22,7 @@ import (
 	"github.com/seanb4t/codegraph-go/internal/indexer/spill"
 	"github.com/seanb4t/codegraph-go/internal/indexer/symbols"
 	"github.com/seanb4t/codegraph-go/internal/nofollow"
+	"github.com/seanb4t/codegraph-go/internal/realpath"
 	"github.com/seanb4t/codegraph-go/internal/schema"
 	"github.com/seanb4t/codegraph-go/internal/scratchdir"
 )
@@ -154,7 +155,7 @@ func run(ctx context.Context, repoRoot, storeDir string, opts Options) (stats St
 	}
 
 	scratchPrefix := filepath.Base(storeDir) + scratchSuffix
-	scratchdir.Sweep(parent, scratchPrefix)
+	stats.SweepErr = scratchdir.Sweep(parent, scratchPrefix, scratchParent(repoRoot, parent))
 	scratch, err := scratchdir.New(parent, scratchPrefix, false)
 	if err != nil {
 		return stats, err
@@ -619,4 +620,20 @@ func stageTail(
 	meta.LastSyncUnixMs = time.Now().UnixMilli()
 	meta.CommitSha = commitSHA
 	return w.PutMeta(meta)
+}
+
+// scratchParent says what kind of directory parent is, the directory that
+// holds a store: the resolved .codegraph directory of repoRoot, in which
+// only codegraph writes, or another directory, which a link to the store
+// can lead to and which holds files of the repository.
+func scratchParent(repoRoot, parent string) scratchdir.Parent {
+	dir, err := indexdir.ResolveDir(repoRoot)
+	if err != nil {
+		return scratchdir.SharedParent
+	}
+	real, err := realpath.Resolve(parent)
+	if err != nil || real != dir {
+		return scratchdir.SharedParent
+	}
+	return scratchdir.PrivateParent
 }

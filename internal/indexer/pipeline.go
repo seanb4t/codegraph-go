@@ -83,6 +83,13 @@ type Stats struct {
 	// graph, so this error does not fail the run. Nil means that every
 	// such step worked.
 	AfterReplaceErr error
+
+	// SweepErr is the error of the removal of the scratch directories that
+	// an earlier run left. It names each directory that stays and says to
+	// remove it by hand. The run went on, because a leftover does not
+	// change the store. Nil means that every leftover is gone or still in
+	// use.
+	SweepErr error
 }
 
 // Run is a full index of the repository at repoRoot into the store at

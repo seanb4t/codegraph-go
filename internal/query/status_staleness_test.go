@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/seanb4t/codegraph-go/internal/indexdir"
+	"github.com/seanb4t/codegraph-go/internal/scratchdir"
 )
 
 // TestStalenessSidecarPresent pins the D-04a watcher/daemon signal: a
@@ -81,7 +82,7 @@ func TestNewestSourceMtimeSkipsTheIndexBehindALink(t *testing.T) {
 	if err := os.Chtimes(source, old, old); err != nil {
 		t.Fatal(err)
 	}
-	for _, f := range []string{"store-real/000001.log", "store-real.swap", "store-real.write", "store-real.scratch-abc/store/000002.sst", "store-real.scratch-abc/.lock"} {
+	for _, f := range []string{"store-real/000001.log", "store-real.swap", "store-real.write", "store-real.scratch-123/store/000002.sst"} {
 		path := filepath.Join(root, f)
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			t.Fatal(err)
@@ -89,6 +90,9 @@ func TestNewestSourceMtimeSkipsTheIndexBehindALink(t *testing.T) {
 		if err := os.WriteFile(path, nil, 0o644); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if err := os.WriteFile(filepath.Join(root, "store-real.scratch-123", ".lock"), []byte(scratchdir.Marker), 0o644); err != nil {
+		t.Fatal(err)
 	}
 	if err := os.MkdirAll(filepath.Join(root, indexdir.Name), 0o755); err != nil {
 		t.Fatal(err)

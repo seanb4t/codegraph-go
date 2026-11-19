@@ -105,6 +105,9 @@ func newIndexCmd() *cobra.Command {
 // store in place and then met an error. The index succeeded, so the command
 // does too.
 func warnAfterReplace(cmd *cobra.Command, storeDir string, stats indexer.Stats) {
+	if stats.SweepErr != nil {
+		fmt.Fprintf(cmd.ErrOrStderr(), "warning: leftover scratch directories of an earlier run remain beside %s: %v\n", storeDir, stats.SweepErr)
+	}
 	if stats.AfterReplaceErr != nil {
 		fmt.Fprintf(cmd.ErrOrStderr(), "warning: the new index is in place at %s, but a later step failed: %v\n", storeDir, stats.AfterReplaceErr)
 	}

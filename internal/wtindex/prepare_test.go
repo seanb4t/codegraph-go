@@ -15,6 +15,7 @@ import (
 	"github.com/seanb4t/codegraph-go/internal/indexer/nodeid"
 	"github.com/seanb4t/codegraph-go/internal/realpath/realpathtest"
 	"github.com/seanb4t/codegraph-go/internal/schema"
+	"github.com/seanb4t/codegraph-go/internal/scratchdir"
 )
 
 var testLimits = Limits{Foreground: 50, SeededFraction: 0.10}
@@ -144,7 +145,7 @@ func TestPrepareCommonCase(t *testing.T) {
 	mainRoot, wt := worktreeFixture(t, map[string]string{"base.go": "package wt\n\nfunc Base() {}\n"})
 	writeFiles(t, wt, map[string]string{
 		"only.go": "package wt\n\nfunc OnlyHere() { Base() }\n",
-		filepath.Join(seedPrefix+"crashed", lockName): "",
+		filepath.Join(seedPrefix+"123", lockName): scratchdir.Marker,
 	})
 	mainStore := filepath.Join(mainRoot, indexDirName, storeDirName)
 	nodesBefore, edgesBefore := graphOf(t, mainStore)

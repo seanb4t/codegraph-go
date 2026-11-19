@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/seanb4t/codegraph-go/internal/scratchdir"
 )
 
 // waitFlush blocks until a flush arrives on ch or timeout elapses, failing
@@ -169,9 +171,12 @@ func TestOpenSkipsTheIndexBehindAStoreLink(t *testing.T) {
 
 	root := t.TempDir()
 	storeReal := filepath.Join(root, "store-real")
-	scratch := filepath.Join(root, "store-real.scratch-abc", "store")
+	scratch := filepath.Join(root, "store-real.scratch-123", "store")
+	notes := filepath.Join(root, "store-real.scratch-notes")
+	lockless := filepath.Join(root, "store-real.scratch-456")
+	removed := filepath.Join(root, "store-real.scratch-removed")
 	pkg := filepath.Join(root, "pkg")
-	for _, d := range []string{filepath.Join(root, ".codegraph"), storeReal, scratch, pkg} {
+	for _, d := range []string{filepath.Join(root, ".codegraph"), storeReal, scratch, notes, lockless, removed, pkg} {
 		if err := os.MkdirAll(d, 0o755); err != nil {
 			t.Fatalf("MkdirAll: %v", err)
 		}
@@ -179,8 +184,10 @@ func TestOpenSkipsTheIndexBehindAStoreLink(t *testing.T) {
 	if err := os.Symlink(filepath.Join("..", "store-real"), filepath.Join(root, ".codegraph", "store")); err != nil {
 		t.Fatalf("Symlink: %v", err)
 	}
-	if err := os.WriteFile(filepath.Join(root, "store-real.scratch-abc", ".lock"), nil, 0o644); err != nil {
-		t.Fatalf("WriteFile: %v", err)
+	for _, lock := range []string{filepath.Join(root, "store-real.scratch-123", ".lock"), filepath.Join(notes, ".lock")} {
+		if err := os.WriteFile(lock, []byte(scratchdir.Marker), 0o644); err != nil {
+			t.Fatalf("WriteFile: %v", err)
+		}
 	}
 	w, err := Open(root)
 	if err != nil {
@@ -194,6 +201,14 @@ func TestOpenSkipsTheIndexBehindAStoreLink(t *testing.T) {
 	}
 	if !watched[root] || !watched[pkg] {
 		t.Fatalf("root or pkg not watched; watch list: %v", w.fsw.WatchList())
+	}
+	// Directories that look like scratch directories and that scratchdir.New
+	// did not make are source: one name is not the shape of New, and the
+	// other holds no lock file.
+	for _, d := range []string{notes, lockless} {
+		if !watched[d] {
+			t.Errorf("%s is not watched, but it is a directory of the repository", d)
+		}
 	}
 	for _, d := range []string{storeReal, filepath.Dir(scratch), scratch} {
 		if watched[d] {
@@ -226,6 +241,15 @@ func TestOpenSkipsTheIndexBehindAStoreLink(t *testing.T) {
 			t.Fatalf("the event of %s reached the debouncer", lock)
 		}
 		_, seen = paths[source]
+	}
+
+	// The event of a directory that looks like a scratch directory and that
+	// a person removes reaches the debouncer, though the path is gone.
+	if err := os.Remove(removed); err != nil {
+		t.Fatalf("Remove: %v", err)
+	}
+	for seen := false; !seen; {
+		_, seen = waitFlush(t, flushed, 2*time.Second)[removed]
 	}
 
 	cancel()

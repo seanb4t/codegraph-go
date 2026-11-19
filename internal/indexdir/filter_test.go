@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/seanb4t/codegraph-go/internal/scratchdir"
 )
 
 func TestFilterSkipsThePartsOfTheIndex(t *testing.T) {
@@ -15,19 +17,31 @@ func TestFilterSkipsThePartsOfTheIndex(t *testing.T) {
 	if err := os.Symlink(filepath.Join("..", "store-real"), filepath.Join(root, Name, StoreName)); err != nil {
 		t.Fatal(err)
 	}
-	for _, dir := range []string{"store-real.scratch-abc", "store-real.scratch.pending-abc", "store-real.scratch-bare", "store-real.scratch-linked"} {
-		if err := os.Mkdir(filepath.Join(root, dir), 0o755); err != nil {
+	locked := map[string]string{
+		"store-real.scratch-123/.lock":             scratchdir.Marker,
+		"store-real.scratch.pending-123/.lock.tmp": scratchdir.Marker,
+		"store-real.scratch-notes/.lock":           scratchdir.Marker,
+		"store-real.scratch-456/.lock":             "",
+		"store-real.scratch-789/a.go":              "package a\n",
+	}
+	for path, content := range locked {
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(root, path)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(root, path), []byte(content), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
-	for _, lock := range []string{"store-real.scratch-abc/.lock", "store-real.scratch.pending-abc/.lock.tmp"} {
-		if err := os.WriteFile(filepath.Join(root, lock), nil, 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := os.Symlink("main.go", filepath.Join(root, "store-real.scratch-linked", ".lock")); err != nil {
+	if err := os.Mkdir(filepath.Join(root, "store-real.scratch-321"), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.Symlink("main.go", filepath.Join(root, "store-real.scratch-321", ".lock")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(root, "store-real.scratch-654"), 0o000); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(filepath.Join(root, "store-real.scratch-654"), 0o755) })
 	f, err := NewFilter(root)
 	if err != nil {
 		t.Fatalf("NewFilter: %v", err)
@@ -40,11 +54,15 @@ func TestFilterSkipsThePartsOfTheIndex(t *testing.T) {
 		{"store-real", true},
 		{"store-real" + SwapLockSuffix, true},
 		{"store-real" + WriterLockSuffix, true},
-		{"store-real" + ScratchSuffix + "abc", true},
-		{"store-real.scratch.pending-abc", true},
-		{"store-real.scratch-gone", true},
-		{"store-real.scratch-bare", false},
-		{"store-real.scratch-linked", false},
+		{"store-real" + ScratchSuffix + "123", true},
+		{"store-real.scratch.pending-123", true},
+		{"store-real.scratch-999", true},
+		{"store-real.scratch-notes", false},
+		{"store-real.scratch-456", false},
+		{"store-real.scratch-789", false},
+		{"store-real.scratch-321", false},
+		{"store-real.scratch-654", os.Geteuid() != 0}, // a directory that cannot be examined, unless the process ignores permissions
+		{"store-real.scratch-gone", false},
 		{"main.go", false},
 		{"store-real2.swap", false},
 		{"store-real.scratchpad", false},

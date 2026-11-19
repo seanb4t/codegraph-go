@@ -10,6 +10,7 @@ import (
 
 	"github.com/seanb4t/codegraph-go/internal/indexdir"
 	"github.com/seanb4t/codegraph-go/internal/schema"
+	"github.com/seanb4t/codegraph-go/internal/scratchdir"
 )
 
 // linkFixture builds a repository with main.go at its root, runs layout on
@@ -35,10 +36,10 @@ func storeLinkLayout(t *testing.T, root string) {
 	writeFixtureFile(t, root, "store-real/planted.go", "package store\n")
 	writeFixtureFile(t, root, "store-real.swap", "")
 	writeFixtureFile(t, root, "store-real.write", "")
-	writeFixtureFile(t, root, "store-real.scratch-abc/store/planted.go", "package store\n")
-	writeFixtureFile(t, root, "store-real.scratch-abc/.lock", "")
-	writeFixtureFile(t, root, "store-real.scratch.pending-def/planted.go", "package store\n")
-	writeFixtureFile(t, root, "store-real.scratch.pending-def/.lock.tmp", "")
+	writeFixtureFile(t, root, "store-real.scratch-123/store/planted.go", "package store\n")
+	writeFixtureFile(t, root, "store-real.scratch-123/.lock", scratchdir.Marker)
+	writeFixtureFile(t, root, "store-real.scratch.pending-456/planted.go", "package store\n")
+	writeFixtureFile(t, root, "store-real.scratch.pending-456/.lock.tmp", scratchdir.Marker)
 	if err := os.Mkdir(filepath.Join(root, ".codegraph"), 0o755); err != nil {
 		t.Fatalf("mkdir: %v", err)
 	}
@@ -56,8 +57,8 @@ func TestDiscoverAllSkipsTheIndexBehindALink(t *testing.T) {
 	}{
 		{"a .codegraph link to a directory with a plain name", func(t *testing.T, root string) {
 			writeFixtureFile(t, root, "cg-real/store/planted.go", "package store\n")
-			writeFixtureFile(t, root, "cg-real/store.scratch-x/store/planted.go", "package store\n")
-			writeFixtureFile(t, root, "cg-real/store.scratch-x/.lock", "")
+			writeFixtureFile(t, root, "cg-real/store.scratch-1/store/planted.go", "package store\n")
+			writeFixtureFile(t, root, "cg-real/store.scratch-1/.lock", scratchdir.Marker)
 			writeFixtureFile(t, root, "cg-real/store/OPTIONS-000008", "")
 			symlink(t, "cg-real", filepath.Join(root, ".codegraph"))
 		}, "cg-real", false},
@@ -96,11 +97,16 @@ func TestDiscoverAllSkipsTheIndexBehindALink(t *testing.T) {
 }
 
 // TestDiscoverAllIndexesADirectoryThatOnlyLooksLikeScratch checks that a
-// directory with a scratch name and no lock file is source, and that a
-// scratch directory that holds a lock file is not.
+// directory that looks like a scratch directory but that scratchdir.New did
+// not make is source: its name is not the shape of New, or its lock file
+// has no marker, or it has no lock file. The scratch directories of New in
+// the same layout are not source.
 func TestDiscoverAllIndexesADirectoryThatOnlyLooksLikeScratch(t *testing.T) {
 	root := linkFixture(t, func(root string) { storeLinkLayout(t, root) })
 	writeFixtureFile(t, root, "store-real.scratch-notes/a.go", "package a\n")
+	writeFixtureFile(t, root, "store-real.scratch-notes/.lock", scratchdir.Marker)
+	writeFixtureFile(t, root, "store-real.scratch-789/a.go", "package a\n")
+	writeFixtureFile(t, root, "store-real.scratch-789/.lock", "")
 	writeFixtureFile(t, root, "store-real.scratch.pending-notes/b.go", "package b\n")
 
 	d, err := DiscoverAll(root)
@@ -111,7 +117,7 @@ func TestDiscoverAllIndexesADirectoryThatOnlyLooksLikeScratch(t *testing.T) {
 	for _, f := range d.Files {
 		got = append(got, f.RelPath)
 	}
-	want := []string{"main.go", "store-real.scratch-notes/a.go", "store-real.scratch.pending-notes/b.go"}
+	want := []string{"main.go", "store-real.scratch-789/a.go", "store-real.scratch-notes/a.go", "store-real.scratch.pending-notes/b.go"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("discovered %v, want %v", got, want)
 	}

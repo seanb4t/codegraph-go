@@ -52,15 +52,21 @@ func open(path string, flag int, mode Mode) (*os.File, error) {
 	if err != nil {
 		return nil, err
 	}
-	how := unix.LOCK_EX
-	if mode == Shared {
-		how = unix.LOCK_SH
-	}
-	if err := unix.Flock(int(f.Fd()), how|unix.LOCK_NB); err != nil {
+	if err := Acquire(f, mode); err != nil {
 		f.Close()
 		return nil, err
 	}
 	return f, nil
+}
+
+// Acquire takes a lock on f, a file that the caller opened, without
+// waiting. Its errors are those of Open, so IsHeld applies to them.
+func Acquire(f *os.File, mode Mode) error {
+	how := unix.LOCK_EX
+	if mode == Shared {
+		how = unix.LOCK_SH
+	}
+	return unix.Flock(int(f.Fd()), how|unix.LOCK_NB)
 }
 
 // IsHeld reports whether err, from Open, OpenExisting or Create, means that
