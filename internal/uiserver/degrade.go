@@ -189,7 +189,7 @@ func (indexOutsideRootError) Error() string { return indexOutsideRootMessage }
 // when the store of the index is the repository directory itself
 // (*indexdir.RootStoreError). The full error, with paths, goes to the
 // server's diagnostic stream.
-const indexRootStoreMessage = "The store of the index is a link to the repository directory itself. Remove the link or point it at a directory inside the repository."
+const indexRootStoreMessage = "The store of the index leads to the repository directory itself. Remove the link or point it at a directory inside the repository."
 
 // indexRootStoreError carries indexRootStoreMessage as its Error() text.
 type indexRootStoreError struct{}

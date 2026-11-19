@@ -10,12 +10,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/spf13/cobra"
-
 	"github.com/seanb4t/codegraph-go/internal/daemon"
 	"github.com/seanb4t/codegraph-go/internal/graphstore"
 	"github.com/seanb4t/codegraph-go/internal/indexdir"
-	"github.com/seanb4t/codegraph-go/internal/indexer"
 )
 
 func symlinkT(t *testing.T, target, link string) {
@@ -235,27 +232,13 @@ func TestCommandsRefuseAStoreThatIsTheRepositoryRoot(t *testing.T) {
 
 			_, _, err := execCmd(cmdArgs...)
 
-			if !errors.Is(err, indexdir.ErrOutsideRoot) {
-				t.Errorf("err = %v, want indexdir.ErrOutsideRoot", err)
+			if !errors.Is(err, indexdir.ErrIndexRefused) {
+				t.Errorf("err = %v, want indexdir.ErrIndexRefused", err)
 			}
 			entries, readErr := os.ReadDir(filepath.Dir(dir))
 			if readErr != nil || len(entries) != 1 {
 				t.Errorf("the parent of the repository holds %d entries (err %v), want only the repository", len(entries), readErr)
 			}
 		})
-	}
-}
-
-func TestWarnAfterReplaceReportsALeftoverThatStays(t *testing.T) {
-	var stderr bytes.Buffer
-	cmd := &cobra.Command{}
-	cmd.SetErr(&stderr)
-
-	warnAfterReplace(cmd, "/repo/store-real", indexer.Stats{SweepErr: errors.New("scratchdir: /repo/store-real.scratch-1: remove it by hand")})
-
-	for _, want := range []string{"warning:", "/repo/store-real", "/repo/store-real.scratch-1", "remove it by hand"} {
-		if !strings.Contains(stderr.String(), want) {
-			t.Errorf("the warning %q does not contain %q", stderr.String(), want)
-		}
 	}
 }

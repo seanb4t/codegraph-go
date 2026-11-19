@@ -140,7 +140,7 @@ func sizeLimitDetail(sizeBytes int64) string {
 // found.
 //
 // DiscoverAll returns the error of NewDirFilter before it walks, such as
-// one that wraps indexdir.ErrOutsideRoot for an index outside root.
+// one that wraps indexdir.ErrIndexRefused for an index outside root.
 func DiscoverAll(root string) (Discovery, error) {
 	ctx := build.Default
 	var pending []pendingFile

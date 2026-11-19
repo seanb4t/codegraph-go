@@ -43,8 +43,8 @@ func TestNewRefusesAStoreThatIsTheRoot(t *testing.T) {
 	}
 
 	_, err := New(root, indexer.Options{Quiet: true})
-	if !errors.As(err, new(*indexdir.RootStoreError)) || !errors.Is(err, indexdir.ErrOutsideRoot) {
-		t.Fatalf("New = %v, want a *indexdir.RootStoreError that matches indexdir.ErrOutsideRoot", err)
+	if !errors.As(err, new(*indexdir.RootStoreError)) || !errors.Is(err, indexdir.ErrIndexRefused) {
+		t.Fatalf("New = %v, want a *indexdir.RootStoreError that matches indexdir.ErrIndexRefused", err)
 	}
 	entries, readErr := os.ReadDir(filepath.Dir(root))
 	if readErr != nil || len(entries) != 1 {

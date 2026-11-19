@@ -23,8 +23,8 @@ func TestResolveRefusesAStoreThatIsTheRoot(t *testing.T) {
 
 			_, err := Resolve(root)
 			var rootStore *RootStoreError
-			if !errors.As(err, &rootStore) || !errors.Is(err, ErrOutsideRoot) {
-				t.Fatalf("Resolve = %v, want a *RootStoreError that matches ErrOutsideRoot", err)
+			if !errors.As(err, &rootStore) || !errors.Is(err, ErrIndexRefused) || errors.Is(err, ErrOutsideRoot) {
+				t.Fatalf("Resolve = %v, want a *RootStoreError that matches ErrIndexRefused and not ErrOutsideRoot", err)
 			}
 			if !strings.HasSuffix(err.Error(), "remove the link or point it inside that directory") {
 				t.Errorf("the error %q does not end with the next step for the user", err)

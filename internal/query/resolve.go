@@ -67,9 +67,9 @@ func ResolveCodegraphDir(start string) (string, error) {
 //
 // A .codegraph that is a directory or a symlink, at the walk's directory
 // or at the main worktree, must resolve inside the directory that holds
-// it, and its store must resolve to a directory below it (indexdir.Resolve).
-// Otherwise ResolveIndex returns an error that matches
-// indexdir.ErrOutsideRoot and does not walk further. A symlink whose
+// it, and its store must resolve to a directory below that directory
+// (indexdir.Resolve). Otherwise ResolveIndex returns an error that matches
+// indexdir.ErrIndexRefused and does not walk further. A symlink whose
 // missing target is inside that directory is walked past.
 func ResolveIndex(start string) (Resolution, error) {
 	dir, err := filepath.Abs(start)

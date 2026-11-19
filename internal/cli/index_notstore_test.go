@@ -52,7 +52,7 @@ func TestIndexCommandsRefuseStoreLinkedToRepositoryDirectory(t *testing.T) {
 			// and any other directory when the store is opened.
 			want := graphstore.ErrNotStore
 			if target == "." {
-				want = indexdir.ErrOutsideRoot
+				want = indexdir.ErrIndexRefused
 			}
 			for _, args := range [][]string{{"sync", dir}, {"index", "--force", dir}} {
 				_, _, err := execCmd(args...)

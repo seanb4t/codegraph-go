@@ -39,8 +39,8 @@ type Watcher struct {
 // Open starts an FSEvents stream rooted at root. FSEvents reports real
 // paths, so root's symlinks are resolved first (fsnotify/fsevents#46):
 // a root under /var/folders arrives as /private/var/folders, for example.
-// An index of root that leads outside root gives an error that wraps
-// indexdir.ErrOutsideRoot.
+// An index that Resolve refuses, such as one that leads outside root, gives
+// an error that wraps indexdir.ErrIndexRefused.
 func Open(root string) (*Watcher, error) {
 	abs, err := filepath.Abs(root)
 	if err != nil {

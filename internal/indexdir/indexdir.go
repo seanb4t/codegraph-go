@@ -20,8 +20,13 @@ const Name = ".codegraph"
 // StoreName is the Pebble store's subdirectory under Name.
 const StoreName = "store"
 
-// ErrOutsideRoot is the sentinel that *OutsideRootError and
-// *RootStoreError match with errors.Is.
+// ErrIndexRefused is the sentinel that every refusal of Resolve matches
+// with errors.Is: *OutsideRootError and *RootStoreError. A caller that
+// refuses an index, whatever the reason, tests for it.
+var ErrIndexRefused = errors.New("the index is refused")
+
+// ErrOutsideRoot is the sentinel that *OutsideRootError matches with
+// errors.Is, besides ErrIndexRefused. *RootStoreError does not match it.
 var ErrOutsideRoot = errors.New("the index leads outside the directory that holds it")
 
 // OutsideRootError reports that Link resolves to Target, which is not Root
@@ -36,9 +41,9 @@ func (e *OutsideRootError) Error() string {
 	return fmt.Sprintf("%q leads to %q, outside %q, the directory that holds the index: remove the link or point it inside that directory", e.Link, e.Target, e.Root)
 }
 
-// Is reports whether target is ErrOutsideRoot.
+// Is reports whether target is ErrOutsideRoot or ErrIndexRefused.
 func (e *OutsideRootError) Is(target error) bool {
-	return target == ErrOutsideRoot
+	return target == ErrOutsideRoot || target == ErrIndexRefused
 }
 
 // RootStoreError reports that the store at Link resolves to Root, the
@@ -46,8 +51,8 @@ func (e *OutsideRootError) Is(target error) bool {
 // entries beside it, in its parent directory, so a store that is the root
 // would put them in the parent of the repository. Link is the store joined
 // to the root as the caller spelled it, and is not resolved. Root is the
-// resolved root. It matches ErrOutsideRoot with errors.Is, so a caller
-// refuses it as it refuses an index outside the root.
+// resolved root. It matches ErrIndexRefused with errors.Is, as every
+// refusal does.
 type RootStoreError struct {
 	Link, Root string
 }
@@ -56,9 +61,9 @@ func (e *RootStoreError) Error() string {
 	return fmt.Sprintf("%q leads to %q, the directory that holds the index, and not to a directory inside it: remove the link or point it inside that directory", e.Link, e.Root)
 }
 
-// Is reports whether target is ErrOutsideRoot.
+// Is reports whether target is ErrIndexRefused.
 func (e *RootStoreError) Is(target error) bool {
-	return target == ErrOutsideRoot
+	return target == ErrIndexRefused
 }
 
 // Paths are the resolved locations of an index: its .codegraph directory

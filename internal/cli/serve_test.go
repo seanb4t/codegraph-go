@@ -113,8 +113,8 @@ func TestServeServerPathsRefusesAStoreThatIsTheRepositoryRoot(t *testing.T) {
 	symlinkT(t, "..", filepath.Join(repo, codegraphDirName, storeDirName))
 
 	_, _, _, err := serveServerPaths(repo)
-	if !errors.Is(err, indexdir.ErrOutsideRoot) {
-		t.Fatalf("serveServerPaths(%s) err = %v, want indexdir.ErrOutsideRoot", repo, err)
+	if !errors.Is(err, indexdir.ErrIndexRefused) {
+		t.Fatalf("serveServerPaths(%s) err = %v, want indexdir.ErrIndexRefused", repo, err)
 	}
 	entries, err := os.ReadDir(filepath.Dir(repo))
 	if err != nil || len(entries) != 1 {
