@@ -74,11 +74,11 @@ func NewFilter(root string) (Filter, error) {
 
 // Skip reports whether path, a path under the root of f, is the top path of
 // a part of the index: the .codegraph directory, the store, or an entry
-// beside the store. Skip matches a scratch directory by besideStore's rule.
-// It does not match a path below any of these parts, so a walk must prune
-// each path that Skip matches. A name that differs from the
-// index only in letter case matches when both name the same file, as on a
-// case-insensitive file system.
+// beside the store. It decides by name. Only a name that differs from the
+// index in letter case matches when both names lead to the same file, as on
+// a case-insensitive file system, and Skip compares the two files for that.
+// Skip does not match a path below one of these parts, so a walk must prune
+// each path that Skip matches.
 func (f Filter) Skip(path string) bool {
 	if f.root == "" {
 		return false
@@ -92,7 +92,7 @@ func (f Filter) Skip(path string) bool {
 			return true
 		}
 	}
-	return f.store != "" && besideStore(f.store, path) &&
+	return f.store != "" && besideStore(f.store, filepath.Base(rel)) &&
 		f.same(filepath.Dir(path), filepath.Dir(rel), f.parent)
 }
 
@@ -105,28 +105,16 @@ func (f Filter) same(path, rel, want string) bool {
 	return strings.EqualFold(rel, want) && sameFile(path, filepath.Join(f.root, want))
 }
 
-// besideStore reports whether the entry at path is the swap or writer lock
-// file of the store named store, or one of its scratch directories. A
-// scratch directory counts when its name has the exact shape that
-// scratchdir.New gives and either it holds the lock file with the marker,
-// or the path does not exist or cannot be examined. A directory that only
-// looks like a scratch directory, and so holds no such file, is source.
-func besideStore(store, path string) bool {
-	name := filepath.Base(path)
-	if name == store+SwapLockSuffix || name == store+WriterLockSuffix {
-		return true
-	}
-	if !scratchdir.IsName(name, store+ScratchSuffix) {
-		return false
-	}
-	// A path that does not exist holds nothing to index, and the events of
-	// a scratch directory that a run removed reach a watcher after the
-	// removal.
-	if _, err := os.Lstat(path); err != nil {
-		return true
-	}
-	owned, err := scratchdir.Owned(path)
-	return owned || err != nil
+// besideStore reports whether name is the name of the swap or writer lock
+// file of the store named store, or has the exact shape that
+// scratchdir.New gives to a scratch directory of that store. It reads no
+// file. A directory that a person made with a name that only starts like a
+// scratch directory, such as <store>.scratch-notes, is source. A directory
+// with the exact shape is skipped even if a person made it, because codegraph
+// cannot tell it from one of its own.
+func besideStore(store, name string) bool {
+	return name == store+SwapLockSuffix || name == store+WriterLockSuffix ||
+		scratchdir.IsName(name, store+ScratchSuffix)
 }
 
 func sameFile(a, b string) bool {

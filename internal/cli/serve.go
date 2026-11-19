@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"sync"
 	"time"
 
@@ -76,8 +77,9 @@ func serveReconcile(indexRoot string, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
-	_, err = indexer.Sync(indexRoot, paths.Store, indexer.Options{Quiet: true})
+	stats, err := indexer.Sync(indexRoot, paths.Store, indexer.Options{Quiet: true})
 	if err == nil {
+		warnFullIndex(stderr, paths.Store, stats)
 		return nil
 	}
 	if !errors.Is(err, graphstore.ErrStoreLocked) {
@@ -122,8 +124,18 @@ func servePrepareIndex(ctx context.Context, start string, optOut bool, lim wtind
 	if !b.Ready {
 		return indexRoot, confineRoot, hasIndex, b, nil
 	}
+	warnWorktreeBuild(stderr, b)
 	indexRoot, confineRoot, hasIndex, err = serveServerPaths(start)
 	return indexRoot, confineRoot, hasIndex, nil, err
+}
+
+// warnWorktreeBuild prints the warnings of a worktree index that is in
+// place: the directories that Prepare left, and the failed steps after the
+// index was in place. A pending build prints them after Finish, so a
+// warning appears once.
+func warnWorktreeBuild(stderr io.Writer, b *wtindex.Build) {
+	store := filepath.Join(b.WorktreeRoot(), indexdir.Name, indexdir.StoreName)
+	warnFullIndex(stderr, store, indexer.Stats{SweepErr: b.SweepErr, AfterReplaceErr: b.AfterReplaceErr})
 }
 
 // watchRetryInterval is the base cadence (before jitter) serveWatchStart's
@@ -209,9 +221,7 @@ func serveWatchStart(
 				return
 			}
 			fmt.Fprintf(stderr, "codegraph serve: the index for the worktree %s is ready\n", pending.WorktreeRoot())
-			if pending.Warning != nil {
-				fmt.Fprintf(stderr, "codegraph serve: warning: the index for the worktree %s is in place, but a later step failed: %v\n", pending.WorktreeRoot(), pending.Warning)
-			}
+			warnWorktreeBuild(stderr, pending)
 			repoPath = pending.WorktreeRoot()
 		}
 

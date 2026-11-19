@@ -91,45 +91,32 @@ func TestIsName(t *testing.T) {
 	}
 }
 
-func TestSweep(t *testing.T) {
+func TestSweepInAPrivateParent(t *testing.T) {
 	type lockState int
 	const (
 		noLock lockState = iota
-		marked
-		unmarked
+		unheld
 		held
-		tmpMarked
-		tmpUnmarked
+		tmpOnly
 	)
 	const old = PendingMaxAge + time.Second
 	for _, tc := range []struct {
 		name     string
-		scope    Parent
 		dir      string
 		lock     lockState
 		age      time.Duration
 		wantGone bool
 	}{
-		{"shared, final, marked lock no process holds", SharedParent, testPrefix + "1", marked, 0, true},
-		{"shared, final, lock held by another handle", SharedParent, testPrefix + "1", held, old, false},
-		{"shared, final, lock without the Marker", SharedParent, testPrefix + "1", unmarked, old, false},
-		{"shared, final, no lock file", SharedParent, testPrefix + "1", noLock, old, false},
-		{"shared, final, temporary lock file only", SharedParent, testPrefix + "1", tmpMarked, old, false},
-		{"shared, pending, marked lock no process holds", SharedParent, PendingPrefix(testPrefix) + "1", marked, 0, true},
-		{"shared, pending, lock held by another handle", SharedParent, PendingPrefix(testPrefix) + "1", held, old, false},
-		{"shared, pending, marked temporary lock file, new", SharedParent, PendingPrefix(testPrefix) + "1", tmpMarked, 0, false},
-		{"shared, pending, marked temporary lock file, past the age limit", SharedParent, PendingPrefix(testPrefix) + "1", tmpMarked, old, true},
-		{"shared, pending, temporary lock file without the Marker", SharedParent, PendingPrefix(testPrefix) + "1", tmpUnmarked, old, false},
-		{"shared, pending, no lock file", SharedParent, PendingPrefix(testPrefix) + "1", noLock, old, false},
-		{"shared, a name that is not the shape of New", SharedParent, testPrefix + "notes", marked, old, false},
-		{"private, final, lock without the Marker", PrivateParent, testPrefix + "1", unmarked, 0, true},
-		{"private, final, no lock file", PrivateParent, testPrefix + "1", noLock, 0, true},
-		{"private, final, lock held by another handle", PrivateParent, testPrefix + "1", held, old, false},
-		{"private, pending, temporary lock file only, new", PrivateParent, PendingPrefix(testPrefix) + "1", tmpMarked, 0, false},
-		{"private, pending, temporary lock file only, past the age limit", PrivateParent, PendingPrefix(testPrefix) + "1", tmpMarked, old, true},
-		{"private, pending, no lock file, new", PrivateParent, PendingPrefix(testPrefix) + "1", noLock, 0, false},
-		{"private, pending, no lock file, past the age limit", PrivateParent, PendingPrefix(testPrefix) + "1", noLock, old, true},
-		{"private, a name that is not the shape of New", PrivateParent, testPrefix + "notes", noLock, old, false},
+		{"final, lock no process holds", testPrefix + "1", unheld, 0, true},
+		{"final, no lock file", testPrefix + "1", noLock, 0, true},
+		{"final, lock held by another handle", testPrefix + "1", held, old, false},
+		{"pending, lock no process holds", PendingPrefix(testPrefix) + "1", unheld, 0, true},
+		{"pending, lock held by another handle", PendingPrefix(testPrefix) + "1", held, old, false},
+		{"pending, temporary lock file only, new", PendingPrefix(testPrefix) + "1", tmpOnly, 0, false},
+		{"pending, temporary lock file only, past the age limit", PendingPrefix(testPrefix) + "1", tmpOnly, old, true},
+		{"pending, no lock file, new", PendingPrefix(testPrefix) + "1", noLock, 0, false},
+		{"pending, no lock file, past the age limit", PendingPrefix(testPrefix) + "1", noLock, old, true},
+		{"a name that is not the shape of New", testPrefix + "notes", unheld, old, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			parent := t.TempDir()
@@ -138,26 +125,22 @@ func TestSweep(t *testing.T) {
 			write(t, filepath.Join(dir, "store", "data.sst"), "data")
 			write(t, filepath.Join(other, "keep"), "keep")
 			switch tc.lock {
-			case marked:
-				write(t, filepath.Join(dir, LockName), Marker)
-			case unmarked:
+			case unheld:
 				write(t, filepath.Join(dir, LockName), "")
 			case held:
-				write(t, filepath.Join(dir, LockName), Marker)
+				write(t, filepath.Join(dir, LockName), "")
 				lock, err := flock.OpenExisting(filepath.Join(dir, LockName), flock.Exclusive)
 				if err != nil {
 					t.Fatalf("flock.OpenExisting: %v", err)
 				}
 				defer lock.Close()
-			case tmpMarked:
-				write(t, filepath.Join(dir, tmpLockName), Marker)
-			case tmpUnmarked:
+			case tmpOnly:
 				write(t, filepath.Join(dir, tmpLockName), "")
 			}
 			age(t, dir, tc.age)
 			before := lockFiles(t, parent)
 
-			if err := Sweep(parent, testPrefix, tc.scope); err != nil {
+			if err := Sweep(parent, testPrefix, PrivateParent); err != nil {
 				t.Fatalf("Sweep: %v", err)
 			}
 
@@ -184,154 +167,186 @@ func TestSweep(t *testing.T) {
 	}
 }
 
-// TestSweepKeepsADirectoryThatIsNotOwned checks the directories that look
-// like a leftover of New and hold a file that a person wrote, beside a
-// linked store.
-func TestSweepKeepsADirectoryThatIsNotOwned(t *testing.T) {
+// TestSweepInASharedParent checks that Sweep removes nothing in a parent
+// that holds other files, and names each directory that has the name of a
+// scratch directory and that no process holds.
+func TestSweepInASharedParent(t *testing.T) {
 	parent := t.TempDir()
-	files := []string{
-		filepath.Join(parent, testPrefix+"notes", "a.go"),
-		filepath.Join(parent, testPrefix+"notes", LockName),
-		filepath.Join(parent, testPrefix+"123", "a.go"),
-		filepath.Join(parent, testPrefix+"123", LockName),
-		filepath.Join(parent, PendingPrefix(testPrefix)+"123", "b.go"),
-		filepath.Join(parent, PendingPrefix(testPrefix)+"123", tmpLockName),
+	named := []string{
+		filepath.Join(parent, testPrefix+"1"),                // a lock that no process holds
+		filepath.Join(parent, testPrefix+"2"),                // no lock file
+		filepath.Join(parent, PendingPrefix(testPrefix)+"3"), // a pending name
+		filepath.Join(parent, testPrefix+"4"),                // a lock file that is a link
 	}
-	for _, f := range files {
-		write(t, f, "user data\n")
-		age(t, filepath.Dir(f), 2*PendingMaxAge)
-	}
-
-	if err := Sweep(parent, testPrefix, SharedParent); err != nil {
-		t.Fatalf("Sweep: %v", err)
-	}
-
-	for _, f := range files {
-		if data, err := os.ReadFile(f); err != nil || string(data) != "user data\n" {
-			t.Errorf("%s = %q, %v, want it unchanged", f, data, err)
-		}
-	}
-}
-
-func TestSweepRemovesAnEmptyLeftover(t *testing.T) {
-	const old = PendingMaxAge + time.Second
-	for _, tc := range []struct {
-		name     string
-		dir      string
-		files    map[string]string
-		age      time.Duration
-		wantGone bool
-	}{
-		{"empty, final, old", testPrefix + "1", nil, old, true},
-		{"empty, pending, old", PendingPrefix(testPrefix) + "1", nil, old, true},
-		{"empty, pending, new", PendingPrefix(testPrefix) + "1", nil, 0, false},
-		{"only the .gitignore of New", PendingPrefix(testPrefix) + "1", map[string]string{".gitignore": "*\n"}, old, true},
-		{"a .gitignore with other content", PendingPrefix(testPrefix) + "1", map[string]string{".gitignore": "*\nkeep\n"}, old, false},
-		{"a .gitignore and a file of a person", PendingPrefix(testPrefix) + "1", map[string]string{".gitignore": "*\n", "a.go": "package a\n"}, old, false},
-		{"a file of a person", testPrefix + "1", map[string]string{"a.go": "package a\n"}, old, false},
-		{"an empty subdirectory", testPrefix + "1", map[string]string{"sub/.keep": ""}, old, false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			parent := t.TempDir()
-			dir := filepath.Join(parent, tc.dir)
-			if err := os.Mkdir(dir, 0o755); err != nil {
-				t.Fatal(err)
-			}
-			for name, content := range tc.files {
-				write(t, filepath.Join(dir, name), content)
-			}
-			age(t, dir, tc.age)
-
-			if err := Sweep(parent, testPrefix, SharedParent); err != nil {
-				t.Fatalf("Sweep: %v", err)
-			}
-
-			if got := !exists(t, dir); got != tc.wantGone {
-				t.Errorf("directory gone = %v, want %v", got, tc.wantGone)
-			}
-			for name, content := range tc.files {
-				if tc.wantGone {
-					break
-				}
-				if data, err := os.ReadFile(filepath.Join(dir, name)); err != nil || string(data) != content {
-					t.Errorf("%s = %q, %v, want it unchanged", name, data, err)
-				}
-			}
-		})
-	}
-}
-
-func TestSweepKeepsALinkedGitignore(t *testing.T) {
-	outside := filepath.Join(t.TempDir(), "outside")
-	write(t, outside, "*\n")
-	parent := t.TempDir()
-	dir := filepath.Join(parent, testPrefix+"1")
-	if err := os.Mkdir(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(outside, filepath.Join(dir, ".gitignore")); err != nil {
-		t.Fatal(err)
-	}
-	age(t, dir, 2*PendingMaxAge)
-
-	if err := Sweep(parent, testPrefix, SharedParent); err != nil {
-		t.Fatalf("Sweep: %v", err)
-	}
-
-	if !exists(t, filepath.Join(dir, ".gitignore")) {
-		t.Errorf("Sweep removed a .gitignore that is a link")
-	}
-	if data, err := os.ReadFile(outside); err != nil || string(data) != "*\n" {
-		t.Fatalf("outside file = %q, %v, want it unchanged", data, err)
-	}
-}
-
-func TestSweepLeavesALinkedLock(t *testing.T) {
+	write(t, filepath.Join(named[0], LockName), "")
+	write(t, filepath.Join(named[0], "a.go"), "package a\n")
+	write(t, filepath.Join(named[1], "b.go"), "package b\n")
+	write(t, filepath.Join(named[2], tmpLockName), "")
+	write(t, filepath.Join(named[2], "c.go"), "package c\n")
+	write(t, filepath.Join(named[3], "d.go"), "package d\n")
 	outside := filepath.Join(t.TempDir(), "outside")
 	write(t, outside, "keep me\n")
-	for _, tc := range []struct {
-		scope    Parent
-		wantGone bool
-	}{{SharedParent, false}, {PrivateParent, true}} {
-		parent := t.TempDir()
-		dirs := []string{testPrefix + "1", PendingPrefix(testPrefix) + "2"}
-		for _, name := range dirs {
-			write(t, filepath.Join(parent, name, "data"), "data")
-			if err := os.Symlink(outside, filepath.Join(parent, name, LockName)); err != nil {
-				t.Fatal(err)
-			}
-		}
+	if err := os.Symlink(outside, filepath.Join(named[3], LockName)); err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range named {
+		age(t, d, 2*PendingMaxAge)
+	}
 
-		if err := Sweep(parent, testPrefix, tc.scope); err != nil {
-			t.Fatalf("Sweep: %v", err)
-		}
+	heldDir := filepath.Join(parent, testPrefix+"5")
+	write(t, filepath.Join(heldDir, LockName), "")
+	lock, err := flock.OpenExisting(filepath.Join(heldDir, LockName), flock.Exclusive)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Close()
 
-		for _, name := range dirs {
-			if got := !exists(t, filepath.Join(parent, name)); got != tc.wantGone {
-				t.Errorf("scope %v: %s gone = %v, want %v", tc.scope, name, got, tc.wantGone)
-			}
+	ignored := []string{
+		filepath.Join(parent, testPrefix+"notes"), // not the shape of New
+		filepath.Join(parent, testPrefix+"012"),   // not the shape of New
+		filepath.Join(parent, "other.scratch-6"),  // another prefix
+	}
+	for _, d := range ignored {
+		write(t, filepath.Join(d, "keep.go"), "package keep\n")
+	}
+	file := filepath.Join(parent, testPrefix+"7") // a file, not a directory
+	write(t, file, "x")
+	link := filepath.Join(parent, testPrefix+"8") // a link to a directory
+	if err := os.Symlink(ignored[0], link); err != nil {
+		t.Fatal(err)
+	}
+	before := lockFiles(t, parent)
+
+	err = Sweep(parent, testPrefix, SharedParent)
+
+	if err == nil {
+		t.Fatal("Sweep = nil, want an error that names the directories that it left")
+	}
+	for _, d := range named {
+		if !strings.Contains(err.Error(), d) {
+			t.Errorf("the error does not name %s: %v", d, err)
 		}
-		if got, err := os.ReadFile(outside); err != nil || string(got) != "keep me\n" {
-			t.Fatalf("outside file = %q, %v, want it unchanged", got, err)
+		if !exists(t, d) {
+			t.Errorf("Sweep removed %s", d)
 		}
+	}
+	for _, d := range append([]string{heldDir, file, link}, ignored...) {
+		if strings.Contains(err.Error(), d) {
+			t.Errorf("the error names %s, which is held or is not a directory with the name of a scratch directory", d)
+		}
+	}
+	for _, f := range []string{
+		filepath.Join(named[0], "a.go"), filepath.Join(named[1], "b.go"), filepath.Join(named[2], "c.go"),
+		filepath.Join(named[3], "d.go"), filepath.Join(heldDir, LockName), filepath.Join(ignored[0], "keep.go"),
+	} {
+		if !exists(t, f) {
+			t.Errorf("Sweep removed %s", f)
+		}
+	}
+	for _, want := range []string{"remove it by hand", "leaves it"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("the error does not contain %q: %v", want, err)
+		}
+	}
+	if got, readErr := os.ReadFile(outside); readErr != nil || string(got) != "keep me\n" {
+		t.Errorf("outside file = %q, %v, want it unchanged", got, readErr)
+	}
+	// Positive assertion: Sweep created no lock file.
+	if got := lockFiles(t, parent); len(got) != len(before) {
+		t.Errorf("lock files after Sweep: %v, before: %v", got, before)
 	}
 }
 
-func TestSweepLeavesALinkedDirectory(t *testing.T) {
-	victim := t.TempDir()
-	write(t, filepath.Join(victim, "keep.txt"), "keep me\n")
-	write(t, filepath.Join(victim, LockName), Marker)
+func TestSweepNamesNothingThatAProcessHolds(t *testing.T) {
 	parent := t.TempDir()
-	if err := os.Symlink(victim, filepath.Join(parent, testPrefix+"1")); err != nil {
-		t.Fatal(err)
+	d, err := New(parent, testPrefix, false)
+	if err != nil {
+		t.Fatalf("New: %v", err)
 	}
+	defer func() { _ = d.Remove() }()
 
 	for _, scope := range []Parent{SharedParent, PrivateParent} {
 		if err := Sweep(parent, testPrefix, scope); err != nil {
-			t.Fatalf("Sweep: %v", err)
+			t.Fatalf("Sweep in scope %v = %v, want nil for a directory whose lock is held", scope, err)
 		}
-		if data, err := os.ReadFile(filepath.Join(victim, "keep.txt")); err != nil || string(data) != "keep me\n" {
-			t.Fatalf("keep.txt = %q, %v, want it unchanged", data, err)
+		if !exists(t, d.Path()) {
+			t.Fatalf("Sweep in scope %v removed a directory whose owner holds its lock", scope)
+		}
+	}
+}
+
+// TestSweepTreatsTheZeroScopeAsShared checks that a caller that does not
+// choose a scope cannot delete.
+func TestSweepTreatsTheZeroScopeAsShared(t *testing.T) {
+	parent := t.TempDir()
+	dir := filepath.Join(parent, testPrefix+"1")
+	write(t, filepath.Join(dir, "a.go"), "package a\n")
+
+	var scope Parent
+	err := Sweep(parent, testPrefix, scope)
+
+	if err == nil || !strings.Contains(err.Error(), dir) {
+		t.Fatalf("Sweep = %v, want an error that names %s", err, dir)
+	}
+	if !exists(t, filepath.Join(dir, "a.go")) {
+		t.Errorf("Sweep removed a.go for the zero scope")
+	}
+}
+
+func TestSweepRemovesAPrivateDirectoryWithALinkedLock(t *testing.T) {
+	outside := filepath.Join(t.TempDir(), "outside")
+	write(t, outside, "keep me\n")
+	parent := t.TempDir()
+	dirs := []string{testPrefix + "1", PendingPrefix(testPrefix) + "2"}
+	for _, name := range dirs {
+		write(t, filepath.Join(parent, name, "data"), "data")
+		if err := os.Symlink(outside, filepath.Join(parent, name, LockName)); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if err := Sweep(parent, testPrefix, PrivateParent); err != nil {
+		t.Fatalf("Sweep: %v", err)
+	}
+
+	for _, name := range dirs {
+		if exists(t, filepath.Join(parent, name)) {
+			t.Errorf("Sweep left %s, whose lock file is a link", name)
+		}
+	}
+	if got, err := os.ReadFile(outside); err != nil || string(got) != "keep me\n" {
+		t.Fatalf("outside file = %q, %v, want it unchanged", got, err)
+	}
+}
+
+// TestSweepDoesNotFollowALinkedDirectory checks that a link with the name
+// of a scratch directory is neither followed nor removed. A real leftover in
+// the same parent goes, which shows that Sweep ran.
+func TestSweepDoesNotFollowALinkedDirectory(t *testing.T) {
+	victim := t.TempDir()
+	write(t, filepath.Join(victim, "keep.txt"), "keep me\n")
+	write(t, filepath.Join(victim, LockName), "")
+	parent := t.TempDir()
+	link := filepath.Join(parent, testPrefix+"1")
+	if err := os.Symlink(victim, link); err != nil {
+		t.Fatal(err)
+	}
+	leftover := filepath.Join(parent, testPrefix+"2")
+	write(t, filepath.Join(leftover, LockName), "")
+
+	if err := Sweep(parent, testPrefix, PrivateParent); err != nil {
+		t.Fatalf("Sweep: %v", err)
+	}
+
+	if exists(t, leftover) {
+		t.Errorf("Sweep did not remove the real leftover %s", leftover)
+	}
+	if _, err := os.Readlink(link); err != nil {
+		t.Errorf("the link is gone: %v", err)
+	}
+	for _, name := range []string{"keep.txt", LockName} {
+		if !exists(t, filepath.Join(victim, name)) {
+			t.Errorf("Sweep deleted %s through the link", name)
 		}
 	}
 }
@@ -340,7 +355,7 @@ func TestSweepReportsALeftoverThatStays(t *testing.T) {
 	skipAsRoot(t)
 	parent := t.TempDir()
 	dir := filepath.Join(parent, testPrefix+"1")
-	write(t, filepath.Join(dir, LockName), Marker)
+	write(t, filepath.Join(dir, LockName), "")
 	write(t, filepath.Join(dir, "sub", "data"), "data")
 	// A directory without the write bit keeps its entries.
 	if err := os.Chmod(filepath.Join(dir, "sub"), 0o555); err != nil {
@@ -348,29 +363,13 @@ func TestSweepReportsALeftoverThatStays(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = os.Chmod(filepath.Join(dir, "sub"), 0o755) })
 
-	err := Sweep(parent, testPrefix, SharedParent)
+	err := Sweep(parent, testPrefix, PrivateParent)
 
 	if err == nil || !strings.Contains(err.Error(), dir) || !strings.Contains(err.Error(), "remove it by hand") {
 		t.Fatalf("Sweep = %v, want an error that names %s and says to remove it by hand", err, dir)
 	}
-	if !exists(t, filepath.Join(dir, LockName)) {
-		t.Errorf("the leftover lost its lock file, so a later Sweep cannot recognize it")
-	}
-}
-
-func TestSweepIsNotAnErrorForAHeldLock(t *testing.T) {
-	parent := t.TempDir()
-	d, err := New(parent, testPrefix, false)
-	if err != nil {
-		t.Fatalf("New: %v", err)
-	}
-	defer func() { _ = d.Remove() }()
-
-	if err := Sweep(parent, testPrefix, SharedParent); err != nil {
-		t.Fatalf("Sweep = %v, want nil for a directory whose lock is held", err)
-	}
-	if !exists(t, d.Path()) {
-		t.Fatalf("Sweep removed a directory whose owner holds its lock")
+	if !exists(t, filepath.Join(dir, "sub", "data")) {
+		t.Errorf("the leftover lost a file that Sweep could not remove")
 	}
 }
 
@@ -384,20 +383,16 @@ func TestNewLocksBeforeItNames(t *testing.T) {
 		if filepath.Dir(d.Path()) != parent || !IsName(filepath.Base(d.Path()), testPrefix) {
 			t.Fatalf("directory = %s, want %s/%s<digits>", d.Path(), parent, testPrefix)
 		}
-		// Positive assertion: the lock file has its name, holds the Marker,
-		// and its lock is held.
+		// Positive assertion: the lock file has its name, and its lock is held.
 		lockPath := filepath.Join(d.Path(), LockName)
-		if data, err := os.ReadFile(lockPath); err != nil || string(data) != Marker {
-			t.Fatalf("%s = %q, %v, want the marker", lockPath, data, err)
+		if !exists(t, lockPath) {
+			t.Fatalf("%s does not exist after New", lockPath)
 		}
 		if lock, err := flock.OpenExisting(lockPath, flock.Exclusive); !flock.IsHeld(err) {
 			if err == nil {
 				lock.Close()
 			}
 			t.Fatalf("a second lock on %s: %v, want held", lockPath, err)
-		}
-		if owned, err := Owned(d.Path()); !owned || err != nil {
-			t.Errorf("Owned = %v, %v, want true for a directory that New made", owned, err)
 		}
 		if exists(t, filepath.Join(d.Path(), tmpLockName)) {
 			t.Errorf("the temporary lock file is still in %s", d.Path())
@@ -411,7 +406,7 @@ func TestNewLocksBeforeItNames(t *testing.T) {
 		}
 
 		// A sweep by another run leaves the live directory.
-		if err := Sweep(parent, testPrefix, SharedParent); err != nil {
+		if err := Sweep(parent, testPrefix, PrivateParent); err != nil {
 			t.Fatalf("Sweep: %v", err)
 		}
 		if !exists(t, d.Path()) {
@@ -426,67 +421,10 @@ func TestNewLocksBeforeItNames(t *testing.T) {
 	}
 }
 
-func TestOwned(t *testing.T) {
-	parent := t.TempDir()
-	outside := filepath.Join(t.TempDir(), "outside")
-	write(t, outside, Marker)
-	for _, tc := range []struct {
-		name  string
-		files map[string]string
-		link  string
-		want  bool
-	}{
-		{"lock file with the Marker", map[string]string{LockName: Marker}, "", true},
-		{"temporary lock file with the Marker", map[string]string{tmpLockName: Marker}, "", true},
-		{"lock file without the Marker", map[string]string{LockName: ""}, "", false},
-		{"lock file with more than the Marker", map[string]string{LockName: Marker + "x"}, "", false},
-		{"no lock file", map[string]string{"a.go": "package a\n"}, "", false},
-		{"lock file that is a link", nil, LockName, false},
-	} {
-		dir := filepath.Join(parent, strings.ReplaceAll(tc.name, " ", "-"))
-		if err := os.Mkdir(dir, 0o755); err != nil {
-			t.Fatal(err)
-		}
-		for name, content := range tc.files {
-			write(t, filepath.Join(dir, name), content)
-		}
-		if tc.link != "" {
-			if err := os.Symlink(outside, filepath.Join(dir, tc.link)); err != nil {
-				t.Fatal(err)
-			}
-		}
-		if got, err := Owned(dir); got != tc.want || err != nil {
-			t.Errorf("%s: Owned = %v, %v, want %v", tc.name, got, err, tc.want)
-		}
-	}
-	file := filepath.Join(parent, "file")
-	write(t, file, "x")
-	if got, err := Owned(file); got || err != nil {
-		t.Errorf("a regular file: Owned = %v, %v, want false", got, err)
-	}
-	if got, err := Owned(filepath.Join(parent, "missing")); got || err != nil {
-		t.Errorf("a missing path: Owned = %v, %v, want false", got, err)
-	}
-}
-
-func TestOwnedReportsAFileThatCannotBeRead(t *testing.T) {
-	skipAsRoot(t)
-	dir := t.TempDir()
-	lock := filepath.Join(dir, LockName)
-	write(t, lock, Marker)
-	if err := os.Chmod(lock, 0); err != nil {
-		t.Fatal(err)
-	}
-
-	if owned, err := Owned(dir); owned || err == nil {
-		t.Fatalf("Owned = %v, %v, want false and an error", owned, err)
-	}
-}
-
-// TestPrefixMustEndInDash checks that New refuses, and Sweep ignores, a
-// prefix that does not end in "-". With such a prefix a pending name would
-// start with the prefix, and Sweep with the prefix "" would take every
-// directory of the parent for its own.
+// TestPrefixMustEndInDash checks that New and Sweep refuse a prefix that
+// does not end in "-". With such a prefix a pending name would start with
+// the prefix, and Sweep with the prefix "" would take every directory of
+// the parent for its own.
 func TestPrefixMustEndInDash(t *testing.T) {
 	for _, prefix := range []string{"", "-", "store.scratch"} {
 		parent := t.TempDir()
@@ -507,7 +445,7 @@ func TestPrefixMustEndInDash(t *testing.T) {
 	}
 
 	// Positive assertion: a prefix with the dash works, and Sweep removes
-	// an unlocked directory of it.
+	// an unlocked directory of it in a private parent.
 	parent := t.TempDir()
 	d, err := New(parent, testPrefix, false)
 	if err != nil {
@@ -516,7 +454,7 @@ func TestPrefixMustEndInDash(t *testing.T) {
 	if err := d.Unlock(); err != nil {
 		t.Fatalf("Unlock: %v", err)
 	}
-	if err := Sweep(parent, testPrefix, SharedParent); err != nil {
+	if err := Sweep(parent, testPrefix, PrivateParent); err != nil {
 		t.Fatalf("Sweep: %v", err)
 	}
 	if _, err := os.Stat(d.Path()); !errors.Is(err, os.ErrNotExist) {
@@ -524,40 +462,130 @@ func TestPrefixMustEndInDash(t *testing.T) {
 	}
 }
 
-// TestRemoveDoesNotFollowALinkThatReplacedTheDirectory checks that Remove
-// leaves the directory that a link now leads to.
-func TestRemoveDoesNotFollowALinkThatReplacedTheDirectory(t *testing.T) {
-	victim := t.TempDir()
-	write(t, filepath.Join(victim, "keep.txt"), "keep me\n")
-	write(t, filepath.Join(victim, LockName), Marker)
-	parent := t.TempDir()
-	d, err := New(parent, testPrefix, false)
+// swapped makes a Dir with New, moves its directory away, and returns the
+// Dir and the new place of the directory. The test then puts something
+// else at the old path.
+func swapped(t *testing.T) (d *Dir, moved string) {
+	t.Helper()
+	d, err := New(t.TempDir(), testPrefix, false)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
-	moved := filepath.Join(t.TempDir(), "moved")
+	moved = filepath.Join(t.TempDir(), "moved")
 	if err := os.Rename(d.Path(), moved); err != nil {
 		t.Fatal(err)
 	}
+	return d, moved
+}
+
+func TestRemoveRefusesALinkAtThePath(t *testing.T) {
+	victim := t.TempDir()
+	write(t, filepath.Join(victim, "keep.txt"), "keep me\n")
+	d, moved := swapped(t)
 	if err := os.Symlink(victim, d.Path()); err != nil {
 		t.Fatal(err)
 	}
 
-	if err := d.Remove(); err == nil {
+	err := d.Remove()
+
+	if err == nil {
 		t.Errorf("Remove of a directory that a link replaced gave no error")
 	}
-
-	for _, name := range []string{"keep.txt", LockName} {
-		if !exists(t, filepath.Join(victim, name)) {
-			t.Errorf("Remove deleted %s in the directory that the link leads to", name)
-		}
+	if !exists(t, filepath.Join(victim, "keep.txt")) {
+		t.Errorf("Remove deleted keep.txt in the directory that the link leads to")
 	}
 	if !exists(t, filepath.Join(moved, LockName)) {
 		t.Errorf("Remove emptied the directory that New made, though path no longer leads to it")
 	}
 }
 
-func TestRemovePutsTheLockBackWhenTheDirectoryStays(t *testing.T) {
+// TestRemoveRefusesAnotherDirectoryWithTheSameLock checks the identity of
+// the directory itself: the new directory at the path holds a hard link to
+// the lock file that the Dir holds.
+func TestRemoveRefusesAnotherDirectoryWithTheSameLock(t *testing.T) {
+	d, moved := swapped(t)
+	if err := os.Mkdir(d.Path(), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Link(filepath.Join(moved, LockName), filepath.Join(d.Path(), LockName)); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(d.Path(), "keep.txt"), "keep me\n")
+
+	err := d.Remove()
+
+	if err == nil {
+		t.Errorf("Remove of a directory that is not the one that New made gave no error")
+	}
+	for _, name := range []string{"keep.txt", LockName} {
+		if !exists(t, filepath.Join(d.Path(), name)) {
+			t.Errorf("Remove deleted %s in a directory that New did not make", name)
+		}
+	}
+}
+
+// TestRemoveRefusesADirectoryWhoseLockIsAnotherFile checks the lock file:
+// the directory is the one that New made, but its .lock is not the file that
+// the Dir holds.
+func TestRemoveRefusesADirectoryWhoseLockIsAnotherFile(t *testing.T) {
+	d, err := New(t.TempDir(), testPrefix, false)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	lock := filepath.Join(d.Path(), LockName)
+	if err := os.Remove(lock); err != nil {
+		t.Fatal(err)
+	}
+	write(t, lock, "another file\n")
+	write(t, filepath.Join(d.Path(), "keep.txt"), "keep me\n")
+
+	err = d.Remove()
+
+	if err == nil {
+		t.Errorf("Remove of a directory with another lock file gave no error")
+	}
+	for _, name := range []string{"keep.txt", LockName} {
+		if !exists(t, filepath.Join(d.Path(), name)) {
+			t.Errorf("Remove deleted %s although the lock file is not the one that the Dir holds", name)
+		}
+	}
+}
+
+// TestRemoveNamedLeavesALinkThatReplacedTheDirectory checks the last step
+// of a removal: a link at the path, put there after the directory was
+// emptied, is not unlinked, and what it leads to is not removed.
+func TestRemoveNamedLeavesALinkThatReplacedTheDirectory(t *testing.T) {
+	victim := t.TempDir()
+	write(t, filepath.Join(victim, "keep.txt"), "keep me\n")
+	parent := t.TempDir()
+	path := filepath.Join(parent, testPrefix+"1")
+	if err := os.Mkdir(path, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	id, err := os.Lstat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(victim, path); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := removeNamed(path, id); err == nil {
+		t.Errorf("removeNamed of a link gave no error")
+	}
+
+	if _, err := os.Readlink(path); err != nil {
+		t.Errorf("the link is gone: %v", err)
+	}
+	if !exists(t, filepath.Join(victim, "keep.txt")) {
+		t.Errorf("removeNamed deleted keep.txt in the directory that the link leads to")
+	}
+}
+
+func TestRemoveReportsADirectoryThatStays(t *testing.T) {
 	skipAsRoot(t)
 	parent := t.TempDir()
 	d, err := New(parent, testPrefix, true)
@@ -579,18 +607,15 @@ func TestRemovePutsTheLockBackWhenTheDirectoryStays(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), d.Path()) || !strings.Contains(err.Error(), "remove it by hand") {
 		t.Fatalf("Remove = %v, want an error that names %s and says to remove it by hand", err, d.Path())
 	}
-	entries, readErr := os.ReadDir(d.Path())
-	if readErr != nil || len(entries) != 1 || entries[0].Name() != LockName {
-		t.Fatalf("the leftover holds %v, %v, want only %s", entries, readErr, LockName)
-	}
-	if owned, err := Owned(d.Path()); !owned || err != nil {
-		t.Errorf("Owned = %v, %v, want true for the leftover", owned, err)
+	if entries, readErr := os.ReadDir(d.Path()); readErr != nil || len(entries) != 0 {
+		t.Fatalf("the leftover holds %v, %v, want it empty", entries, readErr)
 	}
 
-	if err := Sweep(parent, testPrefix, SharedParent); err != nil {
+	// Positive assertion: the next sweep in a private parent removes it.
+	if err := Sweep(parent, testPrefix, PrivateParent); err != nil {
 		t.Fatalf("Sweep: %v", err)
 	}
 	if exists(t, d.Path()) {
-		t.Errorf("Sweep left the leftover that Remove could not delete")
+		t.Errorf("Sweep left the directory that Remove could not delete")
 	}
 }

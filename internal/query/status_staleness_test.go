@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/seanb4t/codegraph-go/internal/indexdir"
-	"github.com/seanb4t/codegraph-go/internal/scratchdir"
 )
 
 // TestStalenessSidecarPresent pins the D-04a watcher/daemon signal: a
@@ -90,9 +89,6 @@ func TestNewestSourceMtimeSkipsTheIndexBehindALink(t *testing.T) {
 		if err := os.WriteFile(path, nil, 0o644); err != nil {
 			t.Fatal(err)
 		}
-	}
-	if err := os.WriteFile(filepath.Join(root, "store-real.scratch-123", ".lock"), []byte(scratchdir.Marker), 0o644); err != nil {
-		t.Fatal(err)
 	}
 	if err := os.MkdirAll(filepath.Join(root, indexdir.Name), 0o755); err != nil {
 		t.Fatal(err)

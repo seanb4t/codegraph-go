@@ -55,6 +55,7 @@ func newSyncCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			warnFullIndex(cmd.ErrOrStderr(), storeDir, stats)
 			printSyncSummary(cmd, stats, quiet, verbose)
 			return nil
 		},

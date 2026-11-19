@@ -84,11 +84,15 @@ type Stats struct {
 	// such step worked.
 	AfterReplaceErr error
 
-	// SweepErr is the error of the removal of the scratch directories that
-	// an earlier run left. It names each directory that stays and says to
-	// remove it by hand. The run went on, because a leftover does not
-	// change the store. Nil means that every leftover is gone or still in
-	// use.
+	// SweepErr is the error of the clean-up of the scratch directories that
+	// an earlier run may have left, which a full index does before it
+	// builds. It names each directory that stays. In a real .codegraph
+	// directory the full index removes a leftover, so a directory there
+	// stays only when it could not be removed. Anywhere else, such as beside
+	// a store that a link moved, a full index removes nothing and names each
+	// directory that has the name of a scratch directory and that no live
+	// process holds. The run goes on either way, because a leftover does not
+	// change the store. Nil means that nothing stays.
 	SweepErr error
 }
 

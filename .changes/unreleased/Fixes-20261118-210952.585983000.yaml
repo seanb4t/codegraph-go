@@ -1,3 +1,3 @@
 kind: Fixes
-body: A full index no longer deletes a directory next to a linked store that only has a name like <store>.scratch-<text>, and its files are now indexed instead of skipped; only leftover directories that codegraph made are removed.
+body: A full index now deletes leftover scratch directories only inside a real .codegraph directory; beside a linked store or in a linked .codegraph it leaves them and names them in a warning, so it no longer deletes a user directory that has a scratch-like name.
 time: 2026-11-18T21:09:52.585983-05:00

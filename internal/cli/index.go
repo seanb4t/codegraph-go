@@ -3,6 +3,7 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
 
 	"github.com/spf13/cobra"
@@ -80,14 +81,7 @@ func newIndexCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if stats.PriorGenerationErr != nil {
-				// A store that is corrupt or cannot be read (D-11): the
-				// run could not read its prior coverage generation, so
-				// it started again from 0. `--force` is the sanctioned
-				// way to repair exactly this case.
-				fmt.Fprintf(cmd.ErrOrStderr(), "warning: could not read prior coverage generation from %s (%v); rebuilding with floor 0\n", storeDir, stats.PriorGenerationErr)
-			}
-			warnAfterReplace(cmd, storeDir, stats)
+			warnFullIndex(cmd.ErrOrStderr(), storeDir, stats)
 			printSummary(cmd, stats, quiet, verbose)
 			return nil
 		},
@@ -101,14 +95,20 @@ func newIndexCmd() *cobra.Command {
 	return cmd
 }
 
-// warnAfterReplace prints a warning for a full index that put its new
-// store in place and then met an error. The index succeeded, so the command
-// does too.
-func warnAfterReplace(cmd *cobra.Command, storeDir string, stats indexer.Stats) {
+// warnFullIndex prints a warning to w for each problem that a full index met
+// and survived. The index is good, so the command succeeds. A full index
+// can also run inside sync, which falls back to one.
+func warnFullIndex(w io.Writer, storeDir string, stats indexer.Stats) {
+	if stats.PriorGenerationErr != nil {
+		// A store that is corrupt or cannot be read: the run could not
+		// read its prior coverage generation, so it started again from 0.
+		// `--force` is the sanctioned way to repair exactly this case.
+		fmt.Fprintf(w, "warning: could not read prior coverage generation from %s (%v); rebuilding with floor 0\n", storeDir, stats.PriorGenerationErr)
+	}
 	if stats.SweepErr != nil {
-		fmt.Fprintf(cmd.ErrOrStderr(), "warning: leftover scratch directories of an earlier run remain beside %s: %v\n", storeDir, stats.SweepErr)
+		fmt.Fprintf(w, "warning: codegraph could not clear these scratch directories beside %s: %v\n", storeDir, stats.SweepErr)
 	}
 	if stats.AfterReplaceErr != nil {
-		fmt.Fprintf(cmd.ErrOrStderr(), "warning: the new index is in place at %s, but a later step failed: %v\n", storeDir, stats.AfterReplaceErr)
+		fmt.Fprintf(w, "warning: the new index is in place at %s, but a later step failed: %v\n", storeDir, stats.AfterReplaceErr)
 	}
 }

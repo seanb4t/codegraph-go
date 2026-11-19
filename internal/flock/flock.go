@@ -60,7 +60,8 @@ func open(path string, flag int, mode Mode) (*os.File, error) {
 }
 
 // Acquire takes a lock on f, a file that the caller opened, without
-// waiting. Its errors are those of Open, so IsHeld applies to them.
+// waiting. When it fails, f stays open, and the caller closes it. IsHeld
+// applies to its error, as to the errors of Open.
 func Acquire(f *os.File, mode Mode) error {
 	how := unix.LOCK_EX
 	if mode == Shared {
@@ -69,10 +70,10 @@ func Acquire(f *os.File, mode Mode) error {
 	return unix.Flock(int(f.Fd()), how|unix.LOCK_NB)
 }
 
-// IsHeld reports whether err, from Open, OpenExisting or Create, means that
-// another handle holds a lock that excludes the one asked for. It matches
-// only the errno of a non-blocking flock call, so it is valid only for the
-// errors of those three functions.
+// IsHeld reports whether err, from Open, OpenExisting, Create or Acquire,
+// means that another handle holds a lock that excludes the one asked for.
+// It matches only the errno of a non-blocking flock call, so it is valid
+// only for the errors of those four functions.
 func IsHeld(err error) bool {
 	return errors.Is(err, unix.EWOULDBLOCK)
 }

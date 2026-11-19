@@ -13,7 +13,6 @@ import (
 
 	"github.com/fsnotify/fsevents"
 	"github.com/seanb4t/codegraph-go/internal/indexer/discover"
-	"github.com/seanb4t/codegraph-go/internal/scratchdir"
 )
 
 func TestBatchPaths(t *testing.T) {
@@ -58,10 +57,8 @@ func TestBatchPathsSkipsTheIndexBehindALink(t *testing.T) {
 		{"a store link", func(t *testing.T, root string) {
 			mkdirs(t, filepath.Join(root, ".codegraph"), filepath.Join(root, "store-real"))
 			symlinkT(t, filepath.Join("..", "store-real"), filepath.Join(root, ".codegraph", "store"))
-			writeT(t, filepath.Join(root, "store-real.scratch-123", ".lock"), scratchdir.Marker)
-			writeT(t, filepath.Join(root, "store-real.scratch.pending-456", ".lock.tmp"), scratchdir.Marker)
-			writeT(t, filepath.Join(root, "store-real.scratch-notes", ".lock"), scratchdir.Marker)
-			writeT(t, filepath.Join(root, "store-real.scratch-789", "a.go"), "package a\n")
+			mkdirs(t, filepath.Join(root, "store-real.scratch-123", "store"), filepath.Join(root, "store-real.scratch.pending-456"))
+			writeT(t, filepath.Join(root, "store-real.scratch-notes", "a.go"), "package a\n")
 		}, []fsevents.Event{
 			{Path: "store-real", Flags: fsevents.ItemCreated | fsevents.ItemIsDir},
 			{Path: "store-real/000001.log", Flags: fsevents.ItemModified},
@@ -72,11 +69,10 @@ func TestBatchPathsSkipsTheIndexBehindALink(t *testing.T) {
 			{Path: "store-real.scratch.pending-456", Flags: fsevents.ItemCreated | fsevents.ItemIsDir},
 			// A scratch directory that a run removed.
 			{Path: "store-real.scratch-999/store/000003.sst", Flags: fsevents.ItemRemoved},
-			// Directories that look like scratch directories and are not.
+			// Directories whose names only start like a scratch directory.
 			{Path: "store-real.scratch-notes/a.go", Flags: fsevents.ItemModified},
-			{Path: "store-real.scratch-789/a.go", Flags: fsevents.ItemModified},
 			{Path: "store-real.scratch-gone/a.go", Flags: fsevents.ItemRemoved},
-		}, []string{"store-real.scratch-notes/a.go", "store-real.scratch-789/a.go", "store-real.scratch-gone/a.go"}},
+		}, []string{"store-real.scratch-notes/a.go", "store-real.scratch-gone/a.go"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root, err := filepath.EvalSymlinks(t.TempDir())

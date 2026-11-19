@@ -22,7 +22,6 @@ import (
 	"github.com/seanb4t/codegraph-go/internal/indexer/spill"
 	"github.com/seanb4t/codegraph-go/internal/indexer/symbols"
 	"github.com/seanb4t/codegraph-go/internal/nofollow"
-	"github.com/seanb4t/codegraph-go/internal/realpath"
 	"github.com/seanb4t/codegraph-go/internal/schema"
 	"github.com/seanb4t/codegraph-go/internal/scratchdir"
 )
@@ -622,17 +621,19 @@ func stageTail(
 	return w.PutMeta(meta)
 }
 
-// scratchParent says what kind of directory parent is, the directory that
-// holds a store: the resolved .codegraph directory of repoRoot, in which
-// only codegraph writes, or another directory, which a link to the store
-// can lead to and which holds files of the repository.
+// scratchParent says whether parent, the directory that holds a store, is
+// a directory that only codegraph writes in. That is the case only when the
+// .codegraph directory of repoRoot is a real directory, not a link, and
+// parent is that directory. In any other case, such as a store that a link
+// moved elsewhere in the repository or a .codegraph that is a link, parent
+// may hold files of the repository.
 func scratchParent(repoRoot, parent string) scratchdir.Parent {
-	dir, err := indexdir.ResolveDir(repoRoot)
-	if err != nil {
+	dir, err := os.Lstat(filepath.Join(repoRoot, indexdir.Name))
+	if err != nil || !dir.IsDir() {
 		return scratchdir.SharedParent
 	}
-	real, err := realpath.Resolve(parent)
-	if err != nil || real != dir {
+	holder, err := os.Stat(parent)
+	if err != nil || !os.SameFile(dir, holder) {
 		return scratchdir.SharedParent
 	}
 	return scratchdir.PrivateParent

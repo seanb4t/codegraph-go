@@ -54,11 +54,17 @@ type Build struct {
 	// and the worktree's files. Prepare sets them only when it stopped its
 	// sync because more than Limits.Foreground files changed.
 	Changed, Total int
-	// Warning is the error of a step that did not stop the build: the
-	// removal of old seed directories in Prepare, and the steps after Finish
-	// put a new index in place (indexer.Stats.AfterReplaceErr and SweepErr).
-	// The index is good. A caller reads it after Finish returned nil.
-	Warning error
+	// SweepErr names the seed directories under the worktree root that
+	// Prepare found with the name of one and left, and the scratch
+	// directories that the full index of Finish left (indexer.Stats.SweepErr).
+	// Prepare sets it, and Finish adds to it. The index is good.
+	SweepErr error
+	// AfterReplaceErr is the error of a step that failed after the new
+	// index was in place, or after the build was dropped, such as the removal
+	// of the temporary directory (indexer.Stats.AfterReplaceErr). The
+	// index is good. A caller reads it after Prepare returned a ready Build,
+	// or after Finish returned nil.
+	AfterReplaceErr error
 
 	worktreeRoot string
 	lim          Limits
@@ -86,12 +92,11 @@ func Prepare(ctx context.Context, worktreeRoot, mainRoot string, lim Limits) (*B
 	if err != nil {
 		return nil, err
 	}
-	b := &Build{worktreeRoot: worktreeRoot, lim: lim, dir: dir, Warning: sweepErr}
+	b := &Build{worktreeRoot: worktreeRoot, lim: lim, dir: dir, SweepErr: sweepErr}
 
 	reason, err := b.seed(filepath.Join(mainRoot, indexDirName, storeDirName))
 	if err != nil {
-		_ = dir.remove()
-		return nil, err
+		return nil, errors.Join(err, sweepErr, dir.remove())
 	}
 	if reason != "" {
 		b.Reason = reason
@@ -106,11 +111,10 @@ func Prepare(ctx context.Context, worktreeRoot, mainRoot string, lim Limits) (*B
 		b.Changed, b.Total = tooMany.Changed, tooMany.Total
 		return b, nil
 	case err != nil:
-		_ = dir.remove()
-		return nil, err
+		return nil, errors.Join(err, sweepErr, dir.remove())
 	}
 	if err := b.place(ctx); err != nil {
-		return nil, err
+		return nil, errors.Join(err, sweepErr)
 	}
 	return b, nil
 }
@@ -189,15 +193,14 @@ func (b *Build) Finish(ctx context.Context) error {
 	case err := <-done:
 		defer close(b.stopped)
 		if err != nil {
-			_ = b.dir.remove()
-			return err
+			return errors.Join(err, b.dir.remove())
 		}
 		return b.place(ctx)
 	case <-ctx.Done():
 		go func() {
 			defer close(b.stopped)
 			<-done
-			_ = b.dir.remove()
+			b.AfterReplaceErr = errors.Join(b.AfterReplaceErr, b.dir.remove())
 		}()
 		return ctx.Err()
 	}
@@ -213,7 +216,8 @@ func (b *Build) build() error {
 	// A full index replaces the copied store in one step, so the copy
 	// needs no removal first.
 	stats, err := fullIndex(b.worktreeRoot, store, indexer.Options{Quiet: true})
-	b.Warning = errors.Join(b.Warning, stats.AfterReplaceErr, stats.SweepErr)
+	b.SweepErr = errors.Join(b.SweepErr, stats.SweepErr)
+	b.AfterReplaceErr = errors.Join(b.AfterReplaceErr, stats.AfterReplaceErr)
 	return err
 }
 
@@ -225,11 +229,14 @@ var fullIndex = indexer.Run
 // index already at the worktree root counts as placed.
 func (b *Build) place(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
-		_ = b.dir.remove()
-		return err
+		return errors.Join(err, b.dir.remove())
 	}
-	if err := place(b.dir, b.worktreeRoot); err != nil && !errors.Is(err, ErrIndexExists) {
-		return err
+	if err := place(b.dir, b.worktreeRoot); err != nil {
+		var exists *indexExistsError
+		if !errors.As(err, &exists) {
+			return err
+		}
+		b.AfterReplaceErr = errors.Join(b.AfterReplaceErr, exists.removal)
 	}
 	b.Ready, b.Reason, b.dir = true, "", nil
 	return nil
