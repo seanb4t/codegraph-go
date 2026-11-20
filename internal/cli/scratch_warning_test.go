@@ -148,6 +148,33 @@ func TestIndexWarnsOfADirectoryItLeavesBesideALinkedStore(t *testing.T) {
 	requireNamedAndKept(t, stderr, shaped)
 }
 
+func TestIndexWarnsOfADirectoryItLeavesThroughAnIndexLink(t *testing.T) {
+	root := copyFixture(t)
+	// The warning names the resolved path.
+	root, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(root, "cg-real"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	symlinkT(t, "cg-real", filepath.Join(root, codegraphDirName))
+	shaped := filepath.Join(root, "cg-real", "store.scratch-123")
+	if err := os.Mkdir(shaped, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(shaped, "notes.txt"), []byte("mine\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	_, stderr, err := execCmd("index", "--force", root)
+	if err != nil {
+		t.Fatalf("index: %v", err)
+	}
+
+	requireNamedAndKept(t, stderr, shaped)
+}
+
 func TestServeReconcileWarnsOfADirectoryItLeavesBesideALinkedStore(t *testing.T) {
 	root, shaped := linkedStoreRepo(t)
 	var stderr bytes.Buffer
