@@ -259,7 +259,7 @@ func TestSweepInASharedParent(t *testing.T) {
 	defer lock.Close()
 
 	// A directory that a live New still builds holds its temporary lock
-	// file, and has no lock file yet.
+	// file, and has no lock file yet. It is old, so Sweep probes the file.
 	buildingDir := filepath.Join(parent, PendingPrefix(testPrefix)+"9")
 	write(t, filepath.Join(buildingDir, tmpLockName), "")
 	building, err := flock.OpenExisting(filepath.Join(buildingDir, tmpLockName), flock.Exclusive)
@@ -267,6 +267,22 @@ func TestSweepInASharedParent(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer building.Close()
+	age(t, buildingDir, 2*PendingMaxAge)
+
+	// A pending directory whose lock file New renamed while it held it.
+	renamedDir := filepath.Join(parent, PendingPrefix(testPrefix)+"10")
+	write(t, filepath.Join(renamedDir, LockName), "")
+	renamed, err := flock.OpenExisting(filepath.Join(renamedDir, LockName), flock.Exclusive)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer renamed.Close()
+	age(t, renamedDir, 2*PendingMaxAge)
+
+	// A young pending directory whose temporary lock file New created and
+	// did not lock yet.
+	youngDir := filepath.Join(parent, PendingPrefix(testPrefix)+"11")
+	write(t, filepath.Join(youngDir, tmpLockName), "")
 
 	ignored := []string{
 		filepath.Join(parent, testPrefix+"notes"), // not the shape of New
@@ -297,7 +313,7 @@ func TestSweepInASharedParent(t *testing.T) {
 			t.Errorf("Sweep removed %s", d)
 		}
 	}
-	for _, d := range append([]string{heldDir, buildingDir, file, link}, ignored...) {
+	for _, d := range append([]string{heldDir, buildingDir, renamedDir, youngDir, file, link}, ignored...) {
 		if strings.Contains(err.Error(), d) {
 			t.Errorf("the error names %s, which is held or is not a directory with the name of a scratch directory", d)
 		}

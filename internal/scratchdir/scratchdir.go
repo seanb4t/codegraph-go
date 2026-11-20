@@ -35,7 +35,8 @@ const (
 	LockName = ".lock"
 
 	// PendingMaxAge is how long Sweep leaves a pending directory in a
-	// PrivateParent that holds no lock file. New gives a pending directory
+	// PrivateParent that holds no lock file, and how long it names no
+	// pending directory in a SharedParent. New gives a pending directory
 	// its lock file far sooner than this, so an older directory belongs to
 	// a process that stopped.
 	PendingMaxAge = time.Minute
@@ -216,7 +217,8 @@ func (d *Dir) Unlock() error {
 //
 // In any other parent, Sweep removes nothing and creates nothing. It
 // returns an error for each directory that no live process holds. A pending
-// directory counts as held while its temporary lock file is held. The error
+// directory counts as held while it is younger than PendingMaxAge or its
+// temporary lock file is held. The error
 // names the directory and says that codegraph did not remove it, because a
 // person may have made it.
 func Sweep(parent, prefix string, scope Parent) error {
@@ -247,31 +249,52 @@ func Sweep(parent, prefix string, scope Parent) error {
 }
 
 // reportShared returns an error that names the directory at path when it
-// is a real directory that no live process holds, and nil otherwise. It
-// opens the lock files for reading only. A pending directory that a live New
-// still builds holds its temporary lock file, so that file counts too.
+// is a real directory that no live process holds, and nil otherwise. A
+// directory that is gone when it is opened is no error.
 func reportShared(path string, pending bool) error {
 	info, err := os.Lstat(path)
 	if err != nil || !info.IsDir() {
 		return nil
 	}
-	if root, err := openRoot(path, info); err == nil {
+	root, err := openRoot(path, info)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err == nil {
 		defer root.Close()
-		names := []string{LockName}
-		if pending {
-			names = append(names, tmpLockName)
-		}
-		for _, name := range names {
-			f, state, err := probeLock(root, name, os.O_RDONLY)
-			if state == lockHeld {
-				return nil
-			}
-			if err == nil && f != nil {
-				f.Close()
-			}
+		if sharedHeld(root, pending) {
+			return nil
 		}
 	}
 	return fmt.Errorf("codegraph did not remove %s, which has the name of a scratch directory: remove it by hand if it is not yours", path)
+}
+
+// sharedHeld reports whether a live process holds the directory that root
+// holds. It opens the lock files for reading only.
+//
+// A pending directory younger than PendingMaxAge counts as held, and its
+// lock files are not probed: New creates the temporary lock file before it
+// locks it, and a probe in that window would take the lock that New needs.
+// An older pending directory probes the temporary lock file before LockName,
+// because New renames the one to the other while it holds the lock.
+func sharedHeld(root *os.Root, pending bool) bool {
+	names := []string{LockName}
+	if pending {
+		if !older(root) {
+			return true
+		}
+		names = []string{tmpLockName, LockName}
+	}
+	for _, name := range names {
+		f, state, _ := probeLock(root, name, os.O_RDONLY)
+		if f != nil {
+			f.Close()
+		}
+		if state == lockHeld {
+			return true
+		}
+	}
+	return false
 }
 
 // lockState is what probeLock found.
