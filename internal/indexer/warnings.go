@@ -1,6 +1,7 @@
 package indexer
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 )
@@ -33,6 +34,17 @@ func (s Stats) WarningLines(storeDir string, failed bool) []string {
 		}
 	}
 	return lines
+}
+
+// JoinWarnings returns s with the warning errors of o joined to its own.
+// The counts of s stay. A caller that collects the warnings of several
+// steps, such as the index of a worktree, keeps them in one Stats, so that
+// WarningLines prints every warning field.
+func (s Stats) JoinWarnings(o Stats) Stats {
+	s.PriorGenerationErr = errors.Join(s.PriorGenerationErr, o.PriorGenerationErr)
+	s.SweepErr = errors.Join(s.SweepErr, o.SweepErr)
+	s.AfterReplaceErr = errors.Join(s.AfterReplaceErr, o.AfterReplaceErr)
+	return s
 }
 
 // Leaves returns the errors that err joins with errors.Join, flattened, or

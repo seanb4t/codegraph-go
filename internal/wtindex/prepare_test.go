@@ -171,8 +171,8 @@ func TestPrepareCommonCase(t *testing.T) {
 	if !exists(t, filepath.Join(leftover, storeDirName, "x")) {
 		t.Errorf("Prepare removed a file of the old seed directory")
 	}
-	if b.SweepErr == nil || !strings.Contains(b.SweepErr.Error(), leftover) {
-		t.Errorf("Build.SweepErr = %v, want an error that names %s", b.SweepErr, leftover)
+	if b.Warnings.SweepErr == nil || !strings.Contains(b.Warnings.SweepErr.Error(), leftover) {
+		t.Errorf("Build.Warnings.SweepErr = %v, want an error that names %s", b.Warnings.SweepErr, leftover)
 	}
 	nodesAfter, edgesAfter := graphOf(t, mainStore)
 	if !slices.Equal(nodesBefore, nodesAfter) || !slices.Equal(edgesBefore, edgesAfter) {

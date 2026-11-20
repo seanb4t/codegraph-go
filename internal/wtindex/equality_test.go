@@ -219,8 +219,8 @@ func TestFinishReportsASeedDirectoryThatStaysWhenItYieldsToAnIndex(t *testing.T)
 	if !b.Ready {
 		t.Errorf("Finish did not report the worktree as ready")
 	}
-	if b.AfterReplaceErr == nil || !strings.Contains(b.AfterReplaceErr.Error(), seed) {
-		t.Errorf("Build.AfterReplaceErr = %v, want an error that names %s", b.AfterReplaceErr, seed)
+	if b.Warnings.AfterReplaceErr == nil || !strings.Contains(b.Warnings.AfterReplaceErr.Error(), seed) {
+		t.Errorf("Build.Warnings.AfterReplaceErr = %v, want an error that names %s", b.Warnings.AfterReplaceErr, seed)
 	}
 }
 
@@ -243,8 +243,8 @@ func TestFinishKeepsTheSweepErrorOfPrepareApartFromItsError(t *testing.T) {
 	if !errors.Is(err, errBuild) || strings.Contains(err.Error(), old) {
 		t.Errorf("Finish = %v, want the error of the build alone", err)
 	}
-	if b.SweepErr == nil || !strings.Contains(b.SweepErr.Error(), old) {
-		t.Errorf("Build.SweepErr = %v, want an error that names %s", b.SweepErr, old)
+	if b.Warnings.SweepErr == nil || !strings.Contains(b.Warnings.SweepErr.Error(), old) {
+		t.Errorf("Build.Warnings.SweepErr = %v, want an error that names %s", b.Warnings.SweepErr, old)
 	}
 }
 
@@ -268,7 +268,7 @@ func TestPrepareReturnsTheSweepErrorWithItsError(t *testing.T) {
 	if err == nil || strings.Contains(err.Error(), old) {
 		t.Fatalf("Prepare = %v, want an error that does not hold %s", err, old)
 	}
-	if b == nil || b.SweepErr == nil || !strings.Contains(b.SweepErr.Error(), old) {
+	if b == nil || b.Warnings.SweepErr == nil || !strings.Contains(b.Warnings.SweepErr.Error(), old) {
 		t.Fatalf("Prepare returned the Build %+v, want SweepErr to name %s", b, old)
 	}
 }
@@ -367,7 +367,7 @@ func TestPreparedErrorsHoldTheFailedRemovalOfTheSeedDirectory(t *testing.T) {
 			if strings.Contains(err.Error(), old) {
 				t.Errorf("error = %v, want it not to hold the old seed directory %s", err, old)
 			}
-			if b == nil || b.SweepErr == nil || !strings.Contains(b.SweepErr.Error(), old) {
+			if b == nil || b.Warnings.SweepErr == nil || !strings.Contains(b.Warnings.SweepErr.Error(), old) {
 				t.Errorf("the Build is %+v, want SweepErr to name %s", b, old)
 			}
 		})
@@ -393,7 +393,7 @@ func TestFinishCancelled(t *testing.T) {
 
 // TestFinishKeepsTheWarningsOfItsIndex checks that the errors of a step
 // after the full index of Finish put its store in place, and of its clean-up
-// of old scratch directories, reach Build.AfterReplaceErr and Build.SweepErr,
+// of old scratch directories, reach Build.Warnings.AfterReplaceErr and Build.Warnings.SweepErr,
 // and that Finish still succeeds.
 func TestFinishKeepsTheWarningsOfItsIndex(t *testing.T) {
 	b, wt := pendingBuild(t)
@@ -418,14 +418,14 @@ func TestFinishKeepsTheWarningsOfItsIndex(t *testing.T) {
 	if !b.rebuilt {
 		t.Fatalf("Finish did not index from scratch, so the test did not reach the full index")
 	}
-	if !errors.Is(b.AfterReplaceErr, errLate) {
-		t.Errorf("Build.AfterReplaceErr = %v, want the late error of the full index", b.AfterReplaceErr)
+	if !errors.Is(b.Warnings.AfterReplaceErr, errLate) {
+		t.Errorf("Build.Warnings.AfterReplaceErr = %v, want the late error of the full index", b.Warnings.AfterReplaceErr)
 	}
-	if !errors.Is(b.SweepErr, errLeft) {
-		t.Errorf("Build.SweepErr = %v, want the clean-up error of the full index", b.SweepErr)
+	if !errors.Is(b.Warnings.SweepErr, errLeft) {
+		t.Errorf("Build.Warnings.SweepErr = %v, want the clean-up error of the full index", b.Warnings.SweepErr)
 	}
-	if !errors.Is(b.PriorGenerationErr, errPrior) {
-		t.Errorf("Build.PriorGenerationErr = %v, want the prior generation error of the full index", b.PriorGenerationErr)
+	if !errors.Is(b.Warnings.PriorGenerationErr, errPrior) {
+		t.Errorf("Build.Warnings.PriorGenerationErr = %v, want the prior generation error of the full index", b.Warnings.PriorGenerationErr)
 	}
 	if !b.Ready || !exists(t, filepath.Join(wt, indexDirName, storeDirName)) {
 		t.Errorf("Finish did not place the index: Ready %v", b.Ready)

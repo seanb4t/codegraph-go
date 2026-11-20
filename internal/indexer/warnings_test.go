@@ -3,6 +3,7 @@ package indexer
 import (
 	"errors"
 	"fmt"
+	"reflect"
 	"slices"
 	"testing"
 )
@@ -56,5 +57,43 @@ func TestWarningLines(t *testing.T) {
 
 	if got := (Stats{}).WarningLines("/store", false); len(got) != 0 {
 		t.Errorf("WarningLines of a clean run = %q, want none", got)
+	}
+}
+
+// TestJoinWarningsJoinsEveryErrorField checks that JoinWarnings joins each
+// error field of Stats, so that a warning field added to Stats reaches the
+// callers that collect warnings in one Stats.
+func TestJoinWarningsJoinsEveryErrorField(t *testing.T) {
+	errorType := reflect.TypeFor[error]()
+	var s, o Stats
+	s.Files = 7
+	sv, ov := reflect.ValueOf(&s).Elem(), reflect.ValueOf(&o).Elem()
+	var fields []string
+	for i := range sv.NumField() {
+		if sv.Type().Field(i).Type != errorType {
+			continue
+		}
+		name := sv.Type().Field(i).Name
+		fields = append(fields, name)
+		sv.Field(i).Set(reflect.ValueOf(errors.New("own " + name)))
+		ov.Field(i).Set(reflect.ValueOf(errors.New("other " + name)))
+	}
+	if len(fields) == 0 {
+		t.Fatal("Stats has no error field")
+	}
+
+	got := s.JoinWarnings(o)
+
+	gv := reflect.ValueOf(got)
+	for _, name := range fields {
+		err, _ := gv.FieldByName(name).Interface().(error)
+		own, _ := sv.FieldByName(name).Interface().(error)
+		other, _ := ov.FieldByName(name).Interface().(error)
+		if !errors.Is(err, own) || !errors.Is(err, other) {
+			t.Errorf("JoinWarnings: %s = %v, want both errors joined", name, err)
+		}
+	}
+	if got.Files != 7 {
+		t.Errorf("JoinWarnings: Files = %d, want the count of s kept", got.Files)
 	}
 }

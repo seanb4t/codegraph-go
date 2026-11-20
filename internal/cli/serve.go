@@ -124,7 +124,7 @@ func servePrepareIndex(ctx context.Context, start string, optOut bool, lim wtind
 	if prepErr != nil {
 		var sweepErr error
 		if b != nil {
-			sweepErr = b.SweepErr
+			sweepErr = b.Warnings.SweepErr
 		}
 		warnWorktreeFailure(stderr, m.WorktreeRoot, indexRoot, prepErr, sweepErr)
 		return indexRoot, confineRoot, hasIndex, nil, nil
@@ -159,7 +159,7 @@ func warnWorktreeFailure(stderr io.Writer, worktree, using string, err, sweepErr
 // warning appears once.
 func warnWorktreeBuild(stderr io.Writer, b *wtindex.Build) {
 	store := filepath.Join(b.WorktreeRoot(), indexdir.Name, indexdir.StoreName)
-	warnFullIndex(stderr, store, indexer.Stats{SweepErr: b.SweepErr, AfterReplaceErr: b.AfterReplaceErr, PriorGenerationErr: b.PriorGenerationErr}, nil)
+	warnFullIndex(stderr, store, b.Warnings, nil)
 }
 
 // watchRetryInterval is the base cadence (before jitter) serveWatchStart's
@@ -240,7 +240,7 @@ func serveWatchStart(
 			fmt.Fprintf(stderr, "codegraph serve: building an index for the worktree %s in the background (%s)\n", pending.WorktreeRoot(), why)
 			if err := pending.Finish(watchCtx); err != nil {
 				if !errors.Is(err, context.Canceled) {
-					warnWorktreeFailure(stderr, pending.WorktreeRoot(), repoPath, err, pending.SweepErr)
+					warnWorktreeFailure(stderr, pending.WorktreeRoot(), repoPath, err, pending.Warnings.SweepErr)
 				}
 				return
 			}

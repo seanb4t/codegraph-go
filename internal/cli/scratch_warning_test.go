@@ -321,11 +321,11 @@ func TestWarnFullIndexPrintsEachLeafOnItsOwnLine(t *testing.T) {
 func TestWarnWorktreeBuildPrintsEveryFieldOfTheBuild(t *testing.T) {
 	var stderr bytes.Buffer
 
-	warnWorktreeBuild(&stderr, &wtindex.Build{
+	warnWorktreeBuild(&stderr, &wtindex.Build{Warnings: indexer.Stats{
 		PriorGenerationErr: errors.New("prior-err"),
 		SweepErr:           errors.New("sweep-err"),
 		AfterReplaceErr:    errors.New("after-err"),
-	})
+	}})
 
 	lines := strings.Split(strings.TrimSpace(stderr.String()), "\n")
 	if len(lines) != 3 ||

@@ -54,27 +54,27 @@ type Build struct {
 	// and the worktree's files. Prepare sets them only when it stopped its
 	// sync because more than Limits.Foreground files changed.
 	Changed, Total int
-	// SweepErr names the seed directories under the worktree root that
-	// Prepare found with the name of one and left, and the scratch
-	// directories that the full index of Finish left (indexer.Stats.SweepErr).
-	// Prepare sets it, and Finish adds to it. It is kept apart from the
-	// errors of Prepare and Finish: a caller reads it after Prepare returned,
-	// with a Build also when it returned an error, and after Finish returned,
-	// with an error or without.
-	SweepErr error
-	// AfterReplaceErr is the error of a step that failed after the new
-	// index was in place, such as the removal of the temporary directory
-	// when another index was already there. The late error of a full index
-	// (indexer.Stats.AfterReplaceErr) is added to it. The index is good. A
-	// caller reads it after Prepare returned a ready Build, or after Finish
-	// returned nil. A temporary directory that stays after a Finish that its
-	// context ended is not reported at all.
-	AfterReplaceErr error
-	// PriorGenerationErr is the error of the full index of Finish that
-	// could not read the coverage generation of the copied store, which it
-	// replaced (indexer.Stats.PriorGenerationErr). The index is good. A
-	// caller reads it after Finish returned nil.
-	PriorGenerationErr error
+	// Warnings holds the warning errors of the build. Only its error fields
+	// are set, and a caller prints them with WarningLines.
+	//
+	//   - SweepErr names the seed directories under the worktree root that
+	//     Prepare found with the name of one and left, and the scratch
+	//     directories that the full index of Finish left. It is kept apart
+	//     from the errors of Prepare and Finish: a caller reads it after
+	//     Prepare returned, with a Build also when it returned an error, and
+	//     after Finish returned, with an error or without.
+	//   - AfterReplaceErr is the error of a step that failed after the new
+	//     index was in place, such as the removal of the temporary directory
+	//     when another index was already there, and the late error of the
+	//     full index of Finish. The index is good. A caller reads it after
+	//     Prepare returned a ready Build, or after Finish returned nil. A
+	//     temporary directory that stays after a Finish that its context
+	//     ended is not reported at all.
+	//   - PriorGenerationErr is the error of the full index of Finish that
+	//     could not read the coverage generation of the copied store, which
+	//     it replaced. The index is good. A caller reads it after Finish
+	//     returned nil.
+	Warnings indexer.Stats
 
 	worktreeRoot string
 	lim          Limits
@@ -93,21 +93,21 @@ type Build struct {
 // exists, and a pending Build when the index is left to Finish. It never
 // changes mainRoot's index. An error means no index will be made, and the
 // temporary directory is gone or the error says that it stays. With an error,
-// Prepare returns a Build that holds only SweepErr, so that the caller can
-// report the seed directories that Prepare found.
+// Prepare returns a Build that holds only Warnings.SweepErr, so that the
+// caller can report the seed directories that Prepare found.
 func Prepare(ctx context.Context, worktreeRoot, mainRoot string, lim Limits) (*Build, error) {
 	if _, err := os.Lstat(filepath.Join(worktreeRoot, indexDirName)); err == nil {
 		return &Build{Ready: true, worktreeRoot: worktreeRoot}, nil
 	}
 	sweepErr := sweep(worktreeRoot)
 	fail := func(err error) (*Build, error) {
-		return &Build{worktreeRoot: worktreeRoot, SweepErr: sweepErr}, err
+		return &Build{worktreeRoot: worktreeRoot, Warnings: indexer.Stats{SweepErr: sweepErr}}, err
 	}
 	dir, err := newSeedDir(worktreeRoot)
 	if err != nil {
 		return fail(err)
 	}
-	b := &Build{worktreeRoot: worktreeRoot, lim: lim, dir: dir, SweepErr: sweepErr}
+	b := &Build{worktreeRoot: worktreeRoot, lim: lim, dir: dir, Warnings: indexer.Stats{SweepErr: sweepErr}}
 
 	reason, err := b.seed(filepath.Join(mainRoot, indexDirName, storeDirName))
 	if err != nil {
@@ -234,9 +234,7 @@ func (b *Build) build() error {
 	// A full index replaces the copied store in one step, so the copy
 	// needs no removal first.
 	stats, err := fullIndex(b.worktreeRoot, store, indexer.Options{Quiet: true})
-	b.SweepErr = errors.Join(b.SweepErr, stats.SweepErr)
-	b.AfterReplaceErr = errors.Join(b.AfterReplaceErr, stats.AfterReplaceErr)
-	b.PriorGenerationErr = stats.PriorGenerationErr
+	b.Warnings = b.Warnings.JoinWarnings(stats)
 	return err
 }
 
@@ -259,7 +257,7 @@ func (b *Build) place(ctx context.Context) error {
 		if !errors.As(err, &exists) {
 			return err
 		}
-		b.AfterReplaceErr = errors.Join(b.AfterReplaceErr, exists.removal)
+		b.Warnings.AfterReplaceErr = errors.Join(b.Warnings.AfterReplaceErr, exists.removal)
 	}
 	b.Ready, b.Reason, b.dir = true, "", nil
 	return nil
