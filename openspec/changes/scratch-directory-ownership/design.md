@@ -18,6 +18,8 @@ Two weaker proofs of ownership were tried and dropped. A name that starts with t
 
 In a `SharedParent`, `Sweep` removes and creates nothing. It returns one joined error that names each directory that has the exact name shape and that no process holds. A held lock gives no error. The text does not claim who made the directory. `Stats.SweepErr` carries the error, and the commands print it as a warning. #395 will offer the interactive clean-up.
 
+A pending directory younger than `PendingMaxAge` counts as held, and `Sweep` does not probe its lock files. `New` creates `.lock.tmp` before it locks it, and a probe in that window can take the lock that `New` needs. An older pending directory is probed through `.lock.tmp` first, then `.lock`, because `New` renames one to the other while it holds the lock. In both kinds of parent, a probe opens the lock file for reading only. If `Sweep` cannot read the lock file of a directory, the directory stays. Its error says so and gives no advice to remove it, because a live process can hold it.
+
 ### D3: The exact name shape
 
 A scratch name is the prefix followed by the decimal digits of a 32-bit number, as `os.MkdirTemp` writes them, or the same with the pending prefix. The index filter skips an entry by this shape and reads no file. A directory whose name only starts like a scratch name is source. A directory with the exact name is skipped even when it is a person's, which is a known cost.
@@ -28,7 +30,7 @@ A scratch name is the prefix followed by the decimal digits of a 32-bit number, 
 
 ### D5: One warning path
 
-`indexer.Stats.WarningLines` returns the text of the warnings of a full index, the prior-generation error, the sweep error and the late error, each with its own wording. When the run failed, it returns only the sweep lines. `warnFullIndex` prints them with the display sanitizer, and the daemon logs them quoted. Every command that can run a full index calls `warnFullIndex` once, before it handles the error of the run. The worktree index of `serve` has the three fields in `wtindex.Build`.
+`indexer.Stats.WarningLines` returns the text of the warnings of a full index, the prior-generation error, the sweep error and the late error, each with its own wording. When the run failed, it returns only the sweep lines. `warnFullIndex` prints them with the display sanitizer, and the daemon logs them quoted. Every command that can run a full index calls `warnFullIndex` once, before it handles the error of the run. The worktree index of `serve` keeps its warnings in one `indexer.Stats`, the field `Warnings` of `wtindex.Build`. `indexer.Stats.JoinWarnings` joins each warning field into it, and `serve` passes it to `warnFullIndex` unchanged.
 
 Each printer gives one line to each leaf of a joined error. `indexer.Leaves` splits only an `errors.Join`, which it recognizes by its text: the texts of the children, one on each line. An error that wraps several errors with `fmt.Errorf` stays one line. The split never cuts a text at a newline, because the display sanitizer escapes a newline, and a text must not be able to make a line of its own.
 
