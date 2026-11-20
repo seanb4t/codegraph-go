@@ -434,6 +434,52 @@ func TestSweepDoesNotFollowALinkedDirectory(t *testing.T) {
 	}
 }
 
+// TestSweepProbesALockFileItCannotWrite checks the lock files of a live
+// directory that another user could own: a held lock file without the write
+// bit is held, and a held lock file that Sweep cannot open stays with an
+// error that gives no advice to remove it.
+func TestSweepProbesALockFileItCannotWrite(t *testing.T) {
+	skipAsRoot(t)
+	for _, scope := range []Parent{PrivateParent, SharedParent} {
+		t.Run(map[Parent]string{PrivateParent: "private", SharedParent: "shared"}[scope], func(t *testing.T) {
+			parent := t.TempDir()
+			held := func(name string, mode os.FileMode) string {
+				dir := filepath.Join(parent, testPrefix+name)
+				lockPath := filepath.Join(dir, LockName)
+				write(t, lockPath, "")
+				lock, err := flock.OpenExisting(lockPath, flock.Exclusive)
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { lock.Close() })
+				if err := os.Chmod(lockPath, mode); err != nil {
+					t.Fatal(err)
+				}
+				return dir
+			}
+			readOnly := held("1", 0o444)
+			unreadable := held("2", 0)
+
+			err := Sweep(parent, testPrefix, scope)
+
+			if err == nil || !strings.Contains(err.Error(), unreadable) || !strings.Contains(err.Error(), "could not read its lock file") {
+				t.Fatalf("Sweep = %v, want an error that names %s and says that its lock file could not be read", err, unreadable)
+			}
+			if strings.Contains(err.Error(), "by hand") {
+				t.Errorf("Sweep = %v, want no advice to remove a directory whose lock it could not read", err)
+			}
+			if strings.Contains(err.Error(), readOnly) {
+				t.Errorf("Sweep = %v, want no error for %s, whose read-only lock file is held", err, readOnly)
+			}
+			for _, d := range []string{readOnly, unreadable} {
+				if !exists(t, filepath.Join(d, LockName)) {
+					t.Errorf("Sweep removed %s", d)
+				}
+			}
+		})
+	}
+}
+
 func TestSweepReportsALeftoverThatStays(t *testing.T) {
 	skipAsRoot(t)
 	parent := t.TempDir()

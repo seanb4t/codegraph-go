@@ -218,9 +218,11 @@ func (d *Dir) Unlock() error {
 // In any other parent, Sweep removes nothing and creates nothing. It
 // returns an error for each directory that no live process holds. A pending
 // directory counts as held while it is younger than PendingMaxAge or its
-// temporary lock file is held. The error
-// names the directory and says that codegraph did not remove it, because a
-// person may have made it.
+// temporary lock file is held. The error names the directory and says that
+// codegraph did not remove it, because a person may have made it.
+//
+// In both kinds of parent, a directory whose lock file Sweep cannot read
+// stays, and its error says so and gives no advice to remove it.
 func Sweep(parent, prefix string, scope Parent) error {
 	if err := checkPrefix(prefix); err != nil {
 		return err
@@ -262,39 +264,53 @@ func reportShared(path string, pending bool) error {
 	}
 	if err == nil {
 		defer root.Close()
-		if sharedHeld(root, pending) {
+		held, err := sharedHeld(root, pending)
+		if err != nil {
+			return unreadLock(path, err)
+		}
+		if held {
 			return nil
 		}
 	}
 	return fmt.Errorf("codegraph did not remove %s, which has the name of a scratch directory: remove it by hand if it is not yours", path)
 }
 
+// unreadLock says that codegraph left the directory at path because it
+// could not read its lock file. It gives no advice to remove the directory,
+// because a live process may hold it.
+func unreadLock(path string, err error) error {
+	return fmt.Errorf("codegraph left %s, which has the name of a scratch directory, because it could not read its lock file: %w", path, err)
+}
+
 // sharedHeld reports whether a live process holds the directory that root
-// holds. It opens the lock files for reading only.
+// holds, or the error of a lock file that it could not probe.
 //
 // A pending directory younger than PendingMaxAge counts as held, and its
 // lock files are not probed: New creates the temporary lock file before it
 // locks it, and a probe in that window would take the lock that New needs.
 // An older pending directory probes the temporary lock file before LockName,
 // because New renames the one to the other while it holds the lock.
-func sharedHeld(root *os.Root, pending bool) bool {
+func sharedHeld(root *os.Root, pending bool) (bool, error) {
 	names := []string{LockName}
 	if pending {
 		if !older(root) {
-			return true
+			return true, nil
 		}
 		names = []string{tmpLockName, LockName}
 	}
 	for _, name := range names {
-		f, state, _ := probeLock(root, name, os.O_RDONLY)
+		f, state, err := probeLock(root, name)
 		if f != nil {
 			f.Close()
 		}
+		if err != nil {
+			return false, err
+		}
 		if state == lockHeld {
-			return true
+			return true, nil
 		}
 	}
-	return false
+	return false, nil
 }
 
 // lockState is what probeLock found.
@@ -313,9 +329,12 @@ const (
 
 // probeLock tries to lock the lock file name in the directory that root
 // holds. The file must be regular, and the opened file must be the one that
-// was checked. The flag is how it is opened. With lockTaken the caller owns
-// the open file and its lock. In every other state the file is closed.
-func probeLock(root *os.Root, name string, flag int) (*os.File, lockState, error) {
+// was checked. It opens the file for reading only, because a lock needs no
+// write access, and a lock file of another user is often not writable. A
+// file that is gone when it is opened counts as noLockFile. With lockTaken
+// the caller owns the open file and its lock. In every other state the file
+// is closed.
+func probeLock(root *os.Root, name string) (*os.File, lockState, error) {
 	info, err := root.Lstat(name)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, noLockFile, nil
@@ -326,7 +345,10 @@ func probeLock(root *os.Root, name string, flag int) (*os.File, lockState, error
 	if !info.Mode().IsRegular() {
 		return nil, notRegularLock, nil
 	}
-	f, err := root.OpenFile(name, flag, 0)
+	f, err := root.OpenFile(name, os.O_RDONLY, 0)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, noLockFile, nil
+	}
 	if err != nil {
 		return nil, noLockFile, err
 	}
@@ -359,10 +381,10 @@ func sweepPrivate(path string, pending bool) error {
 	}
 	defer root.Close()
 
-	f, state, err := probeLock(root, LockName, os.O_RDWR)
+	f, state, err := probeLock(root, LockName)
 	switch {
 	case err != nil:
-		return sweepError(path, err)
+		return unreadLock(path, err)
 	case state == lockHeld:
 		return nil
 	case state == lockTaken:
