@@ -462,8 +462,8 @@ func TestSweepProbesALockFileItCannotWrite(t *testing.T) {
 
 			err := Sweep(parent, testPrefix, scope)
 
-			if err == nil || !strings.Contains(err.Error(), unreadable) || !strings.Contains(err.Error(), "could not read its lock file") {
-				t.Fatalf("Sweep = %v, want an error that names %s and says that its lock file could not be read", err, unreadable)
+			if err == nil || !strings.Contains(err.Error(), unreadable) || !strings.Contains(err.Error(), "could not check whether a process holds it") {
+				t.Fatalf("Sweep = %v, want an error that names %s and says that it could not be checked", err, unreadable)
 			}
 			if strings.Contains(err.Error(), "by hand") {
 				t.Errorf("Sweep = %v, want no advice to remove a directory whose lock it could not read", err)
@@ -477,6 +477,29 @@ func TestSweepProbesALockFileItCannotWrite(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestSweepInASharedParentLeavesADirectoryItCannotOpen(t *testing.T) {
+	skipAsRoot(t)
+	parent := t.TempDir()
+	dir := filepath.Join(parent, testPrefix+"1")
+	write(t, filepath.Join(dir, LockName), "")
+	if err := os.Chmod(dir, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o755) })
+
+	err := Sweep(parent, testPrefix, SharedParent)
+
+	if err == nil || !strings.Contains(err.Error(), dir) || !strings.Contains(err.Error(), "could not check whether a process holds it") {
+		t.Fatalf("Sweep = %v, want an error that names %s and says that it could not be checked", err, dir)
+	}
+	if strings.Contains(err.Error(), "by hand") {
+		t.Errorf("Sweep = %v, want no advice to remove a directory it could not open", err)
+	}
+	if !exists(t, dir) {
+		t.Errorf("Sweep removed %s", dir)
 	}
 }
 

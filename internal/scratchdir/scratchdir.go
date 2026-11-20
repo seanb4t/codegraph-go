@@ -222,7 +222,9 @@ func (d *Dir) Unlock() error {
 // codegraph did not remove it, because a person may have made it.
 //
 // In both kinds of parent, a directory whose lock file Sweep cannot read
-// stays, and its error says so and gives no advice to remove it.
+// stays, and its error says that Sweep could not check it and gives no
+// advice to remove it. In a shared parent, so does a directory that Sweep
+// cannot open.
 func Sweep(parent, prefix string, scope Parent) error {
 	if err := checkPrefix(prefix); err != nil {
 		return err
@@ -262,24 +264,25 @@ func reportShared(path string, pending bool) error {
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
-	if err == nil {
-		defer root.Close()
-		held, err := sharedHeld(root, pending)
-		if err != nil {
-			return unreadLock(path, err)
-		}
-		if held {
-			return nil
-		}
+	if err != nil {
+		return unchecked(path, err)
+	}
+	defer root.Close()
+	held, err := sharedHeld(root, pending)
+	if err != nil {
+		return unchecked(path, err)
+	}
+	if held {
+		return nil
 	}
 	return fmt.Errorf("codegraph did not remove %s, which has the name of a scratch directory: remove it by hand if it is not yours", path)
 }
 
-// unreadLock says that codegraph left the directory at path because it
-// could not read its lock file. It gives no advice to remove the directory,
-// because a live process may hold it.
-func unreadLock(path string, err error) error {
-	return fmt.Errorf("codegraph left %s, which has the name of a scratch directory, because it could not read its lock file: %w", path, err)
+// unchecked says that codegraph left the directory at path because it
+// could not check whether a process holds it. It gives no advice to remove
+// the directory, because a live process can hold it.
+func unchecked(path string, err error) error {
+	return fmt.Errorf("codegraph left %s, which has the name of a scratch directory, because it could not check whether a process holds it: %w", path, err)
 }
 
 // sharedHeld reports whether a live process holds the directory that root
@@ -329,9 +332,11 @@ const (
 
 // probeLock tries to lock the lock file name in the directory that root
 // holds. The file must be regular, and the opened file must be the one that
-// was checked. It opens the file for reading only, because a lock needs no
-// write access, and a lock file of another user is often not writable. A
-// file that is gone when it is opened counts as noLockFile. With lockTaken
+// was checked. It opens the file for reading and writing, because flock on
+// Linux NFS takes an exclusive lock only through a writable handle. When
+// that open is not permitted, as for a lock file of another user, it opens
+// the file for reading only. A file that is gone when it is opened counts
+// as noLockFile. With lockTaken
 // the caller owns the open file and its lock. In every other state the file
 // is closed.
 func probeLock(root *os.Root, name string) (*os.File, lockState, error) {
@@ -345,7 +350,10 @@ func probeLock(root *os.Root, name string) (*os.File, lockState, error) {
 	if !info.Mode().IsRegular() {
 		return nil, notRegularLock, nil
 	}
-	f, err := root.OpenFile(name, os.O_RDONLY, 0)
+	f, err := root.OpenFile(name, os.O_RDWR, 0)
+	if errors.Is(err, fs.ErrPermission) {
+		f, err = root.OpenFile(name, os.O_RDONLY, 0)
+	}
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, noLockFile, nil
 	}
@@ -384,7 +392,7 @@ func sweepPrivate(path string, pending bool) error {
 	f, state, err := probeLock(root, LockName)
 	switch {
 	case err != nil:
-		return unreadLock(path, err)
+		return unchecked(path, err)
 	case state == lockHeld:
 		return nil
 	case state == lockTaken:
