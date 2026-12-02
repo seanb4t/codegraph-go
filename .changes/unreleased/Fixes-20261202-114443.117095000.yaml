@@ -1,3 +1,0 @@
-kind: Fixes
-body: Discovery, the file watchers and the stale check now skip files that .gitignore excludes, so queries no longer walk build output such as Rust target/ directories.
-time: 2026-12-02T11:44:43.117095-05:00
