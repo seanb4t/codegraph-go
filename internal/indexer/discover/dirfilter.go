@@ -7,12 +7,32 @@ import (
 	"github.com/seanb4t/codegraph-go/internal/indexdir"
 )
 
+// Skip tells why a DirFilter skips a path.
+type Skip int
+
+const (
+	// Keep means the filter does not skip the path.
+	Keep Skip = iota
+	// SkipName means the name rule of ShouldSkipDir skips the directory.
+	SkipName
+	// SkipIndex means the path is a part of the index of the root.
+	SkipIndex
+	// SkipIgnored means a git ignore rule of the work tree excludes the
+	// path.
+	SkipIgnored
+)
+
 // DirFilter is the path rule of a walk under one repository root. It skips
-// the directories that ShouldSkipDir names, and every part of the root's
-// index that indexdir.Filter names, whatever its name. A zero DirFilter
+// the directories that ShouldSkipDir names, every part of the root's
+// index that indexdir.Filter names, whatever its name, and every path that
+// the git ignore rules of the root's work tree exclude. A zero DirFilter
 // skips directories by name only.
+//
+// A DirFilter is safe for concurrent use, and its copies share one cache
+// of ignore rules.
 type DirFilter struct {
-	index indexdir.Filter
+	index  indexdir.Filter
+	ignore *ignoreRules
 }
 
 // NewDirFilter returns the DirFilter of root. Pass root as the walk will
@@ -25,19 +45,60 @@ func NewDirFilter(root string) (DirFilter, error) {
 	if err != nil {
 		return DirFilter{}, fmt.Errorf("discover: %w", err)
 	}
-	return DirFilter{index: index}, nil
+	ignore, err := newIgnoreRules(root)
+	if err != nil {
+		return DirFilter{}, fmt.Errorf("discover: %w", err)
+	}
+	return DirFilter{index: index, ignore: ignore}, nil
 }
 
 // SkipDir reports whether a walk skips the directory at path, a path that
 // the walk reached from the root of f. A walk does not call it for the
 // root, which the name rule would skip when its name starts with a dot.
 func (f DirFilter) SkipDir(path string) bool {
-	return ShouldSkipDir(filepath.Base(path)) || f.index.Skip(path)
+	return f.DirVerdict(path) != Keep
 }
 
-// SkipFile reports whether path, a path under the root of f, is a part of
-// the index, such as a lock file beside the store. It applies no name rule,
-// so a watcher can call it for an event path of any kind.
+// DirVerdict tells whether and why a walk skips the directory at path.
+// The name rule comes first, then the index rule, then the ignore rules.
+func (f DirFilter) DirVerdict(path string) Skip {
+	switch {
+	case ShouldSkipDir(filepath.Base(path)):
+		return SkipName
+	case f.index.Skip(path):
+		return SkipIndex
+	case f.ignore != nil && f.ignore.match(path, true):
+		return SkipIgnored
+	default:
+		return Keep
+	}
+}
+
+// SkipFile reports whether a walk skips the file at path, a path under the
+// root of f. It applies no name rule, so a watcher can call it for an
+// event path of any kind.
 func (f DirFilter) SkipFile(path string) bool {
-	return f.index.Skip(path)
+	return f.FileVerdict(path) != Keep
+}
+
+// FileVerdict tells whether and why a walk skips the file at path: the
+// index rule first, then the ignore rules.
+func (f DirFilter) FileVerdict(path string) Skip {
+	switch {
+	case f.index.Skip(path):
+		return SkipIndex
+	case f.ignore != nil && f.ignore.match(path, false):
+		return SkipIgnored
+	default:
+		return Keep
+	}
+}
+
+// ForgetIgnoreRules drops the cached ignore rules of dir and of every
+// directory below it, so the next match reads their .gitignore files
+// again. A watcher calls it when a .gitignore in dir changes.
+func (f DirFilter) ForgetIgnoreRules(dir string) {
+	if f.ignore != nil {
+		f.ignore.forget(dir)
+	}
 }
