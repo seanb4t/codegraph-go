@@ -76,7 +76,7 @@ func newIgnoreRules(root string) (*ignoreRules, error) {
 // the walk spells it. isDir tells a directory from a file.
 func (r *ignoreRules) match(path string, isDir bool) bool {
 	rel, err := filepath.Rel(r.root, path)
-	if err != nil || rel == "." || strings.HasPrefix(rel, "..") {
+	if err != nil || rel == "." || outsideRoot(rel) {
 		return false
 	}
 	parts := append(slices.Clone(r.rootParts), splitRel(rel)...)
@@ -90,7 +90,7 @@ func (r *ignoreRules) match(path string, isDir bool) bool {
 // spells it, and of every directory below it.
 func (r *ignoreRules) forget(dir string) {
 	rel, err := filepath.Rel(r.root, dir)
-	if err != nil || strings.HasPrefix(rel, "..") {
+	if err != nil || outsideRoot(rel) {
 		return
 	}
 	key := strings.Join(append(slices.Clone(r.rootParts), splitRel(rel)...), "/")
@@ -224,6 +224,13 @@ func excludesFile(path, home string) string {
 		value = filepath.Join(home, rest)
 	}
 	return value
+}
+
+// outsideRoot reports whether rel, a path relative to the root, leads out
+// of it. A name such as ..scratch.py that only starts with two dots stays
+// inside.
+func outsideRoot(rel string) bool {
+	return rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
 // splitRel splits a relative path into its parts. "." has none.

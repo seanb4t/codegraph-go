@@ -206,6 +206,15 @@ func TestGitignoreRules(t *testing.T) {
 			keep: []string{"app.py"},
 		},
 		{
+			name: "root-level name that starts with two dots",
+			setup: func(t *testing.T, dir string) string {
+				writeTree(t, dir, map[string]string{".git/": "", ".gitignore": "..scratch.py\n", "..scratch.py": "x = 1\n", "app.py": "y = 2\n"})
+				return dir
+			},
+			skip: []string{"..scratch.py"},
+			keep: []string{"app.py"},
+		},
+		{
 			name: "gitignore with CRLF line ends",
 			setup: func(t *testing.T, dir string) string {
 				writeTree(t, dir, map[string]string{".git/": "", ".gitignore": "# build output\r\ntarget/\r\n", "target/a.rs": "fn a() {}\n", "src/lib.rs": "fn b() {}\n"})
