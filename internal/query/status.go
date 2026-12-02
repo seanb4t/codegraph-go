@@ -14,6 +14,7 @@ import (
 	"github.com/seanb4t/codegraph-go/internal/gitmeta"
 	"github.com/seanb4t/codegraph-go/internal/graphstore"
 	"github.com/seanb4t/codegraph-go/internal/indexdir"
+	"github.com/seanb4t/codegraph-go/internal/indexer/discover"
 	"github.com/seanb4t/codegraph-go/internal/schema"
 )
 
@@ -92,42 +93,52 @@ type IndexHealth struct {
 const staleSidecarName = ".sync-pending"
 
 // newestSourceMtime walks root and returns the newest modification time of
-// a file. It is the raw signal of the staleness check when no daemon runs.
-// It skips the directories that indexdir.SkipDirName names and every part
-// of the index of root that indexdir.Filter names: the store writes its own
-// files after each sync, and they are not sources.
+// a source file. It is the raw signal of the staleness check when no daemon
+// runs.
 func newestSourceMtime(root string) (time.Time, error) {
-	filter, err := indexdir.NewFilter(root)
+	var newest time.Time
+	err := walkSourceFiles(root, func(_ string, info fs.FileInfo) {
+		if info.ModTime().After(newest) {
+			newest = info.ModTime()
+		}
+	})
 	if err != nil {
 		return time.Time{}, err
 	}
-	var newest time.Time
-	err = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+	return newest, nil
+}
+
+// walkSourceFiles calls visit with the path and the stat of each file under
+// root that a sync could index. It prunes and skips what discover.DirFilter
+// skips: the name rules, the index of root and the git ignore rules. Of the
+// files that remain, it stats only those whose extension discover.SourceSpec
+// claims. The store writes its own files after each sync, and they are not
+// sources.
+func walkSourceFiles(root string, visit func(path string, info fs.FileInfo)) error {
+	filter, err := discover.NewDirFilter(root)
+	if err != nil {
+		return err
+	}
+	return filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
 		if d.IsDir() {
-			if p != root && (indexdir.SkipDirName(d.Name()) || filter.Skip(p)) {
+			if p != root && filter.SkipDir(p) {
 				return fs.SkipDir
 			}
 			return nil
 		}
-		if filter.Skip(p) {
+		if _, ok := discover.SourceSpec(d.Name()); !ok || filter.SkipFile(p) {
 			return nil
 		}
 		info, err := d.Info()
 		if err != nil {
 			return err
 		}
-		if info.ModTime().After(newest) {
-			newest = info.ModTime()
-		}
+		visit(p, info)
 		return nil
 	})
-	if err != nil {
-		return time.Time{}, err
-	}
-	return newest, nil
 }
 
 // computeStale reports the live staleness signal (D-04a): true when the
