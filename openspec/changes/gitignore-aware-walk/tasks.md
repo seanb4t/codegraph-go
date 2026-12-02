@@ -37,7 +37,7 @@
 
 ## 6. Changelog
 
-- [ ] 6.1 Add the changelog fragment: `task changie -- new --interactive=false -k Fixes -b "Discovery, the file watchers and the stale check now skip files that .gitignore excludes, so queries no longer walk build output such as Rust target/ directories."` Verify with `mise exec -- task changie -- batch --dry-run`. Covers: none
+- [x] 6.1 Add the changelog fragment: `task changie -- new --interactive=false -k Fixes -b "Discovery, the file watchers and the stale check now skip files that .gitignore excludes, so queries no longer walk build output such as Rust target/ directories."` Verify with `mise exec -- task changie -- batch auto --dry-run`. Covers: none
 
 ## Workflow follow-up
 
