@@ -184,7 +184,7 @@ func TestStaleWalkDoesNotReadIgnoredDir(t *testing.T) {
 	if err := os.Chmod(locked, 0o000); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { os.Chmod(locked, 0o755) })
+	t.Cleanup(func() { _ = os.Chmod(locked, 0o755) })
 	if _, err := os.ReadDir(locked); err == nil {
 		t.Skip("the test runs with permission to read a mode 0000 directory")
 	}

@@ -195,7 +195,7 @@ func TestGitignoreRules(t *testing.T) {
 				if err := os.Chmod(exclude, 0o000); err != nil {
 					t.Fatal(err)
 				}
-				t.Cleanup(func() { os.Chmod(exclude, 0o644) })
+				t.Cleanup(func() { _ = os.Chmod(exclude, 0o644) })
 				if f, err := os.Open(exclude); err == nil {
 					f.Close()
 					t.Skip("the test runs with permission to read a mode 0000 file")
