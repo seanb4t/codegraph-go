@@ -88,10 +88,15 @@ func (w *Watcher) Run(ctx context.Context, deb *Debouncer) {
 // batchPaths returns the paths in one FSEvents batch that can change the
 // index. A batch that lost events yields root: the daemon's sync re-diffs
 // the whole repository, so any path is enough to trigger the full check.
-// filter is the DirFilter of root.
+// filter is the DirFilter of root. An event for a .gitignore drops the
+// cached ignore rules of its directory before the events after it are
+// matched.
 func batchPaths(root string, filter discover.DirFilter, batch []fsevents.Event) []string {
 	var paths []string
 	for _, ev := range batch {
+		if filepath.Base(ev.Path) == ".gitignore" {
+			filter.ForgetIgnoreRules(filepath.Dir(ev.Path))
+		}
 		switch {
 		case ev.Flags&droppedFlags != 0:
 			paths = append(paths, root)
