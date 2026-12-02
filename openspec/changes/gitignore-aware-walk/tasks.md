@@ -33,7 +33,7 @@
 
 - [x] 5.1 Run the full suite and the goldens. An in-repo fixture can lose a file to the `.gitignore` of this repository. If one does, move it into a `t.TempDir()` tree or add a negation to its own `.gitignore`. Name each such fixture in the PR body. Verify with `mise exec -- task test`. Covers: A walk skips the paths that git ignore rules exclude
 - [x] 5.2 Measure on a Rust workspace with a gitignored `target/` of at least 100,000 files. Time `codegraph status` before and after, and make sure that `codegraph files` shows no path under `target/`. Record both timings in the PR body. Verify with `time codegraph status`. Covers: The stale check considers only files that a walk indexes (QRY-09, SYNC-02)
-- [ ] 5.3 Run `/sb:openspec-review gitignore-aware-walk implementation` and resolve every blocker. Verify with `grep -i verdict openspec/changes/gitignore-aware-walk/review.md`. Covers: none
+- [x] 5.3 Run `/sb:openspec-review gitignore-aware-walk implementation` and resolve every blocker. Verify with `grep -i verdict openspec/changes/gitignore-aware-walk/review.md`. Covers: none
 
 ## 6. Changelog
 
