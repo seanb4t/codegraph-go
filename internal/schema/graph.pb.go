@@ -45,6 +45,8 @@ const (
 	ExclusionReason_EXCLUSION_REASON_UNSUPPORTED_EXTENSION ExclusionReason = 3
 	ExclusionReason_EXCLUSION_REASON_BUILD_TAG             ExclusionReason = 4
 	ExclusionReason_EXCLUSION_REASON_SIZE_LIMIT            ExclusionReason = 5
+	ExclusionReason_EXCLUSION_REASON_DIR_GITIGNORED        ExclusionReason = 6
+	ExclusionReason_EXCLUSION_REASON_GITIGNORED            ExclusionReason = 7
 )
 
 // Enum value maps for ExclusionReason.
@@ -56,6 +58,8 @@ var (
 		3: "EXCLUSION_REASON_UNSUPPORTED_EXTENSION",
 		4: "EXCLUSION_REASON_BUILD_TAG",
 		5: "EXCLUSION_REASON_SIZE_LIMIT",
+		6: "EXCLUSION_REASON_DIR_GITIGNORED",
+		7: "EXCLUSION_REASON_GITIGNORED",
 	}
 	ExclusionReason_value = map[string]int32{
 		"EXCLUSION_REASON_UNSPECIFIED":           0,
@@ -64,6 +68,8 @@ var (
 		"EXCLUSION_REASON_UNSUPPORTED_EXTENSION": 3,
 		"EXCLUSION_REASON_BUILD_TAG":             4,
 		"EXCLUSION_REASON_SIZE_LIMIT":            5,
+		"EXCLUSION_REASON_DIR_GITIGNORED":        6,
+		"EXCLUSION_REASON_GITIGNORED":            7,
 	}
 )
 
@@ -1292,14 +1298,16 @@ const file_internal_schema_graph_proto_rawDesc = "" +
 	"\x10has_grouped_vars\x18\x0e \x01(\bR\x0ehasGroupedVars\x12-\n" +
 	"\x13has_unique_decl_ids\x18\x0f \x01(\bR\x10hasUniqueDeclIds\x12(\n" +
 	"\x10has_data_symbols\x18\x10 \x01(\bR\x0ehasDataSymbols\x12(\n" +
-	"\x10has_c_prototypes\x18\x11 \x01(\bR\x0ehasCPrototypesJ\x04\b2\x10<*\xe5\x01\n" +
+	"\x10has_c_prototypes\x18\x11 \x01(\bR\x0ehasCPrototypesJ\x04\b2\x10<*\xab\x02\n" +
 	"\x0fExclusionReason\x12 \n" +
 	"\x1cEXCLUSION_REASON_UNSPECIFIED\x10\x00\x12\x1f\n" +
 	"\x1bEXCLUSION_REASON_DIR_VENDOR\x10\x01\x12\"\n" +
 	"\x1eEXCLUSION_REASON_DIR_DOTPREFIX\x10\x02\x12*\n" +
 	"&EXCLUSION_REASON_UNSUPPORTED_EXTENSION\x10\x03\x12\x1e\n" +
 	"\x1aEXCLUSION_REASON_BUILD_TAG\x10\x04\x12\x1f\n" +
-	"\x1bEXCLUSION_REASON_SIZE_LIMIT\x10\x05B1Z/github.com/seanb4t/codegraph-go/internal/schemab\x06proto3"
+	"\x1bEXCLUSION_REASON_SIZE_LIMIT\x10\x05\x12#\n" +
+	"\x1fEXCLUSION_REASON_DIR_GITIGNORED\x10\x06\x12\x1f\n" +
+	"\x1bEXCLUSION_REASON_GITIGNORED\x10\aB1Z/github.com/seanb4t/codegraph-go/internal/schemab\x06proto3"
 
 var (
 	file_internal_schema_graph_proto_rawDescOnce sync.Once

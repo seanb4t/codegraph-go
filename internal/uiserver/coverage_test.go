@@ -61,8 +61,8 @@ func TestExclusionReasonEnumsAgree(t *testing.T) {
 	uiValues := uiv1.ExclusionReason(0).Descriptor().Values()
 	schemaValues := schema.ExclusionReason(0).Descriptor().Values()
 
-	if got := uiValues.Len(); got != 6 {
-		t.Fatalf("uiv1.ExclusionReason has %d values, want 6", got)
+	if got := uiValues.Len(); got != 8 {
+		t.Fatalf("uiv1.ExclusionReason has %d values, want 8", got)
 	}
 	if uiValues.Len() != schemaValues.Len() {
 		t.Fatalf("uiv1.ExclusionReason has %d values, schema.ExclusionReason has %d — want equal", uiValues.Len(), schemaValues.Len())
@@ -101,8 +101,8 @@ func TestExclusionReasonEnumsAgree(t *testing.T) {
 		}
 		checked++
 	}
-	if checked != 12 {
-		t.Fatalf("checked %d (name,number) pairs, want 12 (6 values x 2 directions) — this guard is under-checking", checked)
+	if checked != 16 {
+		t.Fatalf("checked %d (name,number) pairs, want 16 (8 values x 2 directions) — this guard is under-checking", checked)
 	}
 }
 

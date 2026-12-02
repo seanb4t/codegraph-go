@@ -240,6 +240,8 @@ enum ExclusionReason {
   EXCLUSION_REASON_UNSUPPORTED_EXTENSION = 3;
   EXCLUSION_REASON_BUILD_TAG = 4;
   EXCLUSION_REASON_SIZE_LIMIT = 5;
+  EXCLUSION_REASON_DIR_GITIGNORED = 6;
+  EXCLUSION_REASON_GITIGNORED = 7;
 }
 
 // ExcludedFile is a sibling record to File (never a field on it, D-05):
