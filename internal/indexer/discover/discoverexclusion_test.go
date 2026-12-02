@@ -1,9 +1,11 @@
 package discover
 
 import (
+	"fmt"
 	"go/build"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -316,4 +318,67 @@ func TestDiscoverAll_ExcludedSortedAndDeterministic(t *testing.T) {
 			t.Fatalf("Excluded[%d] not proto.Equal: first=%v second=%v", i, first.Excluded[i], second.Excluded[i])
 		}
 	}
+}
+
+func TestGitignoredPathsGetOneRecord(t *testing.T) {
+	t.Run("ignored directory", func(t *testing.T) {
+		root := t.TempDir()
+		files := map[string]string{".git/": "", ".gitignore": "target/\n", "src/lib.rs": "fn a() {}\n"}
+		for i := range 1000 {
+			files[fmt.Sprintf("target/debug/f%04d.rs", i)] = "fn b() {}\n"
+		}
+		writeTree(t, root, files)
+		d, err := DiscoverAll(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var ignored []*schema.ExcludedFile
+		for _, e := range d.Excluded {
+			if strings.HasPrefix(e.GetPath(), "target") {
+				ignored = append(ignored, e)
+			}
+		}
+		if len(ignored) != 1 {
+			t.Fatalf("got %d records under target, want exactly 1: %v", len(ignored), ignored)
+		}
+		if ignored[0].GetPath() != "target" || ignored[0].GetReason() != schema.ExclusionReason_EXCLUSION_REASON_DIR_GITIGNORED {
+			t.Errorf("record = %s %v, want target DIR_GITIGNORED", ignored[0].GetPath(), ignored[0].GetReason())
+		}
+		if len(d.Files) != 1 || d.Files[0].RelPath != "src/lib.rs" {
+			t.Errorf("files = %v, want only src/lib.rs", d.Files)
+		}
+	})
+
+	t.Run("ignored file and a directory-only pattern", func(t *testing.T) {
+		root := t.TempDir()
+		writeTree(t, root, map[string]string{
+			".git/":      "",
+			".gitignore": "*.log\ngen/\n",
+			"a.log":      "log\n",
+			"src/b.go":   "package b\n",
+			"gen.go":     "package main\n",
+			"gen":        "a regular file named gen\n",
+		})
+		d, err := DiscoverAll(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var gitignored []string
+		for _, e := range d.Excluded {
+			switch e.GetReason() {
+			case schema.ExclusionReason_EXCLUSION_REASON_GITIGNORED, schema.ExclusionReason_EXCLUSION_REASON_DIR_GITIGNORED:
+				gitignored = append(gitignored, e.GetPath()+" "+e.GetReason().String())
+			}
+		}
+		if want := []string{"a.log EXCLUSION_REASON_GITIGNORED"}; !slices.Equal(gitignored, want) {
+			t.Errorf("gitignored records = %v, want %v", gitignored, want)
+		}
+		var paths []string
+		for _, f := range d.Files {
+			paths = append(paths, f.RelPath)
+		}
+		if want := []string{"gen.go", "src/b.go"}; !slices.Equal(paths, want) {
+			t.Errorf("files = %v, want %v", paths, want)
+		}
+	})
 }

@@ -6,12 +6,12 @@ import "testing"
 // ExclusionReason descriptor (asserting the closed set's size, so a future
 // added value forces this test to be revisited rather than silently
 // passing with an incomplete switch) and expects IsDirectoryExclusion true
-// for exactly {DIR_VENDOR, DIR_DOTPREFIX} and false for every other
+// for exactly {DIR_VENDOR, DIR_DOTPREFIX, DIR_GITIGNORED} and false for every other
 // defined value, including UNSPECIFIED.
 func TestIsDirectoryExclusionCoversTheClosedEnum(t *testing.T) {
 	desc := ExclusionReason(0).Descriptor().Values()
-	if got := desc.Len(); got != 6 {
-		t.Fatalf("ExclusionReason has %d values, want 6 — this test's exhaustive switch must be revisited if the enum grows", got)
+	if got := desc.Len(); got != 8 {
+		t.Fatalf("ExclusionReason has %d values, want 8 — this test's exhaustive switch must be revisited if the enum grows", got)
 	}
 
 	wantDirectory := map[ExclusionReason]bool{
@@ -21,9 +21,11 @@ func TestIsDirectoryExclusionCoversTheClosedEnum(t *testing.T) {
 		ExclusionReason_EXCLUSION_REASON_UNSUPPORTED_EXTENSION: false,
 		ExclusionReason_EXCLUSION_REASON_BUILD_TAG:             false,
 		ExclusionReason_EXCLUSION_REASON_SIZE_LIMIT:            false,
+		ExclusionReason_EXCLUSION_REASON_DIR_GITIGNORED:        true,
+		ExclusionReason_EXCLUSION_REASON_GITIGNORED:            false,
 	}
-	if len(wantDirectory) != 6 {
-		t.Fatalf("test fixture wantDirectory has %d entries, want 6 — this guard would be vacuous over the missing values", len(wantDirectory))
+	if len(wantDirectory) != 8 {
+		t.Fatalf("test fixture wantDirectory has %d entries, want 8 — this guard would be vacuous over the missing values", len(wantDirectory))
 	}
 
 	inspected := 0
@@ -38,7 +40,7 @@ func TestIsDirectoryExclusionCoversTheClosedEnum(t *testing.T) {
 		}
 		inspected++
 	}
-	if inspected != 6 {
-		t.Fatalf("inspected %d enum values, want 6 — this guard is vacuous otherwise", inspected)
+	if inspected != 8 {
+		t.Fatalf("inspected %d enum values, want 8 — this guard is vacuous otherwise", inspected)
 	}
 }

@@ -168,3 +168,47 @@ func TestNewDirFilterRefusesAnIndexOutsideTheRoot(t *testing.T) {
 		t.Fatalf("DiscoverAll = %v, want indexdir.ErrOutsideRoot", err)
 	}
 }
+
+// TestDirFilterNameRuleWinsInAWorkTree gives vendor/ and .cache/ both a
+// name rule and an ignore rule. The name rule decides, so each keeps its
+// name reason, and a directory that only the ignore rule names is skipped
+// as ignored.
+func TestDirFilterNameRuleWinsInAWorkTree(t *testing.T) {
+	root := t.TempDir()
+	writeTree(t, root, map[string]string{
+		".git/":       "",
+		".gitignore":  "vendor/\n.cache/\nout/\n",
+		"vendor/v.go": "package v\n",
+		".cache/c.go": "package c\n",
+		"out/o.go":    "package o\n",
+		"src/s.go":    "package s\n",
+	})
+	filter, err := NewDirFilter(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for dir, want := range map[string]Skip{"vendor": SkipName, ".cache": SkipName, "out": SkipIgnored, "src": Keep} {
+		if got := filter.DirVerdict(filepath.Join(root, dir)); got != want {
+			t.Errorf("DirVerdict(%s) = %v, want %v", dir, got, want)
+		}
+	}
+
+	d, err := DiscoverAll(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reasons := map[string]schema.ExclusionReason{}
+	for _, e := range d.Excluded {
+		reasons[e.GetPath()] = e.GetReason()
+	}
+	want := map[string]schema.ExclusionReason{
+		"vendor": schema.ExclusionReason_EXCLUSION_REASON_DIR_VENDOR,
+		".cache": schema.ExclusionReason_EXCLUSION_REASON_DIR_DOTPREFIX,
+		"out":    schema.ExclusionReason_EXCLUSION_REASON_DIR_GITIGNORED,
+	}
+	for path, reason := range want {
+		if got := reasons[path]; got != reason {
+			t.Errorf("record of %s has reason %v, want %v", path, got, reason)
+		}
+	}
+}

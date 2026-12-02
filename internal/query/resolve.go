@@ -77,7 +77,9 @@ func ResolveIndex(start string) (Resolution, error) {
 	}
 	home := homeDir()
 	worktree := ""
-	sawGit := false
+	if git, ok := indexdir.NearestGit(dir); ok && git.IsFile {
+		worktree = git.Dir
+	}
 	for {
 		if dir != home {
 			found, err := indexAt(dir)
@@ -86,14 +88,6 @@ func ResolveIndex(start string) (Resolution, error) {
 			}
 			if found {
 				return Resolution{IndexRoot: dir, ConfineRoot: dir}, nil
-			}
-		}
-		if !sawGit {
-			if info, statErr := os.Stat(filepath.Join(dir, ".git")); statErr == nil {
-				sawGit = true
-				if info.Mode().IsRegular() {
-					worktree = dir
-				}
 			}
 		}
 		parent := filepath.Dir(dir)

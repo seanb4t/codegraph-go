@@ -1363,3 +1363,49 @@ func TestCoverageRowsSurviveDiskMutationWithoutReindex(t *testing.T) {
 		t.Errorf("post-mutation Excluded = %d, want 6 (stale count unchanged by disk mutation)", summary.Excluded)
 	}
 }
+
+// TestCoverageCountsGitignoredRecords indexes a work tree with an ignored
+// directory of 3 files and an ignored file. The directory record must count
+// as a pruned directory and the file record as a discovered file. The test
+// lists the directory reasons itself, so a reason that
+// schema.IsDirectoryExclusion misclassifies breaks the count.
+func TestCoverageCountsGitignoredRecords(t *testing.T) {
+	root := t.TempDir()
+	for _, dir := range []string{".git", "target", "src"} {
+		if err := os.MkdirAll(filepath.Join(root, dir), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeFixture(t, root, ".gitignore", "target/\n*.log\n")
+	writeFixture(t, root, "go.mod", "module example.com/ignored\n\ngo 1.24\n")
+	writeFixture(t, root, "main.go", "package main\n\nfunc main() {}\n")
+	writeFixture(t, root, "src/b.go", "package src\n\nfunc B() {}\n")
+	writeFixture(t, root, "a.log", "log\n")
+	for _, name := range []string{"a.go", "b.go", "c.go"} {
+		writeFixture(t, root, "target/"+name, "package target\n")
+	}
+
+	eng, closer := indexCoverageFixture(t, root)
+	defer closer()
+	summary, err := eng.CoverageSummary()
+	if err != nil {
+		t.Fatalf("CoverageSummary: %v", err)
+	}
+	if got := summary.ExcludedByReason["EXCLUSION_REASON_DIR_GITIGNORED"]; got != 1 {
+		t.Errorf("ExcludedByReason[DIR_GITIGNORED] = %d, want 1", got)
+	}
+	if got := summary.ExcludedByReason["EXCLUSION_REASON_GITIGNORED"]; got != 1 {
+		t.Errorf("ExcludedByReason[GITIGNORED] = %d, want 1", got)
+	}
+	if summary.Indexed != 2 {
+		t.Errorf("Indexed = %d, want 2 (main.go and src/b.go)", summary.Indexed)
+	}
+	var dirRecords int64
+	for _, reason := range []string{"EXCLUSION_REASON_DIR_VENDOR", "EXCLUSION_REASON_DIR_DOTPREFIX", "EXCLUSION_REASON_DIR_GITIGNORED"} {
+		dirRecords += summary.ExcludedByReason[reason]
+	}
+	if want := summary.Indexed + summary.ExtractionFailed + summary.Excluded - dirRecords; summary.Discovered != want {
+		t.Errorf("Discovered = %d, want %d: Indexed %d + ExtractionFailed %d + Excluded %d - directory records %d",
+			summary.Discovered, want, summary.Indexed, summary.ExtractionFailed, summary.Excluded, dirRecords)
+	}
+}
