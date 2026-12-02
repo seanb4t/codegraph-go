@@ -47,7 +47,7 @@ Alternative: `gitignore.ReadPatterns`, which reads every `.gitignore` in one rec
 
 ### D3: Global and repository exclude files
 
-The work tree root's rules start with the system and global excludes that `gitignore.LoadSystemPatterns` and `gitignore.LoadGlobalPatterns` read from `/etc/gitconfig` and `~/.gitconfig`. Both loaders take a billy file system, so the filter passes `osfs.New("/")` from `github.com/go-git/go-billy/v5/osfs`, a direct import. If neither file names `core.excludesFile`, the filter reads `$XDG_CONFIG_HOME/git/ignore`, or `~/.config/git/ignore` when `XDG_CONFIG_HOME` is unset, which is git's default. Then it reads `info/exclude` from the git directory.
+The work tree root's rules start with the patterns of the global excludes file. Git uses one value of `core.excludesFile`, and the last file that sets it wins. So the filter reads the key from `~/.gitconfig`, and from `/etc/gitconfig` only when the first file does not set it. It reads the key with the config decoder of go-git, `plumbing/format/config`, and expands a leading `~/`. If neither file sets the key, the filter reads `$XDG_CONFIG_HOME/git/ignore`, or `~/.config/git/ignore` when `XDG_CONFIG_HOME` is unset, which is git's default. The loaders `gitignore.LoadGlobalPatterns` and `gitignore.LoadSystemPatterns` are not used. They return nothing both for an unset key and for a missing file, so they cannot tell when to fall back to the default file. They also load both files, where git uses one value. Then it reads `info/exclude` from the git directory.
 
 In a linked worktree, `.git` is a file whose `gitdir:` line names the git directory. There, `info/exclude` comes from the common directory that the `commondir` file of that git directory names, relative to the git directory. `gitignore.go` parses both files itself, with `os`. It runs no `git` command.
 
@@ -73,7 +73,7 @@ Add `EXCLUSION_REASON_DIR_GITIGNORED = 6` and `EXCLUSION_REASON_GITIGNORED = 7` 
 
 A watcher can see an event for a `.gitignore` file inside the watched tree. Then it drops the cached rules of that directory and of each directory below it. The event still starts a sync, which builds a fresh filter for discovery.
 
-The fsnotify loop asks `SkipDir` for an event path that it watches as a directory, or that `os.Lstat` reports as a directory. It asks `SkipFile` for any other path. Then a `Create` of `target/` and a `Remove` of a watched `target/` both match a directory-only pattern such as `target/`. A removed path that the loop never watched gets only `SkipFile`, as before.
+The fsnotify loop asks `SkipDir` for an event path that it watches as a directory, or that `os.Lstat` reports as a directory. It asks `SkipFile` for any other path. Then a `Create` of `target/` matches a directory-only pattern such as `target/`. A path that is gone and that the loop never watched gets `SkipFile`, and it is also skipped when the ignore rules match it as a directory. An ignored `target/` is never watched, so the `Remove` from `cargo clean` needs this rule. The `Create` of a `target/` that is removed before the loop handles the event needs it too. Name rules do not apply to a gone path, so the removal of an indexed file such as `.eslintrc.js` still starts a sync.
 
 An edit to `info/exclude` reaches no watcher, because the name rule drops `.git` paths. An edit to a `.gitignore` above the index root is outside the watched tree. They are under Not covered.
 
@@ -83,7 +83,7 @@ An edit to `info/exclude` reaches no watcher, because the name rule drops `.git`
 - [A test that walks a tree with a `.git` reads the real `~/.gitconfig` and `/etc/gitconfig` excludes. Its result can then differ between a laptop and CI.] → `TestMain` of each package that walks sets `HOME` and `XDG_CONFIG_HOME` to temporary directories. `/etc/gitconfig` stays a known gap of the test setup.
 - [A user gitignores generated code on purpose and wants it in the graph.] → The proposal puts an opt-out out of scope. The gitignored exclusion records make the reason visible in the coverage view, and a follow-up issue tracks the need.
 - [A malformed pattern line.] → `ParsePattern` accepts any line. A pattern that matches nothing is harmless.
-- [A new module in the supply chain.] → go-git is a widely used, maintained module. The binary links the `gitignore` package, the go-billy packages it imports and `osfs`. The license notice is added in the same task.
+- [A new module in the supply chain.] → go-git is a widely used, maintained module. The binary links its `gitignore` and `config` packages and the go-billy packages that `gitignore` imports. The license notice is added in the same task. Version v5.19.4 of go-git requires newer `golang.org/x` modules, so minimal version selection raises them too.
 
 ## Migration Plan
 

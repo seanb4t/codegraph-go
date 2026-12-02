@@ -29,7 +29,7 @@ None.
 - Code: `internal/indexer/discover` (`DirFilter`, `DiscoverAll`, exclusion reasons), `internal/query/status.go` (`newestSourceMtime`, `computeStale`), `internal/watch` (both backends through `DirFilter`), `internal/indexer/routes_detect.go`.
 - Schema: two new values in `ExclusionReason` in `internal/schema/graph.proto` and `internal/uiproto/uiv1/ui.proto`, with regenerated Go and TypeScript code. The web UI shows the new reason.
 - Output: `files`, `status` counts and `explore` results no longer include ignored files. This is a behavior change on a compatibility surface. Frozen goldens over fixtures that contain no ignored files do not change.
-- Dependencies: the module `github.com/go-git/go-git/v5` joins `go.mod`. The binary imports its `plumbing/format/gitignore` package, and the `osfs` package of `github.com/go-git/go-billy/v5` for the loaders of the global excludes. The SBOM and the license notices pick them up through the existing release pipeline.
+- Dependencies: the module `github.com/go-git/go-git/v5` joins `go.mod`. The binary imports its `plumbing/format/gitignore` and `plumbing/format/config` packages. `github.com/go-git/go-billy/v5` comes in as an indirect dependency, and go-git raises several `golang.org/x` modules to the versions it requires. The SBOM and the license notices pick them up through the existing release pipeline.
 
 ## Out of scope
 
