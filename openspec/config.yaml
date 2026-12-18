@@ -24,21 +24,35 @@ context: |
 
 rules:
   proposal:
-    - "The line after the title is `Issue: #<n>`, naming the GitHub issue this change resolves. Open the issue first if there is none."
+    - "The line after the title is `Issue: #<n>`, naming the GitHub issue this
+      change resolves. Open the issue first if there is none."
     - State what is out of scope.
   specs:
-    - Name capabilities for durable behavior (`mcp-server`, `graph-queries`), not for the work.
-    - When a change first specifies existing behavior, put the origin requirement ID from the planning archive (tag `planning-archive-v0.15.0`) in the requirement title, e.g. `(SYNC-02)`, so ID references in code comments still resolve.
+    - Name capabilities for durable behavior (`mcp-server`, `graph-queries`),
+      not for the work.
+    - When a change first specifies existing behavior, put the origin
+      requirement ID from the planning archive (tag `planning-archive-v0.15.0`)
+      in the requirement title, e.g. `(SYNC-02)`, so ID references in code
+      comments still resolve.
   tasks:
-    - "When the change touches `cmd/**` or `internal/**` with a user-visible effect, the last task adds a changelog fragment: `task changie -- new --interactive=false -k <Breaking|Features|Fixes|Performance|Dependencies> -b \"<one sentence>\"`. Otherwise the last task records the `<!-- changelog-exempt: <reason> -->` marker for the PR body."
+    - "When the change touches `cmd/**` or `internal/**` with a user-visible
+      effect, the last task adds a changelog fragment: `task changie -- new
+      --interactive=false -k <Breaking|Features|Fixes|Performance|Dependencies>
+      -b \"<one sentence>\"`. Otherwise the last task records the `<!--
+      changelog-exempt: <reason> -->` marker for the PR body."
     - Each task that changes behavior names the test that covers it.
-    - A task that adds a test names the property, fuzz target or scenario-shaped test that covers the behavior.
-    - A task that adds a gate states the positive assertion the gate makes, so the gate fails when it inspected nothing.
+    - A task that adds a test names the property, fuzz target or scenario-shaped
+      test that covers the behavior.
+    - A task that adds a gate states the positive assertion the gate makes, so
+      the gate fails when it inspected nothing.
 
 operations:
   apply:
     guidance:
-      - Before the final task group, run /sb:openspec-review <change> implementation and treat changes-requested as a blocker
+      - Before the final task group, run /sb:openspec-review <change>
+        implementation and treat changes-requested as a blocker
   archive:
     guidance:
-      - Archive only with an implementation-phase review.md whose verdict is not changes-requested; the sb plugin's gate refuses otherwise
+      - Archive only with an implementation-phase review.md whose verdict is not
+        changes-requested; the sb plugin's gate refuses otherwise
+skillsScope: project

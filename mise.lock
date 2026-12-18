@@ -375,10 +375,10 @@ checksum = "sha256:89c682593d76cd44233fa53b1563264e7de9cbb189cad169135c5b4fadfbc
 url = "https://nodejs.org/dist/v24.22.1/node-v24.22.1-darwin-arm64.tar.gz"
 
 [[tools."npm:@fission-ai/openspec"]]
-version = "1.14.2"
-aube = { path = ".mise/locks/npm-fission-ai-openspec/1.14.2", digest = "sha256:7eca22e0444e0c6f876fd4f3dd194439cd31d288cc9e432922f2dfe2e8a1e58a" }
+version = "2.4.1"
+aube = { path = ".mise/locks/npm-fission-ai-openspec/2.4.1", digest = "sha256:2a16553d28743c61a7296c5af92a333084fc406ab6479936d4ec639efa77c487" }
 backend = "npm:@fission-ai/openspec"
-specifiers = ["1.14.2"]
+specifiers = ["2.4.1"]
 
 [[tools."npm:@sourcegraph/scip-typescript"]]
 version = "0.5.2"
