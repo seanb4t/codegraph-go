@@ -12,6 +12,7 @@ Planning runs on [OpenSpec](https://github.com/Fission-AI/OpenSpec). The backlog
 - **Behavior changes go through an OpenSpec change:** `/opsx:propose`, then `/opsx:apply`, then `/opsx:archive`. The line after the title of `proposal.md` is `Issue: #<n>`. Specs live in `openspec/specs/`, active changes in `openspec/changes/`.
 - **Fixes and chores** that change no specified behavior go straight to a PR.
 - **Pull requests.** A proposal-only PR says `Refs #<n>`. The implementation PR says `Closes #<n>` and carries the code, the changelog fragment and the `openspec archive` result.
+- **Backlog board.** The GitHub Project [codegraph-go](https://github.com/users/seanb4t/projects/4) holds the status, priority and order of the issues; `CONTRIBUTING.md` ("The backlog board") has the rules. When you start work on an issue, set its status to In progress. After the PR with an archive merges, and before you choose the next issue, run the `tracking-audit` skill.
 - **Generated files.** `openspec update` owns the `/opsx:*` commands (`.claude/commands/opsx/`) and the `openspec-*` skills (`.claude/skills/`, `.agents/skills/`). Customize OpenSpec through `openspec/config.yaml`, never by editing those files.
 - **History.** The planning record from before OpenSpec is archived at the `planning-archive-v0.15.0` tag; read a file with `git show planning-archive-v0.15.0:.planning/<path>`. Requirement and decision IDs in comments (`SYNC-02`, `D-06R`) resolve there, and `docs/2026-10-17-gsd-era-decisions.md` holds the old decision log.
 
