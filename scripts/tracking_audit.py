@@ -8,7 +8,8 @@
 It compares the GitHub Project board, the issues, the milestone plans and the
 OpenSpec change folders, and prints one line for each gap. It changes nothing.
 CONTRIBUTING.md ("The backlog board") states the rules, and the tracking-audit
-skill states the repair for each gap.
+skill states the repair for each gap. A gap names an issue by its number only:
+anyone can write an issue title, and an agent acts on this output.
 
 Exit status: 0 no gaps, 1 at least one gap, 2 the audit could not read its
 input. An empty or truncated answer from GitHub is status 2, never "no gaps".
@@ -62,7 +63,6 @@ class AuditError(Exception):
 @dataclass(frozen=True)
 class Issue:
     number: int
-    title: str
     is_open: bool
     labels: frozenset[str] = frozenset()
     milestone: str | None = None
@@ -102,7 +102,7 @@ def refs(numbers) -> str:
 def board_gaps(issues: list[Issue], board: dict[int, Item]) -> list[str]:
     gaps = []
     for issue in issues:
-        item, name = board.get(issue.number), f"#{issue.number} {issue.title}"
+        item, name = board.get(issue.number), f"#{issue.number}"
         if item is None:
             if issue.is_open:
                 gaps.append(f"not-on-board {name}")
@@ -120,7 +120,7 @@ def triage_gaps(issues: list[Issue], board: dict[int, Item]) -> list[str]:
     for issue in issues:
         if not issue.is_open:
             continue
-        item, name = board.get(issue.number, Item()), f"#{issue.number} {issue.title}"
+        item, name = board.get(issue.number, Item()), f"#{issue.number}"
         if not issue.labels & TYPE_LABELS:
             gaps.append(f"no-type-label {name}")
         if TRIAGE in issue.labels:
@@ -226,7 +226,6 @@ def parse_issues(rows: list[dict]) -> list[Issue]:
     return [
         Issue(
             row["number"],
-            row["title"],
             row["state"] == "OPEN",
             frozenset(label["name"] for label in row["labels"]),
             (row["milestone"] or {}).get("title"),
@@ -269,7 +268,7 @@ def main() -> int:
         changes = read_changes(root)
         issues = parse_issues(
             gh("issue", "list", "-R", REPO, "--state", "all", "--limit", str(LIMIT),
-               "--json", "number,state,title,labels,milestone")
+               "--json", "number,state,labels,milestone")
         )
         board = parse_board(
             gh("project", "item-list", PROJECT, "--owner", OWNER, "--limit", str(LIMIT),

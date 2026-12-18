@@ -23,7 +23,7 @@ ACTIVE = Item("In progress", "High")
 
 
 def issue(n, *labels, is_open=True, milestone=None):
-    return Issue(n, f"t{n}", is_open, frozenset(labels or ("bug",)), milestone)
+    return Issue(n, is_open, frozenset(labels or ("bug",)), milestone)
 
 
 class Board(unittest.TestCase):
@@ -33,31 +33,31 @@ class Board(unittest.TestCase):
 
     def test_only_an_open_issue_must_be_on_the_board(self):
         issues = [issue(1), issue(2, is_open=False)]
-        self.assertEqual(audit.board_gaps(issues, {}), ["not-on-board #1 t1"])
+        self.assertEqual(audit.board_gaps(issues, {}), ["not-on-board #1"])
 
     def test_a_status_that_disagrees_with_the_issue_state(self):
         issues = [issue(1), issue(2, is_open=False), issue(3)]
         board = {1: Item("Done"), 2: PARKED, 3: Item()}
         self.assertEqual(
             audit.board_gaps(issues, board),
-            ["open-but-done #1 t1", "closed-not-done #2 t2 (Parked)", "no-status #3 t3"],
+            ["open-but-done #1", "closed-not-done #2 (Parked)", "no-status #3"],
         )
 
 
 class Triage(unittest.TestCase):
     def test_the_triage_label_is_no_type_label(self):
         gaps = audit.triage_gaps([issue(1, "needs-triage", "area:ci")], {1: Item("Parked")})
-        self.assertEqual(gaps, ["no-type-label #1 t1"])
+        self.assertEqual(gaps, ["no-type-label #1"])
 
     def test_an_untriaged_issue_needs_no_priority_but_must_stay_parked(self):
         issues = [issue(1, "bug", "needs-triage"), issue(2, "bug", "needs-triage")]
         board = {1: Item("Parked"), 2: Item("Next")}
-        self.assertEqual(audit.triage_gaps(issues, board), ["untriaged-scheduled #2 t2 (Next)"])
+        self.assertEqual(audit.triage_gaps(issues, board), ["untriaged-scheduled #2 (Next)"])
 
     def test_a_triaged_issue_needs_a_priority(self):
         issues = [issue(1), issue(2, "kind:plan"), issue(3, is_open=False)]
         board = {1: Item("Parked"), 2: Item("Parked"), 3: Item("Done")}
-        self.assertEqual(audit.triage_gaps(issues, board), ["no-priority #1 t1"])
+        self.assertEqual(audit.triage_gaps(issues, board), ["no-priority #1"])
 
 
 class Plans(unittest.TestCase):
