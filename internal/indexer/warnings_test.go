@@ -41,7 +41,7 @@ func TestLeavesSplitsOnlyAJoin(t *testing.T) {
 // text with a newline whole.
 func TestLeavesReturnsTheLeafTextsOfAnyJoin(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
-		err, want := drawErrorTree(t, 0)
+		want, err := drawErrorTree(t, 0)
 		var got []string
 		for _, e := range Leaves(err) {
 			got = append(got, e.Error())
@@ -52,27 +52,28 @@ func TestLeavesReturnsTheLeafTextsOfAnyJoin(t *testing.T) {
 	})
 }
 
-// drawErrorTree returns an error and the texts that Leaves must return for it.
-func drawErrorTree(t *rapid.T, depth int) (error, []string) {
+// drawErrorTree returns the texts that Leaves must return for an error, and
+// that error.
+func drawErrorTree(t *rapid.T, depth int) ([]string, error) {
 	kind := rapid.IntRange(0, 2).Draw(t, "kind")
 	switch {
 	case depth >= 3 || kind == 0:
 		text := rapid.String().Draw(t, "text")
-		return errors.New(text), []string{text}
+		return []string{text}, errors.New(text)
 	case kind == 1:
-		a, _ := drawErrorTree(t, depth+1)
-		b, _ := drawErrorTree(t, depth+1)
+		_, a := drawErrorTree(t, depth+1)
+		_, b := drawErrorTree(t, depth+1)
 		wrapped := fmt.Errorf("%w: %w", a, b)
-		return wrapped, []string{wrapped.Error()}
+		return []string{wrapped.Error()}, wrapped
 	default:
 		var children []error
 		var want []string
 		for range rapid.IntRange(1, 3).Draw(t, "children") {
-			child, leaves := drawErrorTree(t, depth+1)
+			leaves, child := drawErrorTree(t, depth+1)
 			children = append(children, child)
 			want = append(want, leaves...)
 		}
-		return errors.Join(children...), want
+		return want, errors.Join(children...)
 	}
 }
 
