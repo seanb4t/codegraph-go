@@ -1,5 +1,11 @@
 # Changelog
 
+## [v0.20.1](https://github.com/seanb4t/codegraph-go/releases/tag/v0.20.1) — 2026-12-19
+
+### Dependencies
+
+- Build with Go 1.26.12 and update golang.org/x/net, go-openapi/swag and Vite to fix known vulnerabilities in net/http, mime/multipart, x/net, swag/yamlutils and Vite.
+
 ## [v0.20.0](https://github.com/seanb4t/codegraph-go/releases/tag/v0.20.0) — 2026-12-02
 
 ### Features
