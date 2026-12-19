@@ -1,0 +1,3 @@
+kind: Dependencies
+body: Build with Go 1.26.12 and update golang.org/x/net, go-openapi/swag and Vite to fix known vulnerabilities in net/http, mime/multipart, x/net, swag/yamlutils and Vite.
+time: 2026-12-18T14:50:01.993078-05:00
