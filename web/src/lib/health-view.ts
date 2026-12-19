@@ -157,15 +157,19 @@ export interface CoverageViewKnown {
 	// desc, key asc) — one deterministic-order function, not a second one
 	// for this table.
 	byReason: CountRow[];
-	// directoryPrunes is the sum of the two directory-level reasons
-	// (DIR_VENDOR, DIR_DOTPREFIX) — entries whose contents were never
+	// directoryPrunes is the sum of the directory-level reasons
+	// (DIR_VENDOR, DIR_DOTPREFIX, DIR_GITIGNORED) — entries whose contents were never
 	// discovered at all, called out separately from per-file exclusions.
 	directoryPrunes: number;
 }
 
 export type CoverageView = CoverageViewUnknown | CoverageViewKnown;
 
-const DIRECTORY_REASON_KEYS = new Set(['EXCLUSION_REASON_DIR_VENDOR', 'EXCLUSION_REASON_DIR_DOTPREFIX']);
+const DIRECTORY_REASON_KEYS = new Set([
+	'EXCLUSION_REASON_DIR_VENDOR',
+	'EXCLUSION_REASON_DIR_DOTPREFIX',
+	'EXCLUSION_REASON_DIR_GITIGNORED'
+]);
 
 export function toCoverageView(response: GetHealthResponse): CoverageView {
 	const coverage = response.coverage;
@@ -195,7 +199,9 @@ export const REASON_LABELS: Record<string, string> = {
 	EXCLUSION_REASON_DIR_DOTPREFIX: 'Dot-prefixed directory (pruned)',
 	EXCLUSION_REASON_UNSUPPORTED_EXTENSION: 'Unsupported extension',
 	EXCLUSION_REASON_BUILD_TAG: 'Excluded by build constraints',
-	EXCLUSION_REASON_SIZE_LIMIT: 'Over the size limit'
+	EXCLUSION_REASON_SIZE_LIMIT: 'Over the size limit',
+	EXCLUSION_REASON_DIR_GITIGNORED: 'Directory ignored by git (pruned)',
+	EXCLUSION_REASON_GITIGNORED: 'Ignored by git'
 };
 
 // reasonLabel falls back to "Unknown reason (<key>)" for

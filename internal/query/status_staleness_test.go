@@ -2,12 +2,17 @@ package query
 
 import (
 	"context"
+	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/seanb4t/codegraph-go/internal/indexdir"
+	"github.com/seanb4t/codegraph-go/internal/indexer/discover"
+	"github.com/seanb4t/codegraph-go/internal/schema"
 )
 
 // TestStalenessSidecarPresent pins the D-04a watcher/daemon signal: a
@@ -103,5 +108,123 @@ func TestNewestSourceMtimeSkipsTheIndexBehindALink(t *testing.T) {
 	}
 	if !got.Equal(old) {
 		t.Fatalf("newestSourceMtime = %v, want %v, the time of main.go", got, old)
+	}
+}
+
+// staleTree writes a work tree whose .gitignore excludes target/, with one
+// ignored Rust file, an unsupported file and one source file.
+func staleTree(t *testing.T) string {
+	t.Helper()
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, dir := range []string{"src", "target/debug"} {
+		if err := os.MkdirAll(filepath.Join(root, dir), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeFixture(t, root, ".gitignore", "target/\n")
+	writeFixture(t, root, "src/lib.rs", "pub fn kept() -> i32 { 1 }\n")
+	writeFixture(t, root, "target/debug/out.rs", "pub fn generated() -> i32 { 2 }\n")
+	writeFixture(t, root, "notes.txt", "notes\n")
+	return root
+}
+
+func TestStaleWalkVisitsOnlyDiscoveredFiles(t *testing.T) {
+	root := staleTree(t)
+	writeFixture(t, root, "go.mod", "module example.com/stale\n\ngo 1.24\n")
+	writeFixture(t, root, "main.go", "package main\n\nfunc main() {}\n")
+	writeFixture(t, root, "tagged.go", "//go:build ignore\n\npackage main\n")
+	writeOversizeGoFileForQuery(t, root, "big.go")
+
+	d, err := discover.DiscoverAll(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]bool{}
+	for _, f := range d.Files {
+		want[f.RelPath] = true
+	}
+	for _, e := range d.Excluded {
+		switch e.GetReason() {
+		case schema.ExclusionReason_EXCLUSION_REASON_BUILD_TAG, schema.ExclusionReason_EXCLUSION_REASON_SIZE_LIMIT:
+			want[e.GetPath()] = true
+		}
+	}
+	for _, p := range []string{"main.go", "src/lib.rs", "tagged.go", "big.go"} {
+		if !want[p] {
+			t.Fatalf("DiscoverAll did not return or record %s, so the fixture does not test it: %v", p, want)
+		}
+	}
+
+	got := map[string]bool{}
+	err = walkSourceFiles(root, func(p string, _ fs.FileInfo) {
+		rel, err := filepath.Rel(root, p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got[filepath.ToSlash(rel)] = true
+	})
+	if err != nil {
+		t.Fatalf("walkSourceFiles: %v", err)
+	}
+	if !maps.Equal(got, want) {
+		t.Errorf("the stale walk stats %v, want %v", slices.Sorted(maps.Keys(got)), slices.Sorted(maps.Keys(want)))
+	}
+}
+
+func TestStaleWalkDoesNotReadIgnoredDir(t *testing.T) {
+	root := staleTree(t)
+	locked := filepath.Join(root, "target")
+	if err := os.MkdirAll(filepath.Join(locked, "sub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeFixture(t, root, "target/sub/a.rs", "fn a() {}\n")
+	if err := os.Chmod(locked, 0o000); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(locked, 0o755) })
+	if _, err := os.ReadDir(locked); err == nil {
+		t.Skip("the test runs with permission to read a mode 0000 directory")
+	}
+	if _, err := newestSourceMtime(root); err != nil {
+		t.Fatalf("newestSourceMtime: %v, want the walk to skip target/ unread", err)
+	}
+}
+
+// staleAfterTouch indexes a staleTree, moves the mtime of rel an hour
+// ahead, and returns the Stale field of Status.
+func staleAfterTouch(t *testing.T, rel string) bool {
+	t.Helper()
+	root := staleTree(t)
+	eng, closer := indexCoverageFixture(t, root)
+	defer closer()
+	future := time.Now().Add(time.Hour)
+	if err := os.Chtimes(filepath.Join(root, rel), future, future); err != nil {
+		t.Fatal(err)
+	}
+	got, err := eng.Status(context.Background())
+	if err != nil {
+		t.Fatalf("Status: %v", err)
+	}
+	return got.Stale
+}
+
+func TestStaleIgnoresBuildOutput(t *testing.T) {
+	if staleAfterTouch(t, "target/debug/out.rs") {
+		t.Error("Status.Stale = true after a change under the ignored target/, want false")
+	}
+}
+
+func TestStaleIgnoresUnsupportedFile(t *testing.T) {
+	if staleAfterTouch(t, "notes.txt") {
+		t.Error("Status.Stale = true after a change to notes.txt, want false")
+	}
+}
+
+func TestStaleSeesSourceChange(t *testing.T) {
+	if !staleAfterTouch(t, "src/lib.rs") {
+		t.Error("Status.Stale = false after a change to src/lib.rs, want true")
 	}
 }

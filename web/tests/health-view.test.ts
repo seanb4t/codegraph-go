@@ -225,7 +225,28 @@ describe('toCoverageView: known/unknown discrimination, never a re-derived verdi
 		]);
 	});
 
-	it('directoryPrunes is 0 when neither directory reason is present', () => {
+	it('counts DIR_GITIGNORED as a directory prune and GITIGNORED as a file exclusion', () => {
+		const view = toCoverageView(
+			healthResponse({
+				coverage: {
+					known: true,
+					discovered: 6n,
+					indexed: 1n,
+					excluded: 7n,
+					extractionFailed: 0n,
+					excludedByReason: {
+						EXCLUSION_REASON_DIR_GITIGNORED: 2n,
+						EXCLUSION_REASON_GITIGNORED: 5n
+					}
+				} as never
+			})
+		);
+		expect(view.known).toBe(true);
+		if (!view.known) throw new Error('unreachable');
+		expect(view.directoryPrunes).toBe(2);
+	});
+
+	it('directoryPrunes is 0 when no directory reason is present', () => {
 		const view = toCoverageView(
 			healthResponse({
 				coverage: {
@@ -244,13 +265,15 @@ describe('toCoverageView: known/unknown discrimination, never a re-derived verdi
 	});
 });
 
-describe('reasonLabel: the five known reasons get human labels, everything else names itself', () => {
-	it('maps every one of the five full proto names to its human label', () => {
+describe('reasonLabel: the seven known reasons get human labels, everything else names itself', () => {
+	it('maps every one of the seven full proto names to its human label', () => {
 		expect(reasonLabel('EXCLUSION_REASON_DIR_VENDOR')).toBe('Vendored directory (pruned)');
 		expect(reasonLabel('EXCLUSION_REASON_DIR_DOTPREFIX')).toBe('Dot-prefixed directory (pruned)');
 		expect(reasonLabel('EXCLUSION_REASON_UNSUPPORTED_EXTENSION')).toBe('Unsupported extension');
 		expect(reasonLabel('EXCLUSION_REASON_BUILD_TAG')).toBe('Excluded by build constraints');
 		expect(reasonLabel('EXCLUSION_REASON_SIZE_LIMIT')).toBe('Over the size limit');
+		expect(reasonLabel('EXCLUSION_REASON_DIR_GITIGNORED')).toBe('Directory ignored by git (pruned)');
+		expect(reasonLabel('EXCLUSION_REASON_GITIGNORED')).toBe('Ignored by git');
 	});
 
 	it('falls back to "Unknown reason (<key>)" for EXCLUSION_REASON_UNSPECIFIED, empty, and any unrecognised key', () => {

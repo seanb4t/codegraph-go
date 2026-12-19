@@ -1,0 +1,3 @@
+schema: spec-driven-reviewed
+created: 2026-12-02
+goal: "We need to figure out why codegraph is so slow in this repo (mu-portal). We need a new change for the codegraph fix."

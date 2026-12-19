@@ -61,6 +61,14 @@ func dirExclusionReason(name string) (schema.ExclusionReason, bool) {
 	}
 }
 
+// SourceSpec returns the language that claims the extension of the file
+// name, compared in lower case. It is the one rule of which files are
+// source: DiscoverAll indexes only such files, and the stale check of the
+// query engine looks only at them.
+func SourceSpec(name string) (extract.LanguageSpec, bool) {
+	return extract.ByExt(strings.ToLower(filepath.Ext(name)))
+}
+
 // exceedsSizeLimit reports whether sizeBytes is strictly greater than
 // parser.MaxSourceBytes (Phase 10 D-04) — the pre-extraction, stat-only
 // size pre-check. Strict '>': a file of exactly MaxSourceBytes is NOT
@@ -113,7 +121,10 @@ func sizeLimitDetail(sizeBytes int64) string {
 // A directory of the index that no name rule skips, such as a linked store
 // or a scratch directory, is pruned with no record. A file of the index,
 // such as a lock file beside the store, is skipped with no record before
-// the next check. (2) a file
+// the next check. A directory or a file that a git ignore rule of the
+// root's work tree excludes gets one record, DIR_GITIGNORED for a
+// directory and GITIGNORED for a file, and the walk does not visit the
+// contents of the directory. (2) a file
 // whose extension is not registered in the extension->language registry
 // (languages.go) gets an UNSUPPORTED_EXTENSION record (D-03). (3) a Go
 // source file that go/build.Context.MatchFile reports does not belong to
@@ -159,20 +170,30 @@ func DiscoverAll(root string) (Discovery, error) {
 			// shared with both watchers. dirExclusionReason only
 			// classifies which reason a prune by name gets. A part of the
 			// index that no name rule skips is pruned with no record.
-			if p != root && filter.SkipDir(p) {
-				relPath, relErr := filepath.Rel(root, p)
-				if relErr != nil {
-					return relErr
-				}
-				relPath = filepath.ToSlash(relPath)
+			if p == root {
+				return nil
+			}
+			verdict := filter.DirVerdict(p)
+			if verdict == Keep {
+				return nil
+			}
+			relPath, relErr := filepath.Rel(root, p)
+			if relErr != nil {
+				return relErr
+			}
+			relPath = filepath.ToSlash(relPath)
+			switch verdict {
+			case SkipName:
 				if reason, ok := dirExclusionReason(d.Name()); ok {
 					excluded = append(excluded, newExcludedFile(relPath, reason, d.Name(), 0))
 				}
-				return fs.SkipDir
+			case SkipIgnored:
+				excluded = append(excluded, newExcludedFile(relPath, schema.ExclusionReason_EXCLUSION_REASON_DIR_GITIGNORED, d.Name(), 0))
 			}
-			return nil
+			return fs.SkipDir
 		}
-		if filter.SkipFile(p) {
+		verdict := filter.FileVerdict(p)
+		if verdict == SkipIndex {
 			return nil
 		}
 
@@ -193,10 +214,15 @@ func DiscoverAll(root string) (Discovery, error) {
 			return err
 		}
 
+		if verdict == SkipIgnored {
+			excluded = append(excluded, newExcludedFile(relPath, schema.ExclusionReason_EXCLUSION_REASON_GITIGNORED, d.Name(), info.Size()))
+			return nil
+		}
+
 		// Decision point 2.
-		ext := strings.ToLower(filepath.Ext(d.Name()))
-		spec, ok := extract.ByExt(ext)
+		spec, ok := SourceSpec(d.Name())
 		if !ok {
+			ext := strings.ToLower(filepath.Ext(d.Name()))
 			excluded = append(excluded, newExcludedFile(relPath, schema.ExclusionReason_EXCLUSION_REASON_UNSUPPORTED_EXTENSION, unsupportedExtensionDetail(ext), info.Size()))
 			return nil
 		}

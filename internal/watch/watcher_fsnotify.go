@@ -34,6 +34,8 @@ type Watcher struct {
 	// filter is the DirFilter of the root: it names the directories that
 	// the watcher never watches and the paths whose events it drops.
 	filter discover.DirFilter
+	// root is the root of the watched tree, as Open received it.
+	root string
 }
 
 // Open opens a native fsnotify watcher rooted at root and walks the tree,
@@ -52,7 +54,7 @@ func Open(root string) (*Watcher, error) {
 	if err != nil {
 		return nil, fmt.Errorf("watch: creating fsnotify watcher: %w", err)
 	}
-	w := &Watcher{fsw: fsw, dirs: make(map[string]bool), filter: filter}
+	w := &Watcher{fsw: fsw, dirs: make(map[string]bool), filter: filter, root: root}
 	if err := addRecursive(w, root); err != nil {
 		_ = fsw.Close()
 		return nil, fmt.Errorf("watch: walking %s: %w", root, err)
@@ -154,12 +156,16 @@ func watchLoop(ctx context.Context, w *Watcher, deb *Debouncer) {
 				deb.Stop()
 				return
 			}
+			watched := w.dirs[ev.Name]
 			if ev.Has(fsnotify.Rename) || ev.Has(fsnotify.Remove) {
 				// Removed here, before the Create of a directory under
 				// the same name is handled: see removeMoved.
 				removeMoved(w, ev.Name)
 			}
-			if w.filter.SkipFile(ev.Name) {
+			if filepath.Base(ev.Name) == ".gitignore" {
+				w.filter.ForgetIgnoreRules(filepath.Dir(ev.Name))
+			}
+			if skipEvent(w, ev.Name, watched) {
 				continue
 			}
 			if !ev.Has(fsnotify.Remove) && !w.dirs[ev.Name] {
@@ -180,6 +186,31 @@ func watchLoop(ctx context.Context, w *Watcher, deb *Debouncer) {
 			// Events after an internal fsnotify error.
 			log.Printf("watch: fsnotify error: %v", err)
 		}
+	}
+}
+
+// skipEvent reports whether the filter skips the path of an event. A path
+// that the loop watched as a directory, or that os.Lstat reports as one, is
+// asked with SkipDir, so a directory-only ignore pattern such as target/
+// matches it. A path that is gone and was never watched, such as an ignored
+// target/ that cargo clean removed, is skipped when SkipFile skips it or the
+// ignore rules match it as a directory. Name rules do not apply to it, so
+// the removal of an indexed file such as .eslintrc.js still flushes.
+func skipEvent(w *Watcher, path string, watched bool) bool {
+	if path == w.root {
+		return w.filter.SkipFile(path)
+	}
+	if watched {
+		return w.filter.SkipDir(path)
+	}
+	info, err := os.Lstat(path)
+	switch {
+	case err == nil && info.IsDir():
+		return w.filter.SkipDir(path)
+	case err != nil && errors.Is(err, fs.ErrNotExist):
+		return w.filter.SkipFile(path) || w.filter.DirVerdict(path) == discover.SkipIgnored
+	default:
+		return w.filter.SkipFile(path)
 	}
 }
 

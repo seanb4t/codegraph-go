@@ -1570,9 +1570,10 @@ tasks:
   check:ci-scripts:
     desc: >-
       Offline guard for the advisory vuln report loop, the PR-template
-      policy and the third-party notices writer: runs
-      tests/test_vuln_report.py, tests/test_pr_template_policy.py and
-      tests/test_third_party_notices.py (stdlib unittest over literal inputs,
+      policy, the third-party notices writer and the backlog audit: runs
+      tests/test_vuln_report.py, tests/test_pr_template_policy.py,
+      tests/test_third_party_notices.py and
+      tests/test_tracking_audit.py (stdlib unittest over literal inputs,
       never gh, mise, go or a workflow). Each file passes only when unittest's
       executed count equals its number of `def test_` methods, that count
       meets the file's floor, and the result line is exactly OK (rule
@@ -1585,7 +1586,7 @@ tasks:
     cmds:
       - |
         set -euo pipefail
-        for spec in test_vuln_report.py:20 test_pr_template_policy.py:14 test_third_party_notices.py:8; do
+        for spec in test_vuln_report.py:20 test_pr_template_policy.py:14 test_third_party_notices.py:8 test_tracking_audit.py:22; do
           file="${spec%%:*}"
           floor="${spec##*:}"
           defined=$({ grep -oE '^    def test_[A-Za-z0-9_]+' "tests/${file}" || true; } | wc -l | tr -d ' ')

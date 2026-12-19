@@ -4,7 +4,7 @@
 # macos-x64 build) and commit mise.lock.
 [tools]
 # The `go` line of go.mod must not exceed this toolchain.
-go = "1.26.11"
+go = "1.26.12"
 node = "24.22.1"
 pnpm = "11.23.0"
 uv = "0.13.5"
@@ -32,7 +32,7 @@ zig = "0.15.1"
 hk = "2.5.0"
 # `openspec update` writes the /opsx:* commands and openspec-* skills for the CLI version that
 # runs it. Run it after a bump and commit what it writes.
-"npm:@fission-ai/openspec" = "1.14.2"
+"npm:@fission-ai/openspec" = "2.4.1"
 # Reference tools for `task eval:semantic`. They run in development and CI only and never ship.
 "github:scip-code/scip-go" = "0.2.9"
 "github:scip-code/scip" = "0.10.0"

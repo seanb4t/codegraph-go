@@ -260,6 +260,67 @@ tag. Requirement and decision IDs in code comments, such as `SYNC-02` or
 `D-06R`, resolve there. Its decision log is also kept in
 [`docs/2026-10-17-gsd-era-decisions.md`](docs/2026-10-17-gsd-era-decisions.md).
 
+## The backlog board
+
+The [codegraph-go board](https://github.com/users/seanb4t/projects/4) holds the
+status, the priority and the order of every open issue. The issue states the
+problem, and OpenSpec holds the content of the change.
+
+The Renovate Dependency Dashboard is not a work item. Renovate gives it the
+`dependency-dashboard` label, the board's auto-add filter leaves it out, and the
+audit skips it.
+
+### Status
+
+| Status | Meaning | Set by |
+|---|---|---|
+| Parked | Not planned now | The board, when an issue is added |
+| Next | Ready to start | The maintainer, or the board when an issue reopens |
+| In progress | Someone works on it | Whoever starts the work |
+| In review | A pull request that closes the issue is open | The board, when the pull request links the issue |
+| Done | The issue is closed | The board, when the issue closes |
+
+- An issue with an open blocker does not go to In progress. Record the blocker
+  as a GitHub issue dependency.
+- A proposal can merge before its work starts. Its issue stays at Parked or Next
+  until then, because `Refs #<n>` does not link the pull request.
+
+### Triage and priority
+
+`needs-triage` means that the maintainer did not read the issue yet. Parked means
+that the issue is not planned now. An issue with `needs-triage` stays at Parked.
+
+Triage gives an issue one type label (`bug`, `feature`, `enhancement`, `chore` or
+`documentation`), its `area:*` labels and a priority, and then removes
+`needs-triage`.
+
+| Priority | Meaning |
+|---|---|
+| Critical | It breaks normal use of codegraph, or it risks the user's files or security |
+| High | The current milestone needs it |
+| Medium | Planned work after the current milestone |
+| Low | Fine to sit |
+
+### Milestones and plans
+
+A milestone is an outcome, not a version, because changie derives the versions.
+Its description says when it is done, in terms that a person can check.
+
+Each milestone has one plan issue with the label `kind:plan`. The sub-issues of
+the plan are the issues of the milestone, in order. The next one to start is the
+first open sub-issue that no open issue blocks.
+
+### The audit
+
+`scripts/tracking_audit.py` compares the board, the issues, the plans and the
+folders in `openspec/changes/`, and prints each gap. It changes nothing. It needs
+`uv` and a `gh` login with the `read:project` scope. Run it after the pull request
+with an OpenSpec archive merges, and before you choose the next issue:
+
+```sh
+uv run scripts/tracking_audit.py
+```
+
 ## Code of conduct
 
 Participation is governed by [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).

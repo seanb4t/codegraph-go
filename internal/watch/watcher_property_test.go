@@ -15,9 +15,10 @@ import (
 )
 
 // dirNames are the names the generator gives directories. ".venv" is
-// excluded by discover.ShouldSkipDir, so the property also covers a tree
+// excluded by discover.ShouldSkipDir, and "gitignored" by the .gitignore
+// that each tree holds at its root, so the property also covers a tree
 // with excluded parts.
-var dirNames = []string{"a", "b", "c", ".venv"}
+var dirNames = []string{"a", "b", "c", ".venv", "gitignored"}
 
 // watchHarness runs a Watcher over root and collects the paths of its
 // flushes.
@@ -85,10 +86,10 @@ func (h *watchHarness) probe(t *rapid.T, dirs []string) []string {
 }
 
 // covered reports whether no directory on the way from the root to rel is
-// one that discover.ShouldSkipDir excludes.
+// one that discover.ShouldSkipDir or the root .gitignore excludes.
 func covered(rel string) bool {
 	for _, name := range strings.Split(rel, string(filepath.Separator)) {
-		if discover.ShouldSkipDir(name) {
+		if discover.ShouldSkipDir(name) || name == "gitignored" {
 			return false
 		}
 	}
@@ -183,6 +184,8 @@ func dirStep(t *rapid.T, root string, m dirTree) stepResult {
 // file written in each directory the step touched.
 func TestWatcherCoversEveryDirectory(t *testing.T) {
 	t.Setenv("CODEGRAPH_DEBOUNCE_MS", "5")
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	base := t.TempDir()
 	rapid.Check(t, func(t *rapid.T) {
 		dir, err := os.MkdirTemp(base, "tree")
@@ -194,6 +197,12 @@ func TestWatcherCoversEveryDirectory(t *testing.T) {
 		root, err := filepath.EvalSymlinks(dir)
 		if err != nil {
 			t.Fatalf("EvalSymlinks: %v", err)
+		}
+		if err := os.Mkdir(filepath.Join(root, ".git"), 0o755); err != nil {
+			t.Fatalf("mkdir .git: %v", err)
+		}
+		if err := os.WriteFile(filepath.Join(root, ".gitignore"), []byte("gitignored/\n"), 0o644); err != nil {
+			t.Fatalf("write .gitignore: %v", err)
 		}
 		h := startHarness(t, root)
 		m := make(dirTree)
