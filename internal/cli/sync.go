@@ -11,15 +11,15 @@ import (
 	"github.com/seanb4t/codegraph-go/internal/indexer"
 )
 
+// runSync is indexer.Sync. A test replaces it to give `sync` and the startup
+// sync of `serve` the stats of a sync that left directories and then failed.
+var runSync = indexer.Sync
+
 // newSyncCmd builds the `codegraph sync` command: the user-facing entry to
 // indexer.Sync (INDX-03) — a store-seeded incremental update rather than a
 // from-scratch rebuild. Mirrors newIndexCmd exactly: requires .codegraph/
 // to already exist (ErrNotInitialized otherwise, directing the user to
 // `codegraph init` first), same --quiet/--verbose flags (D-01b).
-// runSync is indexer.Sync. A test replaces it to give `sync` and the startup
-// sync of `serve` the stats of a sync that left directories and then failed.
-var runSync = indexer.Sync
-
 func newSyncCmd() *cobra.Command {
 	var quiet, verbose bool
 	var workers int
