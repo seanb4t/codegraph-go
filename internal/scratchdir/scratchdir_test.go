@@ -480,26 +480,39 @@ func TestSweepProbesALockFileItCannotWrite(t *testing.T) {
 	}
 }
 
-func TestSweepInASharedParentLeavesADirectoryItCannotOpen(t *testing.T) {
+// TestSweepLeavesADirectoryItCannotOpen checks both kinds of parent: a
+// directory that Sweep cannot open may be held by a live process, so Sweep
+// leaves it and gives no advice to remove it.
+func TestSweepLeavesADirectoryItCannotOpen(t *testing.T) {
 	skipAsRoot(t)
-	parent := t.TempDir()
-	dir := filepath.Join(parent, testPrefix+"1")
-	write(t, filepath.Join(dir, LockName), "")
-	if err := os.Chmod(dir, 0); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.Chmod(dir, 0o755) })
+	for _, tc := range []struct {
+		name string
+		kind Parent
+	}{
+		{"shared parent", SharedParent},
+		{"private parent", PrivateParent},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			parent := t.TempDir()
+			dir := filepath.Join(parent, testPrefix+"1")
+			write(t, filepath.Join(dir, LockName), "")
+			if err := os.Chmod(dir, 0); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = os.Chmod(dir, 0o755) })
 
-	err := Sweep(parent, testPrefix, SharedParent)
+			err := Sweep(parent, testPrefix, tc.kind)
 
-	if err == nil || !strings.Contains(err.Error(), dir) || !strings.Contains(err.Error(), "could not check whether a process holds it") {
-		t.Fatalf("Sweep = %v, want an error that names %s and says that it could not be checked", err, dir)
-	}
-	if strings.Contains(err.Error(), "by hand") {
-		t.Errorf("Sweep = %v, want no advice to remove a directory it could not open", err)
-	}
-	if !exists(t, dir) {
-		t.Errorf("Sweep removed %s", dir)
+			if err == nil || !strings.Contains(err.Error(), dir) || !strings.Contains(err.Error(), "could not check whether a process holds it") {
+				t.Fatalf("Sweep = %v, want an error that names %s and says that it could not be checked", err, dir)
+			}
+			if strings.Contains(err.Error(), "by hand") {
+				t.Errorf("Sweep = %v, want no advice to remove a directory it could not open", err)
+			}
+			if !exists(t, dir) {
+				t.Errorf("Sweep removed %s", dir)
+			}
+		})
 	}
 }
 

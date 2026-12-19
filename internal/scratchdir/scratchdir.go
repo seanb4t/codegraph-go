@@ -375,17 +375,25 @@ func probeLock(root *os.Root, name string) (*os.File, lockState, error) {
 }
 
 // sweepPrivate removes the leftover directory at path, in a PrivateParent.
+// A directory that it cannot open stays, as in a SharedParent, because a
+// live process can hold it.
 func sweepPrivate(path string, pending bool) error {
 	info, err := os.Lstat(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
 	if err != nil {
-		return sweepError(path, err)
+		return unchecked(path, err)
 	}
 	if !info.IsDir() {
 		return nil
 	}
 	root, err := openRoot(path, info)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
 	if err != nil {
-		return sweepError(path, err)
+		return unchecked(path, err)
 	}
 	defer root.Close()
 
