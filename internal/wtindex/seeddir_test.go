@@ -135,3 +135,63 @@ func TestPlaceYieldsToExistingIndex(t *testing.T) {
 		})
 	}
 }
+
+// TestPlaceReportsASeedDirectoryThatStaysWhenItCannotPlace checks the other
+// failure: no index is at the root, the rename fails, and so does the
+// removal. The error holds both.
+func TestPlaceReportsASeedDirectoryThatStaysWhenItCannotPlace(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("a process that runs as root ignores directory permissions")
+	}
+	root := t.TempDir()
+	d, err := newSeedDir(root)
+	if err != nil {
+		t.Fatalf("newSeedDir: %v", err)
+	}
+	if err := os.Chmod(root, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(root, 0o755) })
+
+	err = place(d, root)
+
+	if err == nil || errors.Is(err, ErrIndexExists) {
+		t.Fatalf("place error = %v; want an error that is not ErrIndexExists", err)
+	}
+	if !strings.Contains(err.Error(), "wtindex: placing the index") || !strings.Contains(err.Error(), "codegraph could not remove "+d.Path()) {
+		t.Errorf("place error = %v; want the failed placement and the failed removal of %s", err, d.Path())
+	}
+}
+
+// TestPlaceReportsASeedDirectoryThatStays checks that the failure to remove
+// the seed directory is not lost when the root already holds an index: the
+// error still matches ErrIndexExists, and it carries the removal error.
+func TestPlaceReportsASeedDirectoryThatStays(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("a process that runs as root ignores directory permissions")
+	}
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, indexDirName), 0o755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	d, err := newSeedDir(root)
+	if err != nil {
+		t.Fatalf("newSeedDir: %v", err)
+	}
+	// A root without the write bit keeps its entries, so the rename and the
+	// removal of the seed directory both fail.
+	if err := os.Chmod(root, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(root, 0o755) })
+
+	err = place(d, root)
+
+	if !errors.Is(err, ErrIndexExists) {
+		t.Fatalf("place error = %v; want ErrIndexExists", err)
+	}
+	var exists *indexExistsError
+	if !errors.As(err, &exists) || exists.removal == nil || !strings.Contains(exists.removal.Error(), d.Path()) {
+		t.Fatalf("place error = %v; want it to carry the failed removal of %s", err, d.Path())
+	}
+}

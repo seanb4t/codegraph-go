@@ -3,6 +3,7 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
 
 	"github.com/spf13/cobra"
@@ -65,11 +66,14 @@ func newIndexCmd() *cobra.Command {
 			// it in the place of the store only when it succeeds, so this
 			// command no longer deletes the store first. Run also reads
 			// the prior coverage generation and takes the locks itself.
-			stats, err := indexer.Run(root, storeDir, indexer.Options{
+			stats, err := runFullIndex(root, storeDir, indexer.Options{
 				Workers: workers,
 				Verbose: verbose,
 				Quiet:   quiet,
 			})
+			// The store may be locked after the clean-up ran, so the
+			// warnings come before the check for the lock.
+			warnFullIndex(cmd.ErrOrStderr(), storeDir, stats, err)
 			if errors.Is(err, graphstore.ErrStoreLocked) {
 				// Another process holds the store open or writes to it
 				// (D-10): name the holder and the two live remedies.
@@ -80,14 +84,6 @@ func newIndexCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if stats.PriorGenerationErr != nil {
-				// A store that is corrupt or cannot be read (D-11): the
-				// run could not read its prior coverage generation, so
-				// it started again from 0. `--force` is the sanctioned
-				// way to repair exactly this case.
-				fmt.Fprintf(cmd.ErrOrStderr(), "warning: could not read prior coverage generation from %s (%v); rebuilding with floor 0\n", sanitizePathForDisplay(storeDir), sanitizePathForDisplay(stats.PriorGenerationErr.Error()))
-			}
-			warnAfterReplace(cmd, storeDir, stats)
 			printSummary(cmd, stats, quiet, verbose)
 			return nil
 		},
@@ -101,11 +97,14 @@ func newIndexCmd() *cobra.Command {
 	return cmd
 }
 
-// warnAfterReplace prints a warning for a full index that put its new
-// store in place and then met an error. The index succeeded, so the command
-// does too.
-func warnAfterReplace(cmd *cobra.Command, storeDir string, stats indexer.Stats) {
-	if stats.AfterReplaceErr != nil {
-		fmt.Fprintf(cmd.ErrOrStderr(), "warning: the new index is in place at %s, but a later step failed: %s\n", sanitizePathForDisplay(storeDir), sanitizePathForDisplay(stats.AfterReplaceErr.Error()))
+// warnFullIndex prints a warning to w for each line that WarningLines returns
+// for a full index: the problems that it met and survived, one line for each
+// directory or error. runErr is the error of the run. When the run failed,
+// only the clean-up lines print. The command calls it once, before it
+// handles the error of the run. A full index can also run inside sync, which
+// falls back to one. The lines go through the display sanitizer.
+func warnFullIndex(w io.Writer, storeDir string, stats indexer.Stats, runErr error) {
+	for _, line := range stats.WarningLines(storeDir, runErr != nil) {
+		fmt.Fprintf(w, "warning: %s\n", sanitizePathForDisplay(line))
 	}
 }

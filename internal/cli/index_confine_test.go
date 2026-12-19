@@ -2,12 +2,15 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
+	"github.com/seanb4t/codegraph-go/internal/daemon"
 	"github.com/seanb4t/codegraph-go/internal/graphstore"
 	"github.com/seanb4t/codegraph-go/internal/indexdir"
 )
@@ -194,5 +197,48 @@ func TestDaemonUnlockRefusesIndexLinkedOutside(t *testing.T) {
 	wantIndexOutsideRoot(t, err)
 	if _, statErr := os.Stat(lock); statErr != nil {
 		t.Fatalf("the lock outside the repository is gone: %v", statErr)
+	}
+}
+
+func TestCommandsRefuseAStoreThatIsTheRepositoryRoot(t *testing.T) {
+	savedDaemon := runDaemon
+	t.Cleanup(func() { runDaemon = savedDaemon })
+
+	for name, args := range map[string][]string{
+		"init":         {"init"},
+		"status":       {"status", "-p", "{dir}"},
+		"callers":      {"callers", "foo", "-p", "{dir}"},
+		"sync":         {"sync", "{dir}"},
+		"index":        {"index", "--force", "{dir}"},
+		"daemon start": {"daemon", "start", "-p", "{dir}"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := copyFixture(t)
+			if err := os.Mkdir(filepath.Join(dir, codegraphDirName), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			symlinkT(t, "..", filepath.Join(dir, codegraphDirName, storeDirName))
+			runDaemon = func(*daemon.Daemon, context.Context) error {
+				t.Error("daemon start ran the watcher on a store that is the repository root")
+				return nil
+			}
+			cmdArgs := make([]string, len(args))
+			for i, a := range args {
+				cmdArgs[i] = strings.ReplaceAll(a, "{dir}", dir)
+			}
+			if args[0] == "init" {
+				cmdArgs = append(cmdArgs, dir)
+			}
+
+			_, _, err := execCmd(cmdArgs...)
+
+			if !errors.Is(err, indexdir.ErrIndexRefused) {
+				t.Errorf("err = %v, want indexdir.ErrIndexRefused", err)
+			}
+			entries, readErr := os.ReadDir(filepath.Dir(dir))
+			if readErr != nil || len(entries) != 1 {
+				t.Errorf("the parent of the repository holds %d entries (err %v), want only the repository", len(entries), readErr)
+			}
+		})
 	}
 }

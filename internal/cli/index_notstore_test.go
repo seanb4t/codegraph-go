@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/seanb4t/codegraph-go/internal/graphstore"
+	"github.com/seanb4t/codegraph-go/internal/indexdir"
 )
 
 func entryNames(t *testing.T, dir string) []string {
@@ -47,10 +48,16 @@ func TestIndexCommandsRefuseStoreLinkedToRepositoryDirectory(t *testing.T) {
 			before := entryNames(t, targetDir)
 			parentBefore := entryNames(t, filepath.Dir(dir))
 
+			// A store at the root is refused when the index is resolved,
+			// and any other directory when the store is opened.
+			want := graphstore.ErrNotStore
+			if target == "." {
+				want = indexdir.ErrIndexRefused
+			}
 			for _, args := range [][]string{{"sync", dir}, {"index", "--force", dir}} {
 				_, _, err := execCmd(args...)
-				if !errors.Is(err, graphstore.ErrNotStore) {
-					t.Fatalf("%v = %v, want graphstore.ErrNotStore", args, err)
+				if !errors.Is(err, want) {
+					t.Fatalf("%v = %v, want %v", args, err, want)
 				}
 			}
 			if after := entryNames(t, targetDir); !slices.Equal(before, after) {

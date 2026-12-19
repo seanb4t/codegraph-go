@@ -154,7 +154,7 @@ func run(ctx context.Context, repoRoot, storeDir string, opts Options) (stats St
 	}
 
 	scratchPrefix := filepath.Base(storeDir) + scratchSuffix
-	scratchdir.Sweep(parent, scratchPrefix)
+	stats.SweepErr = scratchdir.Sweep(parent, scratchPrefix, scratchParent(repoRoot, parent))
 	scratch, err := scratchdir.New(parent, scratchPrefix, false)
 	if err != nil {
 		return stats, err
@@ -619,4 +619,22 @@ func stageTail(
 	meta.LastSyncUnixMs = time.Now().UnixMilli()
 	meta.CommitSha = commitSHA
 	return w.PutMeta(meta)
+}
+
+// scratchParent says whether parent, the directory that holds a store, is
+// a directory that only codegraph writes in. That is the case only when the
+// .codegraph directory of repoRoot is a real directory, not a link, and
+// parent is that directory. In any other case, such as a store that a link
+// moved elsewhere in the repository or a .codegraph that is a link, parent
+// may hold files of the repository.
+func scratchParent(repoRoot, parent string) scratchdir.Parent {
+	dir, err := os.Lstat(filepath.Join(repoRoot, indexdir.Name))
+	if err != nil || !dir.IsDir() {
+		return scratchdir.SharedParent
+	}
+	holder, err := os.Stat(parent)
+	if err != nil || !os.SameFile(dir, holder) {
+		return scratchdir.SharedParent
+	}
+	return scratchdir.PrivateParent
 }

@@ -257,7 +257,7 @@ func New(repoRoot string, opts indexer.Options, options ...Option) (*Daemon, err
 // Run checks the index (checkIndex) before acquire and before each flush
 // (#375). If .codegraph or its store no longer resolves to the paths New
 // resolved, Run writes nothing more, stops through the same join path and
-// returns the error of checkIndex: an indexdir.ErrOutsideRoot refusal, an
+// returns the error of checkIndex: an indexdir.ErrIndexRefused refusal, an
 // *IndexChangedError, or the resolve error.
 //
 // Before any of the above, Run enforces watch.WatchDisabledReason as its
@@ -540,6 +540,9 @@ func (d *Daemon) flush(_ map[string]struct{}) error {
 	stats, err := syncFn(d.repoRoot, d.start.Store, d.opts)
 	d.syncMu.Unlock()
 
+	for _, line := range stats.WarningLines(d.start.Store, err != nil) {
+		log.Printf("daemon: sync: %q", line)
+	}
 	if err != nil {
 		log.Printf("daemon: sync: %v", err)
 	} else if clearErr := d.clearPending(); clearErr != nil {

@@ -8,8 +8,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/spf13/cobra"
-
 	"github.com/seanb4t/codegraph-go/internal/graphstore"
 	"github.com/seanb4t/codegraph-go/internal/indexer"
 )
@@ -306,18 +304,25 @@ func TestIndexLockedStoreErrorEscapesTheStorePath(t *testing.T) {
 	}
 }
 
-// TestWarnAfterReplaceEscapesTheStorePathAndError: the warning shows a format
+// TestWarnFullIndexEscapesTheStorePathAndErrors: the warnings show a format
 // rune in the store path and in the error text as an escape.
-func TestWarnAfterReplaceEscapesTheStorePathAndError(t *testing.T) {
+func TestWarnFullIndexEscapesTheStorePathAndErrors(t *testing.T) {
 	bidi := string(rune(0x202E))
-	cmd := &cobra.Command{}
 	var stderr bytes.Buffer
-	cmd.SetErr(&stderr)
 
-	warnAfterReplace(cmd, "/repo/gpj."+bidi+"exe", indexer.Stats{AfterReplaceErr: errors.New("sync " + bidi + "failed")})
+	warnFullIndex(&stderr, "/repo/gpj."+bidi+"exe", indexer.Stats{
+		AfterReplaceErr:    errors.New("sync " + bidi + "failed"),
+		SweepErr:           errors.New("sweep " + bidi + "failed"),
+		PriorGenerationErr: errors.New("prior " + bidi + "failed"),
+	}, nil)
 
 	got := stderr.String()
-	if strings.Contains(got, bidi) || !strings.Contains(got, "gpj.<U+202E>exe") || !strings.Contains(got, "sync <U+202E>failed") {
-		t.Errorf("stderr = %q, want the path and the error with <U+202E> escapes and no raw U+202E", got)
+	if strings.Contains(got, bidi) || !strings.Contains(got, "gpj.<U+202E>exe") {
+		t.Errorf("stderr = %q, want the path with a <U+202E> escape and no raw U+202E", got)
+	}
+	for _, want := range []string{"sync <U+202E>failed", "sweep <U+202E>failed", "prior <U+202E>failed"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("stderr = %q, want %q", got, want)
+		}
 	}
 }

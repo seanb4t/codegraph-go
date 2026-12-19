@@ -185,6 +185,17 @@ type indexOutsideRootError struct{}
 
 func (indexOutsideRootError) Error() string { return indexOutsideRootMessage }
 
+// indexRootStoreMessage is the fixed, path-free text a browser caller gets
+// when the store of the index is the repository directory itself
+// (*indexdir.RootStoreError). The full error, with paths, goes to the
+// server's diagnostic stream.
+const indexRootStoreMessage = "The store of the index leads to the repository directory itself. Remove the link or point it at a directory inside the repository."
+
+// indexRootStoreError carries indexRootStoreMessage as its Error() text.
+type indexRootStoreError struct{}
+
+func (indexRootStoreError) Error() string { return indexRootStoreMessage }
+
 // symlinkInIndexMessage is the fixed, path-free text a browser caller gets
 // when a file in the index is a symbolic link (nofollow.ErrSymlink). The
 // full error, with paths, goes to the server's diagnostic stream.

@@ -326,7 +326,7 @@ func TestIndexSweepsScratch(t *testing.T) {
 	prefix := "store" + scratchSuffix
 	t.Run("a pending directory whose lock no process holds", func(t *testing.T) {
 		root, storeDir := indexedTree(t)
-		leftover := filepath.Join(filepath.Dir(storeDir), scratchdir.PendingPrefix(prefix)+"crashed")
+		leftover := filepath.Join(filepath.Dir(storeDir), scratchdir.PendingPrefix(prefix)+"123")
 		if err := os.MkdirAll(filepath.Join(leftover, stagingName), 0o755); err != nil {
 			t.Fatalf("mkdir: %v", err)
 		}
@@ -341,7 +341,7 @@ func TestIndexSweepsScratch(t *testing.T) {
 	})
 	t.Run("a directory whose lock the test holds", func(t *testing.T) {
 		root, storeDir := indexedTree(t)
-		live := filepath.Join(filepath.Dir(storeDir), prefix+"building")
+		live := filepath.Join(filepath.Dir(storeDir), prefix+"456")
 		if err := os.MkdirAll(filepath.Join(live, stagingName), 0o755); err != nil {
 			t.Fatalf("mkdir: %v", err)
 		}

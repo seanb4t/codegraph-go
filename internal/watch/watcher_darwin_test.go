@@ -42,6 +42,9 @@ func TestBatchPathsSkipsTheIndexBehindALink(t *testing.T) {
 		name   string
 		layout func(t *testing.T, root string)
 		index  []fsevents.Event
+		// kept are paths, relative to the root, whose events a watcher
+		// must still see.
+		kept []string
 	}{
 		{"a .codegraph link", func(t *testing.T, root string) {
 			mkdirs(t, filepath.Join(root, "cg-real", "store"))
@@ -50,19 +53,26 @@ func TestBatchPathsSkipsTheIndexBehindALink(t *testing.T) {
 			{Path: "cg-real", Flags: fsevents.ItemCreated | fsevents.ItemIsDir},
 			{Path: "cg-real/store/000001.log", Flags: fsevents.ItemModified},
 			{Path: "cg-real/store.swap", Flags: fsevents.ItemCreated},
-		}},
+		}, nil},
 		{"a store link", func(t *testing.T, root string) {
 			mkdirs(t, filepath.Join(root, ".codegraph"), filepath.Join(root, "store-real"))
 			symlinkT(t, filepath.Join("..", "store-real"), filepath.Join(root, ".codegraph", "store"))
+			mkdirs(t, filepath.Join(root, "store-real.scratch-123", "store"), filepath.Join(root, "store-real.scratch.pending-456"))
+			writeT(t, filepath.Join(root, "store-real.scratch-notes", "a.go"), "package a\n")
 		}, []fsevents.Event{
 			{Path: "store-real", Flags: fsevents.ItemCreated | fsevents.ItemIsDir},
 			{Path: "store-real/000001.log", Flags: fsevents.ItemModified},
 			{Path: "store-real.swap", Flags: fsevents.ItemCreated},
 			{Path: "store-real.write", Flags: fsevents.ItemModified},
-			{Path: "store-real.scratch-abc", Flags: fsevents.ItemCreated | fsevents.ItemIsDir},
-			{Path: "store-real.scratch-abc/store/000002.sst", Flags: fsevents.ItemCreated},
-			{Path: "store-real.scratch.pending-abc", Flags: fsevents.ItemCreated | fsevents.ItemIsDir},
-		}},
+			{Path: "store-real.scratch-123", Flags: fsevents.ItemCreated | fsevents.ItemIsDir},
+			{Path: "store-real.scratch-123/store/000002.sst", Flags: fsevents.ItemCreated},
+			{Path: "store-real.scratch.pending-456", Flags: fsevents.ItemCreated | fsevents.ItemIsDir},
+			// A scratch directory that a run removed.
+			{Path: "store-real.scratch-999/store/000003.sst", Flags: fsevents.ItemRemoved},
+			// Directories whose names only start like a scratch directory.
+			{Path: "store-real.scratch-notes/a.go", Flags: fsevents.ItemModified},
+			{Path: "store-real.scratch-gone/a.go", Flags: fsevents.ItemRemoved},
+		}, []string{"store-real.scratch-notes/a.go", "store-real.scratch-gone/a.go"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root, err := filepath.EvalSymlinks(t.TempDir())
@@ -84,6 +94,9 @@ func TestBatchPathsSkipsTheIndexBehindALink(t *testing.T) {
 			}
 			got := batchPaths(root, filter, batch)
 			want := []string{filepath.Join(root, "main.go"), filepath.Join(root, "store-real2.swap")}
+			for _, k := range tc.kept {
+				want = append(want, filepath.Join(root, k))
+			}
 			if !slices.Equal(got, want) {
 				t.Fatalf("batchPaths =\n  %q\nwant\n  %q", got, want)
 			}
@@ -167,6 +180,16 @@ func TestOpenSkipsTheIndexBehindAStoreLink(t *testing.T) {
 		t.Fatalf("Close: %v", err)
 	}
 	<-done
+}
+
+func writeT(t *testing.T, path, content string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func mkdirs(t *testing.T, dirs ...string) {

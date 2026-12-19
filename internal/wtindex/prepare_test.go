@@ -2,6 +2,7 @@ package wtindex
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -144,7 +145,9 @@ func TestPrepareCommonCase(t *testing.T) {
 	mainRoot, wt := worktreeFixture(t, map[string]string{"base.go": "package wt\n\nfunc Base() {}\n"})
 	writeFiles(t, wt, map[string]string{
 		"only.go": "package wt\n\nfunc OnlyHere() { Base() }\n",
-		filepath.Join(seedPrefix+"crashed", lockName): "",
+		filepath.Join(seedPrefix+"123", lockName):          "",
+		filepath.Join(seedPrefix+"123", ".gitignore"):      "*\n",
+		filepath.Join(seedPrefix+"123", storeDirName, "x"): "data",
 	})
 	mainStore := filepath.Join(mainRoot, indexDirName, storeDirName)
 	nodesBefore, edgesBefore := graphOf(t, mainStore)
@@ -159,8 +162,17 @@ func TestPrepareCommonCase(t *testing.T) {
 	if !hasNode(t, filepath.Join(wt, indexDirName, storeDirName), onlyHereID) {
 		t.Errorf("the worktree index has no OnlyHere")
 	}
-	if dirs := seedDirs(t, wt); len(dirs) != 0 {
-		t.Errorf("seed directories left in the worktree: %v", dirs)
+	// A directory at a worktree root with the name of a seed directory may
+	// be a person's, so Prepare leaves it and names it.
+	leftover := filepath.Join(wt, seedPrefix+"123")
+	if dirs := seedDirs(t, wt); !slices.Equal(dirs, []string{seedPrefix + "123"}) {
+		t.Errorf("seed directories in the worktree: %v, want only the old one", dirs)
+	}
+	if !exists(t, filepath.Join(leftover, storeDirName, "x")) {
+		t.Errorf("Prepare removed a file of the old seed directory")
+	}
+	if b.Warnings.SweepErr == nil || !strings.Contains(b.Warnings.SweepErr.Error(), leftover) {
+		t.Errorf("Build.Warnings.SweepErr = %v, want an error that names %s", b.Warnings.SweepErr, leftover)
 	}
 	nodesAfter, edgesAfter := graphOf(t, mainStore)
 	if !slices.Equal(nodesBefore, nodesAfter) || !slices.Equal(edgesBefore, edgesAfter) {
@@ -319,7 +331,7 @@ func TestPrepareCancelled(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
-	if _, err := Prepare(ctx, wt, mainRoot, testLimits); err != context.Canceled {
+	if _, err := Prepare(ctx, wt, mainRoot, testLimits); !errors.Is(err, context.Canceled) {
 		t.Fatalf("Prepare error = %v; want context.Canceled", err)
 	}
 	if exists(t, filepath.Join(wt, indexDirName)) {

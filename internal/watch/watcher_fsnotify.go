@@ -43,8 +43,8 @@ type Watcher struct {
 // to the watch set. So vendor/, dot-prefixed directories and the parts of
 // the index are never watched, the same exclusion that discovery applies.
 // Run drops the events of the other parts of the index, such as the lock
-// files beside the store. An index of root that leads outside root gives
-// an error that wraps indexdir.ErrOutsideRoot.
+// files beside the store. An index that Resolve refuses, such as one that
+// leads outside root, gives an error that wraps indexdir.ErrIndexRefused.
 func Open(root string) (*Watcher, error) {
 	filter, err := discover.NewDirFilter(root)
 	if err != nil {

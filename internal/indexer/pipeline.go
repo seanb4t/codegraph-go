@@ -83,6 +83,19 @@ type Stats struct {
 	// graph, so this error does not fail the run. Nil means that every
 	// such step worked.
 	AfterReplaceErr error
+
+	// SweepErr is the error of the clean-up of the scratch directories that
+	// an earlier run may have left, which a full index does before it
+	// builds. It names each directory that stays. In a real .codegraph
+	// directory the full index removes a leftover, so a directory there
+	// stays only when it could not be removed. Anywhere else, such as beside
+	// a store that a link moved, a full index removes nothing and names each
+	// directory that has the name of a scratch directory and that no live
+	// process holds. The run goes on either way, because a leftover does not
+	// change the store. A run that fails after the clean-up returns the
+	// stats with SweepErr set, so a command can report it as well. Nil means
+	// that nothing stays.
+	SweepErr error
 }
 
 // Run is a full index of the repository at repoRoot into the store at

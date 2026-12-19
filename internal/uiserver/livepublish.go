@@ -97,13 +97,13 @@ type liveSignature struct {
 // classifyOpenError's own discipline) — a re-index in flight is exactly
 // when the store is locked, and escalating that into an event would
 // defeat the point of live push at the one moment it matters most.
-// indexdir.ErrOutsideRoot and nofollow.ErrSymlink are the other
+// indexdir.ErrIndexRefused and nofollow.ErrSymlink are the other
 // exceptions: publishing "not initialized" would hide the refusal, which
 // GetStatus reports.
 func computeChange(ctx context.Context, repoPath string, prev liveSignature, prevValid bool) (liveSignature, *uiv1.WatchGraphEvent, bool) {
 	eng, closer, err := openEngine(repoPath)
 	if err != nil {
-		if errors.Is(err, graphstore.ErrStoreLocked) || errors.Is(err, indexdir.ErrOutsideRoot) || errors.Is(err, nofollow.ErrSymlink) {
+		if errors.Is(err, graphstore.ErrStoreLocked) || errors.Is(err, indexdir.ErrIndexRefused) || errors.Is(err, nofollow.ErrSymlink) {
 			// T-06-12: soft outcome, never a crash, never a publish. The
 			// caller (changeDetector.check) treats changed=false as
 			// "leave my retained state exactly as it was" — returning

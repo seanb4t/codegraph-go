@@ -39,6 +39,10 @@ func indexDirs(root string) (codegraphDir string, paths indexdir.Paths, err erro
 	return filepath.Join(root, codegraphDirName), paths, nil
 }
 
+// runFullIndex is indexer.Run. A test replaces it to give `init` the stats
+// of a full index that left directories, which a fresh .codegraph cannot hold.
+var runFullIndex = indexer.Run
+
 // newInitCmd builds the `codegraph init` command: creates .codegraph/
 // (with its Pebble store subdirectory, D-01b) and runs a full
 // from-scratch index in one step (INDX-01). If .codegraph/ already exists
@@ -83,15 +87,15 @@ func newInitCmd() *cobra.Command {
 			// runs even if indexer.Run errors.
 			defer startProgress(quiet, "indexing")()
 
-			stats, err := indexer.Run(root, storeDir, indexer.Options{
+			stats, err := runFullIndex(root, storeDir, indexer.Options{
 				Workers: workers,
 				Verbose: verbose,
 				Quiet:   quiet,
 			})
+			warnFullIndex(cmd.ErrOrStderr(), storeDir, stats, err)
 			if err != nil {
 				return err
 			}
-			warnAfterReplace(cmd, storeDir, stats)
 			// D-11: resolve colour ONCE for this RunE and thread it through
 			// both print helpers below — printSummaryMode and
 			// printWatchFallbackAdvisory each used to call resolveColor

@@ -887,7 +887,7 @@ func BuildServer(hasIndex bool, companions map[string]bool, repoPath, startPath 
 				toolCount.Store(0)
 				hasCatalog = false
 			}
-		case errors.Is(err, indexdir.ErrOutsideRoot):
+		case errors.Is(err, indexdir.ErrIndexRefused):
 			// Permanent until the link changes. The catalog stays as it
 			// is, so each tool call returns the refusal.
 			if !reportedOutside && cfg.sessionLog != nil {

@@ -405,6 +405,32 @@ func TestOpenEngineSubdirIndexSymlinkMustStayInItsDirectory(t *testing.T) {
 	}
 }
 
+// TestOpenEngineStoreLinkedToTheRepoRootIsRejected covers a store that is a
+// link to the directory that holds the index. The call is refused with a
+// message about the index, and no file appears beside the repository.
+func TestOpenEngineStoreLinkedToTheRepoRootIsRejected(t *testing.T) {
+	dir := copyFixture(t)
+	if err := os.Mkdir(filepath.Join(dir, ".codegraph"), 0o755); err != nil {
+		t.Fatalf("mkdir .codegraph: %v", err)
+	}
+	if err := os.Symlink("..", filepath.Join(dir, ".codegraph", "store")); err != nil {
+		t.Fatalf("symlink the store: %v", err)
+	}
+
+	s := BuildServer(true, map[string]bool{"status": true}, dir, dir)
+	result := callTool(t, s, "codegraph_status", map[string]any{"path": dir})
+	if !result.IsError {
+		t.Fatal("codegraph_status with a store that is the repo root: expected an error result, got success")
+	}
+	if text := resultText(t, result); !strings.Contains(text, "the index of path") || !strings.Contains(text, "is refused") {
+		t.Fatalf("error = %q, want the message that the index of the path is refused", text)
+	}
+	entries, err := os.ReadDir(filepath.Dir(dir))
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("the parent of the repository holds %d entries (err %v), want only the repository", len(entries), err)
+	}
+}
+
 // TestOpenEngineIndexSymlinkToStorelessDirIsRejected covers a .codegraph
 // symlink that leads to an outside directory with no store in it. The
 // resolver accepts any .codegraph that is a directory, and the open would

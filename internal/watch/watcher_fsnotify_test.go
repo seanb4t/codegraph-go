@@ -169,9 +169,12 @@ func TestOpenSkipsTheIndexBehindAStoreLink(t *testing.T) {
 
 	root := t.TempDir()
 	storeReal := filepath.Join(root, "store-real")
-	scratch := filepath.Join(root, "store-real.scratch-abc", "store")
+	scratch := filepath.Join(root, "store-real.scratch-123", "store")
+	notes := filepath.Join(root, "store-real.scratch-notes")
+	shaped := filepath.Join(root, "store-real.scratch-456")
+	removed := filepath.Join(root, "store-real.scratch-removed")
 	pkg := filepath.Join(root, "pkg")
-	for _, d := range []string{filepath.Join(root, ".codegraph"), storeReal, scratch, pkg} {
+	for _, d := range []string{filepath.Join(root, ".codegraph"), storeReal, scratch, notes, shaped, removed, pkg} {
 		if err := os.MkdirAll(d, 0o755); err != nil {
 			t.Fatalf("MkdirAll: %v", err)
 		}
@@ -192,7 +195,13 @@ func TestOpenSkipsTheIndexBehindAStoreLink(t *testing.T) {
 	if !watched[root] || !watched[pkg] {
 		t.Fatalf("root or pkg not watched; watch list: %v", w.fsw.WatchList())
 	}
-	for _, d := range []string{storeReal, filepath.Dir(scratch), scratch} {
+	// A directory whose name only starts like a scratch directory is source.
+	for _, d := range []string{notes, removed} {
+		if !watched[d] {
+			t.Errorf("%s is not watched, but it is a directory of the repository", d)
+		}
+	}
+	for _, d := range []string{storeReal, filepath.Dir(scratch), scratch, shaped} {
 		if watched[d] {
 			t.Errorf("%s watched, but it is a part of the index", d)
 		}
@@ -223,6 +232,15 @@ func TestOpenSkipsTheIndexBehindAStoreLink(t *testing.T) {
 			t.Fatalf("the event of %s reached the debouncer", lock)
 		}
 		_, seen = paths[source]
+	}
+
+	// The event of the removal of a directory whose name only starts like a
+	// scratch directory reaches the debouncer, though the path is gone.
+	if err := os.Remove(removed); err != nil {
+		t.Fatalf("Remove: %v", err)
+	}
+	for seen := false; !seen; {
+		_, seen = waitFlush(t, flushed, 2*time.Second)[removed]
 	}
 
 	cancel()

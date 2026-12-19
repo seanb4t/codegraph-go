@@ -86,7 +86,7 @@ func TestNewestSourceMtimeSkipsTheIndexBehindALink(t *testing.T) {
 	if err := os.Chtimes(source, old, old); err != nil {
 		t.Fatal(err)
 	}
-	for _, f := range []string{"store-real/000001.log", "store-real.swap", "store-real.write", "store-real.scratch-abc/store/000002.sst"} {
+	for _, f := range []string{"store-real/000001.log", "store-real.swap", "store-real.write", "store-real.scratch-123/store/000002.sst"} {
 		path := filepath.Join(root, f)
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			t.Fatal(err)

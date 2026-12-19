@@ -1,0 +1,3 @@
+kind: Fixes
+body: codegraph serve now prints the warnings of the sync that indexes a linked worktree, such as scratch directories that the sync left, as it already did for a full index of the worktree.
+time: 2026-12-19T12:58:07.461974-05:00
