@@ -2282,7 +2282,7 @@ THE SOFTWARE.
 
 ----------------------------------------
 
-github.com/klauspost/compress/internal v1.18.7 (BSD-3-Clause)
+github.com/klauspost/compress/internal v1.20.2 (BSD-3-Clause)
 
 Copyright (c) 2012 The Go Authors. All rights reserved.
 Copyright (c) 2019 Klaus Post. All rights reserved.
@@ -2591,7 +2591,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ----------------------------------------
 
-github.com/klauspost/compress/s2 v1.18.7 (BSD-3-Clause)
+github.com/klauspost/compress/s2 v1.20.2 (BSD-3-Clause)
 
 Copyright (c) 2011 The Snappy-Go Authors. All rights reserved.
 Copyright (c) 2019 Klaus Post. All rights reserved.
