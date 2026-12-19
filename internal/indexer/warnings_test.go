@@ -6,6 +6,8 @@ import (
 	"reflect"
 	"slices"
 	"testing"
+
+	"pgregory.net/rapid"
 )
 
 func TestLeavesSplitsOnlyAJoin(t *testing.T) {
@@ -30,6 +32,47 @@ func TestLeavesSplitsOnlyAJoin(t *testing.T) {
 		if !slices.Equal(got, tc.want) {
 			t.Errorf("%s: Leaves = %q, want %q", tc.name, got, tc.want)
 		}
+	}
+}
+
+// TestLeavesReturnsTheLeafTextsOfAnyJoin draws a tree of errors.Join nodes,
+// fmt.Errorf wrappers of two errors and plain errors with any text. Leaves
+// must return the text of each join leaf, in order, and keep a wrapper or a
+// text with a newline whole.
+func TestLeavesReturnsTheLeafTextsOfAnyJoin(t *testing.T) {
+	rapid.Check(t, func(t *rapid.T) {
+		err, want := drawErrorTree(t, 0)
+		var got []string
+		for _, e := range Leaves(err) {
+			got = append(got, e.Error())
+		}
+		if !slices.Equal(got, want) {
+			t.Fatalf("Leaves(%q) = %q, want %q", err.Error(), got, want)
+		}
+	})
+}
+
+// drawErrorTree returns an error and the texts that Leaves must return for it.
+func drawErrorTree(t *rapid.T, depth int) (error, []string) {
+	kind := rapid.IntRange(0, 2).Draw(t, "kind")
+	switch {
+	case depth >= 3 || kind == 0:
+		text := rapid.String().Draw(t, "text")
+		return errors.New(text), []string{text}
+	case kind == 1:
+		a, _ := drawErrorTree(t, depth+1)
+		b, _ := drawErrorTree(t, depth+1)
+		wrapped := fmt.Errorf("%w: %w", a, b)
+		return wrapped, []string{wrapped.Error()}
+	default:
+		var children []error
+		var want []string
+		for range rapid.IntRange(1, 3).Draw(t, "children") {
+			child, leaves := drawErrorTree(t, depth+1)
+			children = append(children, child)
+			want = append(want, leaves...)
+		}
+		return errors.Join(children...), want
 	}
 }
 
