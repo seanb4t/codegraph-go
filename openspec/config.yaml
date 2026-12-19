@@ -51,6 +51,8 @@ rules:
 operations:
   apply:
     guidance:
+      - When the work starts, set the board status of the change's issue to In
+        progress. Do not start a change whose issue an open issue blocks
       - After the last task outside the post-merge group, and before the change
         merges, run /sb-agent-skills:openspec-review <change> implementation and
         treat changes-requested as a blocker
@@ -58,6 +60,8 @@ operations:
     guidance:
       - Archive only with an implementation-phase review.md whose verdict is not
         changes-requested; the gate of the plugin refuses otherwise
+      - After the pull request with the archive merges, run the tracking-audit
+        skill
 
 lifecycle:
   actions:
