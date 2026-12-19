@@ -1,3 +1,0 @@
-kind: Fixes
-body: A full index now deletes leftover scratch directories only inside a real .codegraph directory, so it no longer deletes a user directory that has a scratch-like name; beside a linked store, in a linked .codegraph, and for old .codegraph.seed-N directories in a worktree root it leaves the directories and names them in a warning, and a directory whose name only starts like a scratch name, such as store-real.scratch-notes, is now indexed instead of skipped.
-time: 2026-11-18T21:09:52.585983-05:00
