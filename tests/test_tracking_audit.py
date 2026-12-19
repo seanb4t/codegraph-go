@@ -171,6 +171,14 @@ class Reading(unittest.TestCase):
             with self.subTest(len(rows)), self.assertRaises(audit.AuditError):
                 audit.complete("issues", rows)
 
+    def test_the_dependency_dashboard_is_no_issue_of_the_audit(self):
+        def row(n, *labels):
+            return {"number": n, "state": "OPEN", "milestone": None,
+                    "labels": [{"name": name} for name in labels]}
+
+        rows = [row(1, "bug"), row(2, "dependency-dashboard", "needs-triage")]
+        self.assertEqual(audit.parse_issues(rows), [issue(1)])
+
     def test_the_plans_of_a_whole_answer(self):
         self.assertEqual(
             audit.parse_plans(plans_answer()),

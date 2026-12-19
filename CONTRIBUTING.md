@@ -266,6 +266,10 @@ The [codegraph-go board](https://github.com/users/seanb4t/projects/4) holds the
 status, the priority and the order of every open issue. The issue states the
 problem, and OpenSpec holds the content of the change.
 
+The Renovate Dependency Dashboard is not a work item. Renovate gives it the
+`dependency-dashboard` label, the board's auto-add filter leaves it out, and the
+audit skips it.
+
 ### Status
 
 | Status | Meaning | Set by |
