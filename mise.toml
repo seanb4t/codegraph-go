@@ -5,9 +5,9 @@
 [tools]
 # The `go` line of go.mod must not exceed this toolchain.
 go = "1.26.12"
-node = "24.22.1"
+node = "24.22.3"
 pnpm = "11.23.0"
-uv = "0.13.5"
+uv = "0.13.16"
 task = "3.52.0"
 goreleaser = "2.17.1"
 "go:golang.org/x/vuln/cmd/govulncheck" = "1.6.0"
@@ -22,19 +22,19 @@ actionlint = "1.7.12"
 zizmor = "1.31.1"
 buf = "1.72.0"
 # Must equal go.mod's google.golang.org/protobuf version (TestProtocGenGoMatchesProtobufRuntime).
-protoc-gen-go = "1.36.11"
+protoc-gen-go = "1.36.12"
 "go:connectrpc.com/connect/cmd/protoc-gen-connect-go" = "1.20.0"
-cosign = "3.1.4"
+cosign = "3.1.6"
 syft = "1.55.0"
 # The linux cross-compile C toolchain (`zig cc`); linux-cross-canary.yml proves this version.
-zig = "0.15.1"
+zig = "0.15.2"
 # hk.pkl imports the hk package at the same version.
 hk = "2.5.0"
 # `openspec update` writes the /opsx:* commands and openspec-* skills for the CLI version that
 # runs it. Run it after a bump and commit what it writes.
 "npm:@fission-ai/openspec" = "2.4.1"
 # Reference tools for `task eval:semantic`. They run in development and CI only and never ship.
-"github:scip-code/scip-go" = "0.2.9"
+"github:scip-code/scip-go" = "v0.2.10"
 "github:scip-code/scip" = "0.10.0"
 "npm:@sourcegraph/scip-typescript" = "0.5.2"
 java = "temurin-25.0.5+8.0.LTS"
