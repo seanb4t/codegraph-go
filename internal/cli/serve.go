@@ -7,7 +7,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 	"time"
 
@@ -137,19 +136,16 @@ func servePrepareIndex(ctx context.Context, start string, optOut bool, lim wtind
 	return indexRoot, confineRoot, hasIndex, nil, err
 }
 
-// warnWorktreeFailure prints the line that says why no index was made for
-// the worktree at worktree, and that the index in using stays in use. The
-// paths and the text of the error go through the display sanitizer, and an
-// error that joins several errors prints them on that one line, apart with
-// "; ". Then it prints one warning for each seed directory that Prepare found
-// and did not remove (sweepErr).
+// warnWorktreeFailure prints a line that says why no index was made for the
+// worktree at worktree, and that the index in using stays in use: one line
+// for each error that err joins. The paths and the text of the error go
+// through the display sanitizer. Then it prints one warning for each seed
+// directory that Prepare found and did not remove (sweepErr).
 func warnWorktreeFailure(stderr io.Writer, worktree, using string, err, sweepErr error) {
-	var causes []string
 	for _, e := range indexer.Leaves(err) {
-		causes = append(causes, sanitizePathForDisplay(e.Error()))
+		fmt.Fprintf(stderr, "codegraph serve: could not make an index for the worktree %s, using the index in %s: %s\n",
+			sanitizePathForDisplay(worktree), sanitizePathForDisplay(using), sanitizePathForDisplay(e.Error()))
 	}
-	fmt.Fprintf(stderr, "codegraph serve: could not make an index for the worktree %s, using the index in %s: %s\n",
-		sanitizePathForDisplay(worktree), sanitizePathForDisplay(using), strings.Join(causes, "; "))
 	warnFullIndex(stderr, filepath.Join(worktree, indexdir.Name, indexdir.StoreName), indexer.Stats{SweepErr: sweepErr}, err)
 }
 

@@ -478,6 +478,18 @@ func TestServePrepareIndexWarnsWhenPrepareFails(t *testing.T) {
 	}
 }
 
+func TestWarnWorktreeFailurePrintsEachCauseOnItsOwnLine(t *testing.T) {
+	var stderr bytes.Buffer
+
+	warnWorktreeFailure(&stderr, "/wt", "/main", errors.Join(errors.New("first cause"), errors.New("second cause")), nil)
+
+	prefix := "codegraph serve: could not make an index for the worktree /wt, using the index in /main: "
+	want := prefix + "first cause\n" + prefix + "second cause\n"
+	if stderr.String() != want {
+		t.Errorf("stderr = %q, want %q", stderr.String(), want)
+	}
+}
+
 // TestServeWatchStartWarnsWhenAPendingBuildFails is the same check for a
 // pending build that Finish cannot place.
 func TestServeWatchStartWarnsWhenAPendingBuildFails(t *testing.T) {
