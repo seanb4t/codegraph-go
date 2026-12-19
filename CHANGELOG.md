@@ -1,5 +1,17 @@
 # Changelog
 
+## [v0.20.1](https://github.com/seanb4t/codegraph-go/releases/tag/v0.20.1) — 2026-12-19
+
+### Fixes
+
+- A full index now deletes leftover scratch directories only inside a real .codegraph directory, so it no longer deletes a user directory that has a scratch-like name; beside a linked store, in a linked .codegraph, and for old .codegraph.seed-N directories in a worktree root it leaves the directories and names them in a warning, and a directory whose name only starts like a scratch name, such as store-real.scratch-notes, is now indexed instead of skipped.
+- A store link that leads to the repository root is now refused before any command creates a lock file in the parent of the repository.
+- codegraph serve now prints the warnings of the sync that indexes a linked worktree, such as scratch directories that the sync left, as it already did for a full index of the worktree.
+
+### Dependencies
+
+- Build with Go 1.26.12 and update golang.org/x/net, go-openapi/swag and Vite to fix known vulnerabilities in net/http, mime/multipart, x/net, swag/yamlutils and Vite.
+
 ## [v0.20.0](https://github.com/seanb4t/codegraph-go/releases/tag/v0.20.0) — 2026-12-02
 
 ### Features
