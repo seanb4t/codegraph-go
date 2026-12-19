@@ -43,11 +43,16 @@ PLANS = """
 query($owner: String!, $name: String!) {
   repository(owner: $owner, name: $name) {
     issues(first: 50, states: OPEN, labels: ["kind:plan"]) {
+      pageInfo { hasNextPage }
       nodes {
         number
         milestone { title }
         subIssues(first: 100) {
-          nodes { number blockedBy(first: 50) { nodes { state } } }
+          pageInfo { hasNextPage }
+          nodes {
+            number
+            blockedBy(first: 50) { pageInfo { hasNextPage } nodes { state } }
+          }
         }
       }
     }
@@ -177,7 +182,8 @@ def change_gaps(changes: list[Change], issues: list[Issue], board: dict[int, Ite
             if still_open:
                 gaps.append(f"archived-issue-open {change.name} {refs(still_open)}")
         elif not still_open:
-            gaps.append(f"change-issue-closed {change.name} {refs(change.issues)}")
+            if not unknown:
+                gaps.append(f"change-issue-closed {change.name} {refs(change.issues)}")
         elif change.started and not any(
             board.get(n, Item()).status in ACTIVE for n in still_open
         ):
@@ -242,17 +248,29 @@ def parse_board(rows: list[dict]) -> dict[int, Item]:
     }
 
 
+def whole(name: str, connection: dict) -> list[dict]:
+    """The nodes of a GraphQL connection, when it holds no further page."""
+    if connection["pageInfo"]["hasNextPage"]:
+        raise AuditError(f"GitHub cut the {name} at one page, so some can be missing")
+    return connection["nodes"]
+
+
 def parse_plans(data: dict) -> list[Plan]:
+    repository = (data.get("data") or {}).get("repository")
+    if data.get("errors") or repository is None:
+        raise AuditError(f"GitHub did not answer the plans query: {data.get('errors')}")
     return [
         Plan(
             node["number"],
             (node["milestone"] or {}).get("title"),
             {
-                sub["number"]: any(b["state"] == "OPEN" for b in sub["blockedBy"]["nodes"])
-                for sub in node["subIssues"]["nodes"]
+                sub["number"]: any(
+                    b["state"] == "OPEN" for b in whole("blockers", sub["blockedBy"])
+                )
+                for sub in whole("sub-issues", node["subIssues"])
             },
         )
-        for node in data["data"]["repository"]["issues"]["nodes"]
+        for node in whole("plans", repository["issues"])
     ]
 
 
@@ -277,7 +295,8 @@ def main() -> int:
         plans = parse_plans(
             gh("api", "graphql", "-f", f"query={PLANS}", "-F", f"owner={owner}", "-F", f"name={name}")
         )
-    except (AuditError, OSError, subprocess.CalledProcessError, json.JSONDecodeError) as err:
+    except (AuditError, OSError, subprocess.CalledProcessError, json.JSONDecodeError,
+            KeyError, TypeError) as err:
         print(f"tracking-audit: {err}", file=sys.stderr)
         return 2
 

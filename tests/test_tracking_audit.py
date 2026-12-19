@@ -26,6 +26,17 @@ def issue(n, *labels, is_open=True, milestone=None):
     return Issue(n, is_open, frozenset(labels or ("bug",)), milestone)
 
 
+def page(*nodes):
+    return {"pageInfo": {"hasNextPage": False}, "nodes": list(nodes)}
+
+
+def plans_answer():
+    blocked = {"number": 1, "blockedBy": page({"state": "OPEN"}, {"state": "CLOSED"})}
+    free = {"number": 2, "blockedBy": page({"state": "CLOSED"})}
+    plan = {"number": 10, "milestone": {"title": "M1"}, "subIssues": page(blocked, free)}
+    return {"data": {"repository": {"issues": page(plan)}}}
+
+
 class Board(unittest.TestCase):
     def test_an_issue_that_agrees_with_the_board_is_no_gap(self):
         issues = [issue(1), issue(2, is_open=False)]
@@ -121,6 +132,13 @@ class Changes(unittest.TestCase):
             ["change-no-proposal a", "change-no-issue b", "change-unknown-issue c #7"],
         )
 
+    def test_an_active_change_with_only_unknown_issues_is_one_gap(self):
+        changes = [Change("a", False, issues=(7,)), Change("b", False, issues=(1, 7))]
+        self.assertEqual(
+            audit.change_gaps(changes, [issue(1, is_open=False)], {}),
+            ["change-unknown-issue a #7", "change-unknown-issue b #7"],
+        )
+
 
 class Reading(unittest.TestCase):
     def test_every_issue_of_the_issue_line_and_no_other(self):
@@ -152,6 +170,24 @@ class Reading(unittest.TestCase):
         for rows in ([], [{}] * audit.LIMIT):
             with self.subTest(len(rows)), self.assertRaises(audit.AuditError):
                 audit.complete("issues", rows)
+
+    def test_the_plans_of_a_whole_answer(self):
+        self.assertEqual(
+            audit.parse_plans(plans_answer()),
+            [Plan(10, "M1", {1: True, 2: False})],
+        )
+
+    def test_a_failed_or_cut_plans_answer_is_an_error(self):
+        failed = {"data": None, "errors": [{"message": "rate limited"}]}
+        cut_plans = plans_answer()
+        cut_plans["data"]["repository"]["issues"]["pageInfo"]["hasNextPage"] = True
+        cut_subs = plans_answer()
+        cut_subs["data"]["repository"]["issues"]["nodes"][0]["subIssues"]["pageInfo"][
+            "hasNextPage"
+        ] = True
+        for name, data in {"failed": failed, "plans": cut_plans, "subs": cut_subs}.items():
+            with self.subTest(name), self.assertRaises(audit.AuditError):
+                audit.parse_plans(data)
 
     def test_the_board_holds_only_issues_of_this_repository(self):
         rows = [
