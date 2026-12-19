@@ -1,9 +1,9 @@
 ---
 verdict: approve
 phase: implementation
-reviewed_at: 2026-12-19T18:11:55+00:00
-head: 18b18ce3aeae3d42be8c8dbfe23fa72b318a85ac
-round: 6
+reviewed_at: 2026-12-19T18:44:09+00:00
+head: 189466e31367e2315fa458d0709e85bc8e4560ee
+round: 7
 next_id: 27
 lenses:
   spec-lint: not-applicable
@@ -46,6 +46,7 @@ None.
 | 4 | implementation | follow-up | 6453694d32030b3e378d3999129d9f7439ccbfa9 | 0eaf1e434840918ccb021466e8529806b42bea513394ace1c6b1b7edb7daa239 |  | approve-with-notes | 0 | 2 | 1 | 5 |  |
 | 5 | implementation | follow-up | 966f2f1f68578e3e125304fd4fc62ea13766b198 | b6ed0d74455b04db7e052d8a7f80f2ed2e0054b927d0e13fb545293dc8dfb3fc |  | approve-with-notes | 0 | 2 | 0 | 1 |  |
 | 6 | implementation | pass | 18b18ce3aeae3d42be8c8dbfe23fa72b318a85ac | b6ed0d74455b04db7e052d8a7f80f2ed2e0054b927d0e13fb545293dc8dfb3fc | 15bdbec1e5aa | approve | 0 | 0 | 0 | 0 |  |
+| 7 | implementation | pass | 189466e31367e2315fa458d0709e85bc8e4560ee | 2e9fdcd226fcd8d5c01d346dba413db847b2d5ea6f8243ac76c9263e8dcc0876 | 2779abfaf9aa | approve | 0 | 0 | 0 | 0 |  |
 
 ## Judge
 
@@ -55,22 +56,26 @@ judge: 0 questions, 0.000 USD
 
 | requirement | grade | evidence | reason | round |
 |---|---|---|---|---|
-| A full index leaves no scratch data | MET | internal/indexer/fullindex.go:157 — "stats.SweepErr = scratchdir.Sweep(parent, scratchPrefix, scratchParent(repoRoot, parent))"; internal/indexer/fullindex.go:168 — "removeErr := scratch.Remove()"; internal/indexer/fullindex.go:636 — "if err != nil \|\| !os.SameFile(dir, holder) {"; internal/scratchdir/scratchdir.go:246 — "if scope == PrivateParent {"; internal/scratchdir/scratchdir.go:278 — "return fmt.Errorf("codegraph did not remove %s, which has the name of a scratch directory: remove it by hand if it is no"; internal/scratchdir/scratchdir.go:110 — "return err == nil && strconv.FormatUint(n, 10) == digits"; internal/indexdir/filter.go:117 — "scratchdir.IsName(name, store+ScratchSuffix)"; internal/wtindex/seeddir.go:67 — "return scratchdir.Sweep(root, seedPrefix, scratchdir.SharedParent)"; internal/indexer/warnings.go:28 — "for _, e := range Leaves(s.SweepErr) {"; internal/cli/index.go:76 — "warnFullIndex(cmd.ErrOrStderr(), storeDir, stats, err)"; internal/indexer/fullindex_fail_test.go:260 — "if left := scratchDirs(t, storeDir); len(left) != 0 {"; internal/indexer/fullindex_fail_test.go:161 — "if left := scratchDirs(t, storeDir); len(left) != 0 {"; internal/indexer/fullindex_fail_test.go:338 — "if _, err := os.Lstat(leftover); !errors.Is(err, os.ErrNotExist) {"; internal/indexer/fullindex_fail_test.go:359 — "if _, err := os.Lstat(path); err != nil {"; internal/indexer/livestore_test.go:154 — "for name, want := range map[string]int{"Notes": 1, "Pending": 1, "Shaped": 0} {"; internal/indexer/livestore_test.go:192 — "if stats.SweepErr == nil \|\| !strings.Contains(stats.SweepErr.Error(), filepath.Dir(mine)) {"; internal/cli/scratch_warning_test.go:118 — "for _, want := range []string{"warning: codegraph did not remove " + shaped + ", which has the name of a scratch directo" |  | 6 |
-| A store that is the repository directory is refused | MET | internal/indexdir/indexdir.go:95 — "if store == rootReal {"; internal/indexdir/indexdir.go:61 — "the directory that holds the index, and not to a directory inside it: remove the link or point it inside that directory""; internal/indexdir/indexdir.go:66 — "return target == ErrIndexRefused"; internal/query/resolve.go:149 — "if _, err := indexdir.Resolve(dir); err != nil {"; internal/daemon/daemon.go:219 — "paths, err := indexdir.Resolve(abs)"; internal/cli/init.go:35 — "paths, err = indexdir.Resolve(root)"; internal/cli/index_confine_test.go:235 — "if !errors.Is(err, indexdir.ErrIndexRefused) {"; internal/cli/index_confine_test.go:239 — "if readErr != nil \|\| len(entries) != 1 {"; internal/cli/serve_test.go:116 — "if !errors.Is(err, indexdir.ErrIndexRefused) {"; internal/indexdir/indexdir_test.go:29 — "if !strings.HasSuffix(err.Error(), "remove the link or point it inside that directory") {" |  | 6 |
+| A full index leaves no scratch data | MET | internal/indexer/fullindex.go:157 — "stats.SweepErr = scratchdir.Sweep(parent, scratchPrefix, scratchParent(repoRoot, parent))"; internal/indexer/fullindex.go:168 — "removeErr := scratch.Remove()"; internal/indexer/fullindex.go:631 — "dir, err := os.Lstat(filepath.Join(repoRoot, indexdir.Name))"; internal/scratchdir/scratchdir.go:404 — "case state == lockHeld:"; internal/indexer/fullindex_fail_test.go:260 — "if left := scratchDirs(t, storeDir); len(left) != 0 {"; internal/indexer/fullindex_fail_test.go:161 — "if left := scratchDirs(t, storeDir); len(left) != 0 {"; internal/indexer/fullindex_fail_test.go:338 — "if _, err := os.Lstat(leftover); !errors.Is(err, os.ErrNotExist) {"; internal/indexer/fullindex_fail_test.go:359 — "if _, err := os.Lstat(path); err != nil {"; internal/indexer/livestore_test.go:285 — "if got := scratchParent(root, holder); got != tc.want {" |  | 7 |
+| A full index removes nothing in another directory | MET | internal/indexer/fullindex.go:636 — "if err != nil \|\| !os.SameFile(dir, holder) {"; internal/scratchdir/scratchdir.go:249 — "errs = append(errs, reportShared(path, pending))"; internal/scratchdir/scratchdir.go:278 — "return fmt.Errorf("codegraph did not remove %s, which has the name of a scratch directory: remove it by hand if it is no"; internal/cli/index.go:76 — "warnFullIndex(cmd.ErrOrStderr(), storeDir, stats, err)"; internal/cli/scratch_warning_test.go:118 — "for _, want := range []string{"warning: codegraph did not remove " + shaped + ", which has the name of a scratch directo"; internal/indexer/livestore_test.go:192 — "if stats.SweepErr == nil \|\| !strings.Contains(stats.SweepErr.Error(), filepath.Dir(mine)) {"; internal/indexer/livestore_test.go:139 — "if data, err := os.ReadFile(path); err != nil \|\| string(data) != content {" |  | 7 |
+| A worktree index leaves old seed directories | MET | internal/wtindex/seeddir.go:67 — "return scratchdir.Sweep(root, seedPrefix, scratchdir.SharedParent)"; internal/wtindex/wtindex.go:103 — "warnings := indexer.Stats{SweepErr: sweep(worktreeRoot)}"; internal/indexer/warnings.go:28 — "for _, e := range Leaves(s.SweepErr) {"; internal/cli/serve.go:134 — "warnWorktreeBuild(stderr, b)"; internal/cli/scratch_warning_test.go:210 — "if !strings.Contains(stderr.String(), "warning: codegraph did not remove "+old+", which has the name of a scratch direct"; internal/cli/scratch_warning_test.go:213 — "if _, err := os.Stat(filepath.Join(old, ".lock")); err != nil {"; internal/wtindex/prepare_test.go:171 — "if !exists(t, filepath.Join(leftover, storeDirName, "x")) {" |  | 7 |
+| A scratch name has an exact shape | MET | internal/scratchdir/scratchdir.go:110 — "return err == nil && strconv.FormatUint(n, 10) == digits"; internal/indexdir/filter.go:117 — "scratchdir.IsName(name, store+ScratchSuffix)"; internal/indexer/livestore_test.go:154 — "for name, want := range map[string]int{"Notes": 1, "Pending": 1, "Shaped": 0} {"; internal/indexdir/filter_test.go:37 — "{"store-real.scratch-notes", false},"; internal/indexer/discover/dirfilter_test.go:118 — "want := []string{"main.go", "store-real.scratch-012/c.go", "store-real.scratch-notes/a.go", "store-real.scratch.pending-"; internal/scratchdir/scratchdir_test.go:131 — "if got := IsName(testPrefix+s, testPrefix); got != want {" |  | 7 |
+| A store that is the repository directory is refused | MET | internal/indexdir/indexdir.go:95 — "if store == rootReal {"; internal/indexdir/indexdir.go:96 — "return Paths{}, &RootStoreError{Link: link, Root: rootReal}"; internal/indexdir/indexdir.go:61 — "the directory that holds the index, and not to a directory inside it: remove the link or point it inside that directory"; internal/query/resolve.go:149 — "if _, err := indexdir.Resolve(dir); err != nil {"; internal/cli/init.go:35 — "paths, err = indexdir.Resolve(root)"; internal/daemon/daemon.go:219 — "paths, err := indexdir.Resolve(abs)"; internal/cli/index_confine_test.go:235 — "if !errors.Is(err, indexdir.ErrIndexRefused) {"; internal/cli/index_confine_test.go:239 — "if readErr != nil \|\| len(entries) != 1 {"; internal/cli/serve_test.go:116 — "if !errors.Is(err, indexdir.ErrIndexRefused) {"; internal/indexdir/indexdir_test.go:29 — "if !strings.HasSuffix(err.Error(), "remove the link or point it inside that directory") {" |  | 7 |
 
 ## Coverage matrix
 
 | scenario | covered by | status | verified | added |
 |---|---|---|---|---|
-| After a commit error | internal/indexer/fullindex_fail_test.go: TestIndexLeavesNoScratch/after a commit error | covered | pass | 6 |
-| After a success | internal/indexer/fullindex_fail_test.go: TestIndexLeavesNoScratch/after a success | covered | pass | 6 |
-| After a killed run | internal/indexer/fullindex_fail_test.go: TestKilledIndexKeepsStore | covered | pass | 6 |
-| A run killed while it created its scratch directory | internal/indexer/fullindex_fail_test.go: TestIndexSweepsScratch/a pending directory whose lock no process holds | covered | pass | 6 |
-| A scratch directory that another process holds | internal/indexer/fullindex_fail_test.go: TestIndexSweepsScratch/a directory whose lock the test holds | covered | pass | 6 |
-| A scratch directory beside a linked store | internal/cli/scratch_warning_test.go: TestIndexWarnsOfADirectoryItLeavesBesideALinkedStore; internal/indexer/livestore_test.go: TestIndexNamesAndKeepsTheDirectoriesBesideALinkedStore | covered | pass | 6 |
-| A .codegraph that is a link | internal/indexer/livestore_test.go: TestIndexKeepsADirectoryBesideAStoreThroughAnIndexLink/a link to a directory of the repository | covered | pass | 6 |
-| A directory whose name only starts like a scratch directory | internal/indexer/livestore_test.go: TestIndexNamesAndKeepsTheDirectoriesBesideALinkedStore | covered | pass | 6 |
-| A store link that leads to the repository directory | internal/cli/index_confine_test.go: TestCommandsRefuseAStoreThatIsTheRepositoryRoot; internal/cli/serve_test.go: TestServeServerPathsRefusesAStoreThatIsTheRepositoryRoot | covered | pass | 6 |
+| After a commit error | internal/indexer/fullindex_fail_test.go: TestIndexLeavesNoScratch/after a commit error | covered | pass | 7 |
+| After a success | internal/indexer/fullindex_fail_test.go: TestIndexLeavesNoScratch/after a success | covered | pass | 7 |
+| After a killed run | internal/indexer/fullindex_fail_test.go: TestKilledIndexKeepsStore | covered | pass | 7 |
+| A run killed while it created its scratch directory | internal/indexer/fullindex_fail_test.go: TestIndexSweepsScratch/a pending directory whose lock no process holds | covered | pass | 7 |
+| A scratch directory that another process holds | internal/indexer/fullindex_fail_test.go: TestIndexSweepsScratch/a directory whose lock the test holds | covered | pass | 7 |
+| A scratch directory beside a linked store | internal/cli/scratch_warning_test.go: TestIndexWarnsOfADirectoryItLeavesBesideALinkedStore; internal/indexer/livestore_test.go: TestIndexNamesAndKeepsTheDirectoriesBesideALinkedStore | covered | pass | 7 |
+| A .codegraph that is a link | internal/indexer/livestore_test.go: TestIndexKeepsADirectoryBesideAStoreThroughAnIndexLink/a link to a directory of the repository; internal/cli/scratch_warning_test.go: TestIndexWarnsOfADirectoryItLeavesThroughAnIndexLink | covered | pass | 7 |
+| An old seed directory in a worktree | internal/cli/scratch_warning_test.go: TestServePrepareIndexWarnsOfAnOldSeedDirectory; internal/wtindex/prepare_test.go: TestPrepareCommonCase | covered | pass | 7 |
+| A directory whose name only starts like a scratch directory | internal/indexer/livestore_test.go: TestIndexNamesAndKeepsTheDirectoriesBesideALinkedStore | covered | pass | 7 |
+| A store link that leads to the repository directory | internal/cli/index_confine_test.go: TestCommandsRefuseAStoreThatIsTheRepositoryRoot (init, status, callers, sync, index --force, daemon start); internal/cli/serve_test.go: TestServeServerPathsRefusesAStoreThatIsTheRepositoryRoot (serve --mcp) | covered | pass | 7 |
 
 ### Not run
 
@@ -78,17 +83,20 @@ None.
 
 ## Verification runs
 
-- exit 0: `mise exec -- go test -count=1 -v -run 'TestIndexLeavesNoScratch/after a commit error' ./internal/indexer/` (round 6)
-- exit 0: `mise exec -- go test -count=1 -v -run 'TestIndexLeavesNoScratch/after a success' ./internal/indexer/` (round 6)
-- exit 0: `mise exec -- go test -count=1 -v -run '^TestKilledIndexKeepsStore$' ./internal/indexer/` (round 6)
-- exit 0: `mise exec -- go test -count=1 -v -run 'TestIndexSweepsScratch/a pending directory whose lock no process holds' ./internal/indexer/` (round 6)
-- exit 0: `mise exec -- go test -count=1 -v -run 'TestIndexSweepsScratch/a directory whose lock the test holds' ./internal/indexer/` (round 6)
-- exit 0: `mise exec -- go test -count=1 -v -run '^TestIndexWarnsOfADirectoryItLeavesBesideALinkedStore$' ./internal/cli/` (round 6)
-- exit 0: `mise exec -- go test -count=1 -v -run '^TestIndexNamesAndKeepsTheDirectoriesBesideALinkedStore$' ./internal/indexer/` (round 6)
-- exit 0: `mise exec -- go test -count=1 -v -run '^TestIndexKeepsADirectoryBesideAStoreThroughAnIndexLink$' ./internal/indexer/` (round 6)
-- exit 0: `mise exec -- go test -count=1 -v -run '^TestCommandsRefuseAStoreThatIsTheRepositoryRoot$' ./internal/cli/` (round 6)
-- exit 0: `mise exec -- go test -count=1 -v -run '^TestServeServerPathsRefusesAStoreThatIsTheRepositoryRoot$' ./internal/cli/` (round 6)
-- exit 0: `mise exec -- go test -count=1 -v -run 'TestIndexKeepsADirectoryBesideAStoreThroughAnIndexLink/a link to a directory of the repository' ./internal/indexer/` (round 6)
+- exit 0: `mise exec -- go test -count=1 -v -run 'TestIndexLeavesNoScratch/after a commit error' ./internal/indexer/` (round 7)
+- exit 0: `mise exec -- go test -count=1 -v -run 'TestIndexLeavesNoScratch/after a success' ./internal/indexer/` (round 7)
+- exit 0: `mise exec -- go test -count=1 -v -run '^TestKilledIndexKeepsStore$' ./internal/indexer/` (round 7)
+- exit 0: `mise exec -- go test -count=1 -v -run 'TestIndexSweepsScratch/a pending directory whose lock no process holds' ./internal/indexer/` (round 7)
+- exit 0: `mise exec -- go test -count=1 -v -run 'TestIndexSweepsScratch/a directory whose lock the test holds' ./internal/indexer/` (round 7)
+- exit 0: `mise exec -- go test -count=1 -v -run '^TestIndexWarnsOfADirectoryItLeavesBesideALinkedStore$' ./internal/cli/` (round 7)
+- exit 0: `mise exec -- go test -count=1 -v -run '^TestIndexNamesAndKeepsTheDirectoriesBesideALinkedStore$' ./internal/indexer/` (round 7)
+- exit 0: `mise exec -- go test -count=1 -v -run '^TestIndexKeepsADirectoryBesideAStoreThroughAnIndexLink$' ./internal/indexer/` (round 7)
+- exit 0: `mise exec -- go test -count=1 -v -run 'TestIndexKeepsADirectoryBesideAStoreThroughAnIndexLink/a link to a directory of the repository' ./internal/indexer/` (round 7)
+- exit 0: `mise exec -- go test -count=1 -v -run '^TestCommandsRefuseAStoreThatIsTheRepositoryRoot$' ./internal/cli/` (round 7)
+- exit 0: `mise exec -- go test -count=1 -v -run '^TestServeServerPathsRefusesAStoreThatIsTheRepositoryRoot$' ./internal/cli/` (round 7)
+- exit 0: `mise exec -- go test -count=1 -v -run '^TestPrepareCommonCase$' ./internal/wtindex/` (round 7)
+- exit 0: `mise exec -- go test -count=1 -v -run '^TestServePrepareIndexWarnsOfAnOldSeedDirectory$' ./internal/cli/` (round 7)
+- exit 0: `mise exec -- go test -count=1 -v -run '^TestIndexWarnsOfADirectoryItLeavesThroughAnIndexLink$' ./internal/cli/` (round 7)
 
 ## Dropped
 
@@ -96,15 +104,16 @@ None.
 
 ## Lens notes
 
-- verify: tasks.md holds no read check, so batch 1 has no unstated-document finding to write.
-- verify: design.md has no Invariants section, so no invariant-elsewhere check applies.
-- verify: The scenario After a commit error names the third batch commit, but TestIndexLeavesNoScratch fails the second one (fullindex_fail_test.go:253). That line is older than this change. The THEN holds either way, because the scratch.Remove defer runs on every return path.
-- verify: unlisted-edge: In a SharedParent, a pending directory younger than PendingMaxAge that no process holds is not named in the warning of that run (scratchdir.go:299). D2 records this as a decision, and the next full index after a minute names it. The spec sentence 'SHALL report each directory ... that no process holds' does not state the age rule.
-- verify: unlisted-edge: In a PrivateParent, sweepPrivate probes only .lock. A pending directory that has only an unheld .lock.tmp stays until it is older than PendingMaxAge (scratchdir.go:408). This rule is older than the change.
-- verify: TestIndexWarnsOfADirectoryItLeavesThroughAnIndexLink (the CLI test of a .codegraph link) has no verification run. The grade rests on the indexer test that ran and on the shared warnFullIndex path.
-- verify: serve --mcp is checked through the serveServerPaths seam, not the whole command. Its RunE calls servePrepareIndex, which calls serveServerPaths first (internal/cli/serve.go:356, :114), before serveReconcile or daemon.New, so the seam test covers the refusal path of the command.
-- verify: TestResolveRefusesAStoreThatIsTheRoot (internal/indexdir/indexdir_test.go:29) asserts that the error ends with the same next step as the outside-root refusal. It is not among the verification runs. The scenario's THEN (non-zero exit with the refusal error, no file in the parent) is asserted by the two CLI tests that the runs passed.
-- verify: Without the new check at internal/indexdir/indexdir.go:95, Resolve accepts the store (realpath.Within accepts the root), so both CLI tests would fail: the error would not match ErrIndexRefused, and the lock of the store would add an entry to the parent of the repository. Neither test is a masked check.
+- verify: unlisted-edge: in a real .codegraph directory, a pending scratch directory younger than PendingMaxAge with no .lock (only an unheld .lock.tmp, or no lock file), left by a run killed inside scratchdir.New, stays until a full index that runs after the age limit. sweepPrivate probes only LockName and keeps a young pending directory. No scenario covers it and design.md has no Not covered section.
+- verify: The 'one line for each directory' part of 'A worktree index leaves old seed directories' holds by composition: Sweep joins one error per directory with errors.Join and indexer.Leaves splits it (TestLeavesSplitsOnlyAJoin, TestWarnFullIndexPrintsEachProblemWithItsOwnWording). No test runs a SharedParent Sweep over two seed directories and counts the printed lines; the scenario names one directory, so the grade holds.
+- verify: The scenario 'After a commit error' names the third batch commit; TestIndexLeavesNoScratch fails the second (failAtCommit(t, 2)). The THEN does not depend on which commit fails.
+- verify: The wait awaitDaemonLock in TestServeWatchStartWarnsAfterAPendingWorktreeBuild is sound: serveWatchStart prints the ready line and the worktree warnings in the same goroutine before daemon.New, so a daemon.lock that names this process proves both lines were written.
+- verify: tasks.md holds no read check ('Verify by a read of'), and design.md has no Invariants or Not covered section.
+- verify: The change adds three changelog fragments; proposal.md Impact and task 4.1 name two. The third (Fixes-20261219-125807.461974000.yaml) describes the serve warnings of a worktree sync. No requirement of this batch depends on it.
+- verify: The goal of .openspec.yaml says #389 refuses 'a store or an index directory that resolves to the repository root'. The code refuses only the store: a .codegraph that links to '.' is accepted as a SharedParent layout (internal/indexer/livestore_test.go:261), and no file then lands outside the repository. The proposal and the delta spec scope #389 to the store alone, so no finding is raised here; the operator may want to confirm that the index-directory half of the goal is meant to stay accepted.
+- verify: TestResolveRefusesAStoreThatIsTheRoot (the one test that asserts the next step 'remove the link or point it inside that directory') has no verification run; the CLI tests that did run assert errors.Is(ErrIndexRefused), and the code at internal/indexdir/indexdir.go:61 gives the next step in the text of *RootStoreError, which the callers wrap with %w.
+- verify: serve --mcp is covered at its seam serveServerPaths, which servePrepareIndex calls first and whose error RunE returns at internal/cli/serve.go:359-360; the RunE itself is not driven by a test.
+- verify: startedServer in TestGetStatusReportsAStoreThatIsTheRepositoryRoot waits with waitForConnectable after Listen has bound the socket, so a connection queues before Serve accepts; no race found.
 
 ## Ledger
 
@@ -185,10 +194,12 @@ None.
 | internal/wtindex/seeddir.go | 85fa7b66ccf69f30e18a2cebd3d431539b88c8fc | sha256:44c7d076e505b12c7c25ced02ad0ff1f93ec8c36eab9b8ca49e0f0e450bc058c |
 | internal/wtindex/seeddir_test.go | 342ef2fb961873978f9cf989e2a77799505c004b | sha256:61b6ec68c4bc11757948d4573953e8a347fb6635974d714dddf59edbac80ea83 |
 | internal/wtindex/wtindex.go | d9c34a4b7f56c433fde90effbdd13deb5770a147 | sha256:51193b4cf26bf67c6ddcc9613f0c33a2bfda4c8ff7b9a300389370b28408b9e0 |
-| openspec/changes/scratch-directory-ownership/.openspec.yaml | 56d16f001e73f64dfad7c20b1dc221e8c7dcba66 |  |
+| openspec/changes/scratch-directory-ownership/.openspec.yaml | 67f164f801e828129fc7d71a31403d062231a2dd |  |
+| openspec/changes/scratch-directory-ownership/clarify.md | 7e5dabc3bba4b59844b6e5e92581a705c1c35374 |  |
 | openspec/changes/scratch-directory-ownership/design.md | 7b1e9d69fdf72e3f4c18e35fa9b17f22b67ebbfa |  |
-| openspec/changes/scratch-directory-ownership/proposal.md | b4b56c637bdbf2b3cf8cf33ac045538c494bfa64 |  |
-| openspec/changes/scratch-directory-ownership/specs/index-build/spec.md | 1affe22b84ea6a98cbfedb7f13bac54efcf779c6 |  |
+| openspec/changes/scratch-directory-ownership/explore.md | 1a8fdfed460b64da091cf0dfd53a4204584d5c38 |  |
+| openspec/changes/scratch-directory-ownership/proposal.md | c69624583ec82f9b9ccb078b0cfc86d5c6bc499c |  |
+| openspec/changes/scratch-directory-ownership/specs/index-build/spec.md | cb833d161f0e5334a857db20c928e80104e97a4f |  |
 | openspec/changes/scratch-directory-ownership/specs/index-resolution/spec.md | 1e46864fc041047d8c85ae811904d1c66f1143c9 |  |
 | openspec/changes/scratch-directory-ownership/tasks.md | sha256:0452e7e0c50d81f56ec14c1b6835fe19b8a34a1ce4d8a6e644794322e0fb906d |  |
 | openspec/review.json | absent |  |
