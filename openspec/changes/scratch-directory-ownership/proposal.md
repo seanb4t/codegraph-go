@@ -32,7 +32,7 @@ None.
 
 ### Modified Capabilities
 
-- `index-build`: the requirement "A full index leaves no scratch data" says where the next full index removes the leftovers of a killed run, and what it does elsewhere.
+- `index-build`: the requirement "A full index leaves no scratch data" says where the next full index removes the leftovers of a killed run. New requirements say that a full index removes nothing in another directory, that a worktree index leaves old seed directories, and what shape a scratch name has.
 - `index-resolution`: a new requirement refuses a store that is the repository directory.
 
 ## Impact

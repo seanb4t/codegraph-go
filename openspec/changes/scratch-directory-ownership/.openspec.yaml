@@ -1,2 +1,5 @@
 schema: spec-driven-reviewed
 created: 2026-11-19
+goal: |
+  #385: A directory that codegraph did not create is indexed as source, or it gets an exclusion record with a reason. Only a real scratch directory is pruned.
+  #389: codegraph refuses a store or an index directory that resolves to the repository root before it creates any file. No file appears outside the repository.
