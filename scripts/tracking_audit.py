@@ -11,6 +11,9 @@ CONTRIBUTING.md ("The backlog board") states the rules, and the tracking-audit
 skill states the repair for each gap. A gap names an issue by its number only:
 anyone can write an issue title, and an agent acts on this output.
 
+An issue with the dependency-dashboard label is no work item, so the audit
+skips it. Renovate puts that label on its Dependency Dashboard issue.
+
 Exit status: 0 no gaps, 1 at least one gap, 2 the audit could not read its
 input. An empty or truncated answer from GitHub is status 2, never "no gaps".
 """
@@ -33,6 +36,7 @@ LIMIT = 1000
 ACTIVE = {"In progress", "In review"}
 PLAN = "kind:plan"
 TRIAGE = "needs-triage"
+DASHBOARD = "dependency-dashboard"
 TYPE_LABELS = {"bug", "feature", "enhancement", "chore", "documentation", PLAN}
 
 ISSUE_LINE = re.compile(r"^Issue:(.*)$", re.MULTILINE)
@@ -237,6 +241,7 @@ def parse_issues(rows: list[dict]) -> list[Issue]:
             (row["milestone"] or {}).get("title"),
         )
         for row in complete("issues", rows)
+        if DASHBOARD not in {label["name"] for label in row["labels"]}
     ]
 
 
