@@ -5219,7 +5219,7 @@ No license text ships in this package. See https://github.com/connectrpc/connect
 ----------------------------------------
 
 Name: @fontsource-variable/inter
-Version: 5.3.0
+Version: 5.3.2
 License: OFL-1.1
 Source: git+https://github.com/fontsource/font-files.git
 
