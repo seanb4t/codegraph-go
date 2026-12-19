@@ -431,3 +431,51 @@ func TestFinishKeepsTheWarningsOfItsIndex(t *testing.T) {
 		t.Errorf("Finish did not place the index: Ready %v", b.Ready)
 	}
 }
+
+// TestTheWarningsOfASyncReachTheBuild checks that the warnings of each sync
+// that a build runs end in Build.Warnings: the sync of Prepare, when it
+// succeeds and when it fails, and the seeded sync of Finish.
+func TestTheWarningsOfASyncReachTheBuild(t *testing.T) {
+	warning := errors.New("injected sync warning")
+	errSync := errors.New("injected sync error")
+	stub := func(err error) func(string, string, indexer.Options) (indexer.Stats, error) {
+		return func(string, string, indexer.Options) (indexer.Stats, error) {
+			return indexer.Stats{SweepErr: warning}, err
+		}
+	}
+	for _, tc := range []struct {
+		name string
+		run  func(t *testing.T) (*Build, error)
+		want error
+	}{
+		{"the sync of Prepare succeeds", func(t *testing.T) (*Build, error) {
+			mainRoot, wt := worktreeFixture(t, map[string]string{"base.go": "package wt\n\nfunc Base() {}\n"})
+			syncIndex = stub(nil)
+			return Prepare(context.Background(), wt, mainRoot, testLimits)
+		}, nil},
+		{"the sync of Prepare fails", func(t *testing.T) (*Build, error) {
+			mainRoot, wt := worktreeFixture(t, map[string]string{"base.go": "package wt\n\nfunc Base() {}\n"})
+			syncIndex = stub(errSync)
+			return Prepare(context.Background(), wt, mainRoot, testLimits)
+		}, errSync},
+		{"the seeded sync of Finish succeeds", func(t *testing.T) (*Build, error) {
+			b, _ := pendingBuild(t)
+			syncIndex = stub(nil)
+			return b, b.Finish(context.Background())
+		}, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			orig := syncIndex
+			t.Cleanup(func() { syncIndex = orig })
+
+			b, err := tc.run(t)
+
+			if !errors.Is(err, tc.want) {
+				t.Fatalf("error = %v, want %v", err, tc.want)
+			}
+			if b == nil || !errors.Is(b.Warnings.SweepErr, warning) {
+				t.Errorf("Build.Warnings = %+v, want a SweepErr that holds the warning of the sync", b)
+			}
+		})
+	}
+}

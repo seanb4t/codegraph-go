@@ -54,26 +54,27 @@ type Build struct {
 	// and the worktree's files. Prepare sets them only when it stopped its
 	// sync because more than Limits.Foreground files changed.
 	Changed, Total int
-	// Warnings holds the warning errors of the build. Only its error fields
-	// are set, and a caller prints them with WarningLines.
+	// Warnings holds the warning errors of the build: of the full index of
+	// Finish, and of each sync, which can fall back to a full index. Only
+	// its error fields are set, and a caller prints them with WarningLines.
 	//
 	//   - SweepErr names the seed directories under the worktree root that
 	//     Prepare found with the name of one and left, and the scratch
-	//     directories that the full index of Finish left. It is kept apart
+	//     directories that an index run of the build left. It is kept apart
 	//     from the errors of Prepare and Finish: a caller reads it after
 	//     Prepare returned, with a Build also when it returned an error, and
 	//     after Finish returned, with an error or without.
 	//   - AfterReplaceErr is the error of a step that failed after the new
 	//     index was in place, such as the removal of the temporary directory
-	//     when another index was already there, and the late error of the
-	//     full index of Finish. The index is good. A caller reads it after
+	//     when another index was already there, and the late error of an
+	//     index run of the build. The index is good. A caller reads it after
 	//     Prepare returned a ready Build, or after Finish returned nil. A
 	//     temporary directory that stays after a Finish that its context
 	//     ended is not reported at all.
-	//   - PriorGenerationErr is the error of the full index of Finish that
+	//   - PriorGenerationErr is the error of a full index of the build that
 	//     could not read the coverage generation of the copied store, which
-	//     it replaced. The index is good. A caller reads it after Finish
-	//     returned nil.
+	//     it replaced. The index is good. A caller reads it after Prepare
+	//     returned a ready Build, or after Finish returned nil.
 	Warnings indexer.Stats
 
 	worktreeRoot string
@@ -93,21 +94,21 @@ type Build struct {
 // exists, and a pending Build when the index is left to Finish. It never
 // changes mainRoot's index. An error means no index will be made, and the
 // temporary directory is gone or the error says that it stays. With an error,
-// Prepare returns a Build that holds only Warnings.SweepErr, so that the
-// caller can report the seed directories that Prepare found.
+// Prepare returns a Build that holds only Warnings, so that the caller can
+// report the seed directories that Prepare and its sync found.
 func Prepare(ctx context.Context, worktreeRoot, mainRoot string, lim Limits) (*Build, error) {
 	if _, err := os.Lstat(filepath.Join(worktreeRoot, indexDirName)); err == nil {
 		return &Build{Ready: true, worktreeRoot: worktreeRoot}, nil
 	}
-	sweepErr := sweep(worktreeRoot)
+	warnings := indexer.Stats{SweepErr: sweep(worktreeRoot)}
 	fail := func(err error) (*Build, error) {
-		return &Build{worktreeRoot: worktreeRoot, Warnings: indexer.Stats{SweepErr: sweepErr}}, err
+		return &Build{worktreeRoot: worktreeRoot, Warnings: warnings}, err
 	}
 	dir, err := newSeedDir(worktreeRoot)
 	if err != nil {
 		return fail(err)
 	}
-	b := &Build{worktreeRoot: worktreeRoot, lim: lim, dir: dir, Warnings: indexer.Stats{SweepErr: sweepErr}}
+	b := &Build{worktreeRoot: worktreeRoot, lim: lim, dir: dir, Warnings: warnings}
 
 	reason, err := b.seed(filepath.Join(mainRoot, indexDirName, storeDirName))
 	if err != nil {
@@ -118,7 +119,9 @@ func Prepare(ctx context.Context, worktreeRoot, mainRoot string, lim Limits) (*B
 		return b, nil
 	}
 
-	_, err = syncIndex(worktreeRoot, dir.storePath(), indexer.Options{Quiet: true, MaxChanged: lim.Foreground})
+	stats, err := syncIndex(worktreeRoot, dir.storePath(), indexer.Options{Quiet: true, MaxChanged: lim.Foreground})
+	warnings = warnings.JoinWarnings(stats)
+	b.Warnings = warnings
 	var tooMany *indexer.ErrTooManyChanges
 	switch {
 	case errors.As(err, &tooMany):
@@ -227,7 +230,8 @@ func (b *Build) Finish(ctx context.Context) error {
 func (b *Build) build() error {
 	store := b.dir.storePath()
 	if b.seeded && float64(b.Changed) <= b.lim.SeededFraction*float64(b.Total) {
-		_, err := indexer.Sync(b.worktreeRoot, store, indexer.Options{Quiet: true})
+		stats, err := syncIndex(b.worktreeRoot, store, indexer.Options{Quiet: true})
+		b.Warnings = b.Warnings.JoinWarnings(stats)
 		return err
 	}
 	b.rebuilt = true
@@ -242,8 +246,9 @@ func (b *Build) build() error {
 // the build a warning.
 var fullIndex = indexer.Run
 
-// syncIndex is the sync that Prepare runs on the copied index. A test
-// replaces it to make Prepare fail or to end its context.
+// syncIndex is the sync that Prepare and a seeded build run on the copied
+// index. A test replaces it to make Prepare fail, to end its context, or to
+// give a sync a warning.
 var syncIndex = indexer.Sync
 
 // place moves the build's directory into place, unless ctx has ended. An
