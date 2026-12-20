@@ -5372,7 +5372,7 @@ SOFTWARE.
 ----------------------------------------
 
 Name: @sveltejs/kit
-Version: 3.3.1
+Version: 3.5.3
 License: MIT
 Source: git+https://github.com/sveltejs/kit.git
 

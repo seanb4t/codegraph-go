@@ -298,6 +298,9 @@ jobs:
       - name: web unit tests (vitest)
         run: task web:test
 
+      - name: web type check (svelte-check, TypeScript 7)
+        run: task web:check
+
       - name: pnpm audit gate (BLD-06)
         run: task web:audit
 

@@ -1,5 +1,8 @@
 {
 	"extends": "$app/tsconfig",
+	// TypeScript 7 reads .svelte files through this content mapper. tests/ is
+	// listed because its .svelte helpers are type-checked too.
+	"contentMappers": [{ "package": "@sveltejs/ts-content-mapper", "include": ["src/**/*", "tests/**/*"] }],
 	"include": ["src", "tests", "*"],
 	"exclude": ["src/service-worker"],
 	"compilerOptions": {
