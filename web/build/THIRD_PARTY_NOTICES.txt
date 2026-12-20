@@ -338,7 +338,7 @@ SOFTWARE.
 ----------------------------------------
 
 Name: bits-ui
-Version: 2.24.1
+Version: 2.19.5
 License: MIT
 Source: github:huntabyte/bits-ui
 
@@ -469,7 +469,7 @@ SOFTWARE.
 ----------------------------------------
 
 Name: devalue
-Version: 6.0.4
+Version: 5.9.4
 License: MIT
 Source: sveltejs/devalue
 
@@ -870,11 +870,11 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ----------------------------------------
 
 Name: svelte
-Version: 5.61.1
+Version: 5.57.3
 License: MIT
 Source: git+https://github.com/sveltejs/svelte.git
 
-Copyright (c) 2016-2026 [Svelte Contributors](https://github.com/sveltejs/svelte/graphs/contributors)
+Copyright (c) 2016-2025 [Svelte Contributors](https://github.com/sveltejs/svelte/graphs/contributors)
 
 Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
 

@@ -9,5 +9,28 @@
   "prBodyNotes": [
     "<!-- pr-issue-exempt: Renovate dependency update -->",
     "<!-- pr-template-exempt: Renovate dependency update -->"
+  ],
+  "packageRules": [
+    {
+      "description": "tree-sitter-c-sharp 0.25.0 stops parsing the #else branch of a conditional (it becomes opaque text), so the C# extractor loses the second declaration. Hold below 0.25.0 until the extractor reads conditional blocks the new way.",
+      "matchPackageNames": [
+        "github.com/tree-sitter/tree-sitter-c-sharp"
+      ],
+      "allowedVersions": "<0.25.0"
+    },
+    {
+      "description": "modelcontextprotocol/go-sdk 1.9.1 rejects a call before initialize, which changes the frozen wire transcript (test/wireoracle edge-call-before-initialize). Hold below 1.8.0 until the maintainer decides to accept that change and re-freeze.",
+      "matchPackageNames": [
+        "github.com/modelcontextprotocol/go-sdk"
+      ],
+      "allowedVersions": "<1.8.0"
+    },
+    {
+      "description": "goreleaser 2.19 deprecates homebrew_casks.hooks.post.install and uninstall, so goreleaser check fails. The replacement, postflight_steps, does not accept the Ruby of the BREW-05 install gate. Hold below 2.19 until the gate is rewritten.",
+      "matchPackageNames": [
+        "goreleaser"
+      ],
+      "allowedVersions": "<2.19.0"
+    }
   ]
 }
