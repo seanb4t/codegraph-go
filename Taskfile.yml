@@ -831,6 +831,39 @@ tasks:
 
         echo "web:test: PASS — ${PASSED} of ${TOTAL} tests passed"
 
+  web:check:
+    desc: >-
+      Type-checks web/ with svelte-check, which runs TypeScript 7 through the
+      @sveltejs/ts-content-mapper registered in web/tsconfig.json. Prints the
+      checked-file count and fails when it is zero or missing (rule
+      84d1gfpywd).
+    deps: [web:deps]
+    cmds:
+      - |
+        set -euo pipefail
+        scratch=$(mktemp -d)
+        trap 'rm -rf "${scratch}"' EXIT
+
+        set +e
+        (cd web && pnpm check --output machine) > "${scratch}/check.log" 2>&1
+        CHECK_RC=$?
+        set -e
+
+        cat "${scratch}/check.log"
+
+        FILES=$(sed -n 's/.* COMPLETED \([0-9][0-9]*\) FILES .*/\1/p' "${scratch}/check.log")
+        echo "web:check: checked ${FILES:-0} files (svelte-check exit ${CHECK_RC})"
+
+        if [ "${FILES:-0}" -lt 1 ]; then
+          echo "::error::web:check: svelte-check reported no checked files." >&2
+          exit 1
+        fi
+
+        if [ "${CHECK_RC}" -ne 0 ]; then
+          echo "::error::web:check: FAILED — see the ERROR lines above." >&2
+          exit 1
+        fi
+
   web:render-cost:
     desc: >-
       D-08's OPT-IN threshold comparison for
