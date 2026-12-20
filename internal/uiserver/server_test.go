@@ -173,7 +173,8 @@ func TestServeStopsPublisherOnAbnormalExit(t *testing.T) {
 	}()
 
 	select {
-	case <-done:
+	case err := <-done:
+		t.Logf("Serve returned: %v", err)
 	case <-time.After(2 * time.Second):
 		t.Fatal("Serve did not return after its listener closed on its own")
 	}

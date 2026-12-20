@@ -55,13 +55,14 @@ func TestSendStop(t *testing.T) {
 		done := make(chan error, 1)
 		go func() { done <- cmd.Wait() }()
 		select {
-		case <-done:
+		case err := <-done:
+			t.Logf("process exit after SIGTERM: %v", err)
 			// SIGTERM's default disposition is termination — cmd.Wait
 			// returning (even with a non-zero/signaled *exec.ExitError) is
 			// exactly the expected outcome, not a failure.
 		case <-time.After(testBudget(5 * time.Second)):
 			_ = cmd.Process.Kill()
-			<-done
+			t.Logf("process exit after kill: %v", <-done)
 			t.Fatal("sendStop: process did not exit within 5s of SIGTERM")
 		}
 	})

@@ -405,7 +405,7 @@ func TestWatchGraphHandlerPublisherStopEndsStreamCleanly(t *testing.T) {
 	}
 
 	cancel()
-	<-serveErrCh
+	t.Logf("Serve returned: %v", <-serveErrCh)
 	_ = srv.Close()
 }
 
@@ -446,7 +446,8 @@ func TestWatchGraphHandlerNoGoroutineLeak(t *testing.T) {
 	// LAST to run, but only once this function's body actually returns.
 	cancel()
 	select {
-	case <-serveErrCh:
+	case err := <-serveErrCh:
+		t.Logf("Serve returned: %v", err)
 	case <-time.After(2 * time.Second):
 		t.Fatal("Serve did not return after cancel")
 	}
