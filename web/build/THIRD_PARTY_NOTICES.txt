@@ -944,13 +944,13 @@ SOFTWARE.
 ----------------------------------------
 
 Name: tailwind-variants
-Version: 3.3.1
+Version: 4.1.0
 License: MIT
 Source: https://github.com/heroui-inc/tailwind-variants
 
 MIT License
 
-Copyright (c) 2020 Tailwid Variants
+Copyright (c) 2020 Tailwind Variants
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
