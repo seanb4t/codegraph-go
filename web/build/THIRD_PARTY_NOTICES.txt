@@ -26,7 +26,7 @@ No license text ships in this package. See https://github.com/connectrpc/connect
 ----------------------------------------
 
 Name: @fontsource-variable/inter
-Version: 5.3.0
+Version: 5.3.2
 License: OFL-1.1
 Source: git+https://github.com/fontsource/font-files.git
 
@@ -193,7 +193,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 ----------------------------------------
 
 Name: @tanstack/store
-Version: 0.11.1
+Version: 0.11.3
 License: MIT
 Source: git+https://github.com/TanStack/store.git
 
@@ -222,7 +222,7 @@ SOFTWARE.
 ----------------------------------------
 
 Name: @tanstack/svelte-table
-Version: 9.2.4
+Version: 9.2.8
 License: MIT
 Source: https://github.com/TanStack/table.git
 
@@ -280,7 +280,7 @@ SOFTWARE.
 ----------------------------------------
 
 Name: @tanstack/table-core
-Version: 9.2.4
+Version: 9.2.8
 License: MIT
 Source: https://github.com/TanStack/table.git
 
@@ -973,7 +973,7 @@ SOFTWARE.
 ----------------------------------------
 
 Name: tailwindcss
-Version: 4.3.3
+Version: 4.3.5
 License: MIT
 Source: https://github.com/tailwindlabs/tailwindcss.git
 

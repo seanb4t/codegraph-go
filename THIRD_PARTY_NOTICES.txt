@@ -933,7 +933,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ----------------------------------------
 
 github.com/cockroachdb/pebble/v2/internal/arenaskl v2.1.7 (Apache-2.0)
-github.com/go-logr/logr v1.4.3 (Apache-2.0)
+github.com/go-logr/logr v1.4.4 (Apache-2.0)
 go.yaml.in/yaml/v2 v2.4.4 (Apache-2.0)
 
                                  Apache License
@@ -2282,7 +2282,7 @@ THE SOFTWARE.
 
 ----------------------------------------
 
-github.com/klauspost/compress/internal v1.18.7 (BSD-3-Clause)
+github.com/klauspost/compress/internal v1.20.2 (BSD-3-Clause)
 
 Copyright (c) 2012 The Go Authors. All rights reserved.
 Copyright (c) 2019 Klaus Post. All rights reserved.
@@ -2591,7 +2591,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ----------------------------------------
 
-github.com/klauspost/compress/s2 v1.18.7 (BSD-3-Clause)
+github.com/klauspost/compress/s2 v1.20.2 (BSD-3-Clause)
 
 Copyright (c) 2011 The Snappy-Go Authors. All rights reserved.
 Copyright (c) 2019 Klaus Post. All rights reserved.
@@ -4603,9 +4603,10 @@ SOFTWARE.
 
 ----------------------------------------
 
-go.opentelemetry.io/otel v1.44.0 (BSD-3-Clause)
-go.opentelemetry.io/otel/metric v1.44.0 (BSD-3-Clause)
-go.opentelemetry.io/otel/trace v1.44.0 (BSD-3-Clause)
+go.opentelemetry.io/otel v1.47.0 (BSD-3-Clause)
+go.opentelemetry.io/otel/log v1.47.0 (BSD-3-Clause)
+go.opentelemetry.io/otel/metric v1.47.0 (BSD-3-Clause)
+go.opentelemetry.io/otel/trace v1.47.0 (BSD-3-Clause)
 
                                  Apache License
                            Version 2.0, January 2004
@@ -4841,7 +4842,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ----------------------------------------
 
-go.yaml.in/yaml/v3 v3.0.4 (MIT)
+go.yaml.in/yaml/v3 v3.0.5 (MIT)
 
 This project is covered by two different licenses: MIT and Apache.
 
@@ -5219,7 +5220,7 @@ No license text ships in this package. See https://github.com/connectrpc/connect
 ----------------------------------------
 
 Name: @fontsource-variable/inter
-Version: 5.3.0
+Version: 5.3.2
 License: OFL-1.1
 Source: git+https://github.com/fontsource/font-files.git
 
@@ -5386,7 +5387,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 ----------------------------------------
 
 Name: @tanstack/store
-Version: 0.11.1
+Version: 0.11.3
 License: MIT
 Source: git+https://github.com/TanStack/store.git
 
@@ -5415,7 +5416,7 @@ SOFTWARE.
 ----------------------------------------
 
 Name: @tanstack/svelte-table
-Version: 9.2.4
+Version: 9.2.8
 License: MIT
 Source: https://github.com/TanStack/table.git
 
@@ -5473,7 +5474,7 @@ SOFTWARE.
 ----------------------------------------
 
 Name: @tanstack/table-core
-Version: 9.2.4
+Version: 9.2.8
 License: MIT
 Source: https://github.com/TanStack/table.git
 
@@ -6166,7 +6167,7 @@ SOFTWARE.
 ----------------------------------------
 
 Name: tailwindcss
-Version: 4.3.3
+Version: 4.3.5
 License: MIT
 Source: https://github.com/tailwindlabs/tailwindcss.git
 
