@@ -33,7 +33,7 @@ import (
 const releaseChainPRWorkflowPath = "../../.github/workflows/release-pr.yml"
 
 const (
-	releaseChainPinCheckout = "actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3"
+	releaseChainPinCheckout = "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1"
 	releaseChainPinAppToken = "actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0"
 	releaseChainPinCreatePR = "peter-evans/create-pull-request@5f6978faf089d4d20b00c7766989d076bb2fc7f1 # v8.1.1"
 
