@@ -1,6 +1,6 @@
 {
   "name": "nestjsfixture",
   "dependencies": {
-    "@nestjs/common": "^10.0.0"
+    "@nestjs/common": "^12.0.0"
   }
 }
