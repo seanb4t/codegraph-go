@@ -28,7 +28,7 @@
 		"@tanstack/svelte-virtual": "3.13.36",
 		"@testing-library/jest-dom": "8.0.0",
 		"@testing-library/svelte": "5.4.2",
-		"@types/node": "^24.13.3",
+		"@types/node": "^26.0.0",
 		"bits-ui": "^2.19.0",
 		"jsdom": "31.3.0",
 		"rollup-plugin-license": "3.7.2",
