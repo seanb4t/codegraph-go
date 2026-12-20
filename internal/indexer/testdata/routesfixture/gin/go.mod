@@ -2,4 +2,4 @@ module example.com/ginfixture
 
 go 1.26
 
-require github.com/gin-gonic/gin v1.9.1
+require github.com/gin-gonic/gin v1.12.0

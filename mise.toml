@@ -4,39 +4,39 @@
 # macos-x64 build) and commit mise.lock.
 [tools]
 # The `go` line of go.mod must not exceed this toolchain.
-go = "1.26.12"
-node = "24.22.3"
-pnpm = "12.29.0"
+go = "1.27.5"
+node = "24.24.0"
+pnpm = "12.30.1"
 uv = "0.13.17"
-task = "3.52.0"
-goreleaser = "2.17.1"
+task = "3.55.0"
+goreleaser = "2.20.6"
 "go:golang.org/x/vuln/cmd/govulncheck" = "1.6.0"
-changie = "1.26.0"
+changie = "1.27.0"
 # Collects the license text of every Go module in the binary for THIRD_PARTY_NOTICES.md.
 "go:github.com/google/go-licenses/v2" = "2.0.1"
-golangci-lint = "2.13.2"
+golangci-lint = "2.16.0"
 # Runs the Go tests with JUnit output and the slowest-test report; never with --rerun-fails.
 gotestsum = "1.13.0"
 actionlint = "1.7.12"
 # GitHub Actions security linter; lint:actions runs it after actionlint.
-zizmor = "1.31.1"
-buf = "1.72.0"
+zizmor = "1.33.1"
+buf = "1.76.0"
 # Must equal go.mod's google.golang.org/protobuf version (TestProtocGenGoMatchesProtobufRuntime).
 protoc-gen-go = "1.36.12"
 "go:connectrpc.com/connect/cmd/protoc-gen-connect-go" = "1.20.0"
 cosign = "3.1.7"
-syft = "1.55.0"
+syft = "1.58.0"
 # The linux cross-compile C toolchain (`zig cc`); linux-cross-canary.yml proves this version.
 zig = "0.15.2"
 # hk.pkl imports the hk package at the same version.
-hk = "2.5.0"
+hk = "2.17.0"
 # `openspec update` writes the /opsx:* commands and openspec-* skills for the CLI version that
 # runs it. Run it after a bump and commit what it writes.
 "npm:@fission-ai/openspec" = "2.4.1"
 # Reference tools for `task eval:semantic`. They run in development and CI only and never ship.
 "github:scip-code/scip-go" = "v0.2.10"
 "github:scip-code/scip" = "0.10.0"
-"npm:@sourcegraph/scip-typescript" = "0.5.2"
+"npm:@sourcegraph/scip-typescript" = "0.6.2"
 java = "temurin-25.0.5+8.0.LTS"
 
 # The jars of the scip-javac compiler plugin. `task eval:semantic` passes them to javac.
