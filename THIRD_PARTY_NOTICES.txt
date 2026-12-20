@@ -5321,7 +5321,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 ----------------------------------------
 
 Name: @lucide/svelte
-Version: 1.34.0
+Version: 1.93.0
 License: ISC
 Source: https://github.com/lucide-icons/lucide.git
 
