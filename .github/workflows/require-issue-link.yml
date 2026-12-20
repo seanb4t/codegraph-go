@@ -101,12 +101,15 @@ jobs:
             all_exempt=false
           fi
 
-          if printf '%s' "$PR_BODY" | grep -qiE '(closes|fixes|resolves)[[:space:]]+#[0-9]+'; then
+          # grep reads the body from a here-string and without -q, so it always reads all of
+          # it. A pipe into `grep -q` ends the writer early, and under pipefail that
+          # fails a body that matched, which happens with a long Renovate body.
+          if grep -iE '(closes|fixes|resolves)[[:space:]]+#[0-9]+' <<< "$PR_BODY" > /dev/null; then
             echo "found=true" >> "$GITHUB_OUTPUT"
           elif [ "$any_file" = true ] && [ "$all_exempt" = true ]; then
             echo "found=true" >> "$GITHUB_OUTPUT"
             echo "path_exempt=true" >> "$GITHUB_OUTPUT"
-          elif printf '%s' "$PR_BODY" | grep -qiE '<!--[[:space:]]*pr-issue-exempt:[[:space:]]*[^[:space:]>-]'; then
+          elif grep -iE '<!--[[:space:]]*pr-issue-exempt:[[:space:]]*[^[:space:]>-]' <<< "$PR_BODY" > /dev/null; then
             # Exemption must carry a non-empty reason — a bare marker does not count.
             echo "found=true" >> "$GITHUB_OUTPUT"
             echo "exempt=true" >> "$GITHUB_OUTPUT"
