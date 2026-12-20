@@ -9,7 +9,7 @@ Go modules linked into the binary
 ========================================
 
 charm.land/bubbles/v2 v2.1.1 (MIT)
-charm.land/bubbletea/v2 v2.0.8 (MIT)
+charm.land/bubbletea/v2 v2.0.10 (MIT)
 
 MIT License
 
@@ -35,7 +35,7 @@ SOFTWARE.
 
 ----------------------------------------
 
-charm.land/lipgloss/v2 v2.0.5 (MIT)
+charm.land/lipgloss/v2 v2.0.6 (MIT)
 
 MIT License
 
@@ -689,7 +689,7 @@ THE SOFTWARE.
 
 ----------------------------------------
 
-github.com/bmatcuk/doublestar/v4 v4.10.0 (MIT)
+github.com/bmatcuk/doublestar/v4 v4.10.7 (MIT)
 
 The MIT License (MIT)
 
@@ -793,7 +793,7 @@ SOFTWARE.
 
 ----------------------------------------
 
-github.com/charmbracelet/ultraviolet v0.0.0-20260703014108-f5a850f9c2b7 (MIT)
+github.com/charmbracelet/ultraviolet v0.0.0-20260811164956-006e29f97886 (MIT)
 
 MIT License
 
@@ -819,7 +819,7 @@ SOFTWARE.
 
 ----------------------------------------
 
-github.com/charmbracelet/x/ansi v0.11.7 (MIT)
+github.com/charmbracelet/x/ansi v0.11.8 (MIT)
 github.com/charmbracelet/x/term v0.2.2 (MIT)
 github.com/charmbracelet/x/termios v0.1.1 (MIT)
 github.com/charmbracelet/x/windows v0.2.2 (MIT)
@@ -1799,7 +1799,7 @@ github.com/go-git/go-billy/v5 v5.9.2 (Apache-2.0)
 
 ----------------------------------------
 
-github.com/go-git/go-git/v5 v5.19.4 (Apache-2.0)
+github.com/go-git/go-git/v5 v5.19.5 (Apache-2.0)
 
                                  Apache License
                            Version 2.0, January 2004
@@ -2126,7 +2126,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ----------------------------------------
 
-github.com/google/jsonschema-go/jsonschema v0.4.3 (MIT)
+github.com/google/jsonschema-go/jsonschema v0.4.4 (MIT)
 
 MIT License
 
@@ -2649,7 +2649,7 @@ THE SOFTWARE.
 
 ----------------------------------------
 
-github.com/lucasb-eyer/go-colorful v1.4.0 (MIT)
+github.com/lucasb-eyer/go-colorful v1.4.1 (MIT)
 
 Copyright (c) 2013 Lucas Beyer
 
@@ -3456,7 +3456,7 @@ SOFTWARE.
 ----------------------------------------
 
 github.com/rogpeppe/go-internal/fmtsort v1.14.1 (BSD-3-Clause)
-google.golang.org/protobuf v1.36.11 (BSD-3-Clause)
+google.golang.org/protobuf v1.36.12 (BSD-3-Clause)
 
 Copyright (c) 2018 The Go Authors. All rights reserved.
 
@@ -4842,7 +4842,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ----------------------------------------
 
-go.yaml.in/yaml/v3 v3.0.5 (MIT)
+go.yaml.in/yaml/v3 v3.0.6 (MIT)
 
 This project is covered by two different licenses: MIT and Apache.
 
@@ -5193,7 +5193,7 @@ Packages in the embedded graph UI
 ========================================
 
 Name: @bufbuild/protobuf
-Version: 2.14.0
+Version: 2.14.1
 License: (Apache-2.0 AND BSD-3-Clause)
 Source: https://github.com/bufbuild/protobuf-es.git
 
@@ -5532,7 +5532,7 @@ SOFTWARE.
 ----------------------------------------
 
 Name: bits-ui
-Version: 2.19.0
+Version: 2.19.5
 License: MIT
 Source: github:huntabyte/bits-ui
 
@@ -5609,7 +5609,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ----------------------------------------
 
 Name: cytoscape
-Version: 3.34.2
+Version: 3.34.5
 License: MIT
 Source: https://github.com/cytoscape/cytoscape.js.git
 
@@ -6079,9 +6079,9 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 ----------------------------------------
 
 Name: svelte-toolbelt
-Version: 0.10.6
+Version: 0.10.7
 License: see the text below
-Source:
+Source: git+https://github.com/huntabyte/svelte-toolbelt.git
 
 MIT License
 

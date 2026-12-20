@@ -69,26 +69,26 @@ url = "https://github.com/miniscruff/changie/releases/download/v1.26.0/changie_1
 url_api = "https://api.github.com/repos/miniscruff/changie/releases/assets/522840177"
 
 [[tools.cosign]]
-version = "3.1.4"
+version = "3.1.7"
 backend = "aqua:sigstore/cosign"
-specifiers = ["3.1.4"]
+specifiers = ["3.1.7"]
 
 [tools.cosign."platforms.linux-arm64"]
-checksum = "sha256:ade83b7aac62e131cacfe96d958948b2150cc9efec46a570a2649b8e27dedad2"
-url = "https://github.com/sigstore/cosign/releases/download/v3.1.4/cosign-linux-arm64"
-url_api = "https://api.github.com/repos/sigstore/cosign/releases/assets/660068106"
+checksum = "sha256:c84ae4e7cf6e53144927a255cc74f160d737d916332d2e78eec681ec33b90977"
+url = "https://github.com/sigstore/cosign/releases/download/v3.1.7/cosign-linux-arm64"
+url_api = "https://api.github.com/repos/sigstore/cosign/releases/assets/896919532"
 provenance = "cosign"
 
 [tools.cosign."platforms.linux-x64"]
-checksum = "sha256:424e2c97d0b45fd7a6b608a87f090f35633f4c23ece5f092d48bba11aaf4bbfa"
-url = "https://github.com/sigstore/cosign/releases/download/v3.1.4/cosign-linux-amd64"
-url_api = "https://api.github.com/repos/sigstore/cosign/releases/assets/660069428"
+checksum = "sha256:51c91de4d1a42872db0067b48518175e8cb08f6c1d53c21bdc8cb1c552f53afe"
+url = "https://github.com/sigstore/cosign/releases/download/v3.1.7/cosign-linux-amd64"
+url_api = "https://api.github.com/repos/sigstore/cosign/releases/assets/896918533"
 provenance = "cosign"
 
 [tools.cosign."platforms.macos-arm64"]
-checksum = "sha256:9f9b8cd557cf2e5b3df3373a00baa005a86b02391e3e06dd0ce37b3a1533d3a4"
-url = "https://github.com/sigstore/cosign/releases/download/v3.1.4/cosign-darwin-arm64"
-url_api = "https://api.github.com/repos/sigstore/cosign/releases/assets/660069257"
+checksum = "sha256:b631fe3891235e5359c0564b789b958862b36cb16ef476954caac7e57c150522"
+url = "https://github.com/sigstore/cosign/releases/download/v3.1.7/cosign-darwin-arm64"
+url_api = "https://api.github.com/repos/sigstore/cosign/releases/assets/896921367"
 provenance = "cosign"
 
 [[tools."github:scip-code/scip"]]
@@ -115,26 +115,26 @@ url = "https://github.com/scip-code/scip/releases/download/v0.10.0/scip-darwin-a
 url_api = "https://api.github.com/repos/scip-code/scip/releases/assets/543178720"
 
 [[tools."github:scip-code/scip-go"]]
-version = "0.2.9"
+version = "0.2.10"
 backend = "github:scip-code/scip-go"
-specifiers = ["0.2.9"]
+specifiers = ["v0.2.10"]
 
 [tools."github:scip-code/scip-go"."platforms.linux-arm64"]
-checksum = "sha256:81a196420b1ee64a8820a59287f4bb9cab1849bc3d4e13c97a3130f75d8540fd"
-url = "https://github.com/scip-code/scip-go/releases/download/v0.2.9/scip-go-linux-arm64.tar.gz"
-url_api = "https://api.github.com/repos/scip-code/scip-go/releases/assets/665717988"
+checksum = "sha256:ad2d37f19062441ba73ed5192e74d3410b0ee870cfcb5650e92e338f2aef1327"
+url = "https://github.com/scip-code/scip-go/releases/download/v0.2.10/scip-go-linux-arm64.tar.gz"
+url_api = "https://api.github.com/repos/scip-code/scip-go/releases/assets/772405627"
 provenance = "github-attestations"
 
 [tools."github:scip-code/scip-go"."platforms.linux-x64"]
-checksum = "sha256:4ec4e45ecdbe6f43055ed555254e049f46f28389ade438db3d59679651fa1292"
-url = "https://github.com/scip-code/scip-go/releases/download/v0.2.9/scip-go-linux-amd64.tar.gz"
-url_api = "https://api.github.com/repos/scip-code/scip-go/releases/assets/665719343"
+checksum = "sha256:880cc963e16bdf0e38fe624b8ed278eeddce32efd81056375a00dc1b6a0cfc93"
+url = "https://github.com/scip-code/scip-go/releases/download/v0.2.10/scip-go-linux-amd64.tar.gz"
+url_api = "https://api.github.com/repos/scip-code/scip-go/releases/assets/772405509"
 provenance = "github-attestations"
 
 [tools."github:scip-code/scip-go"."platforms.macos-arm64"]
-checksum = "sha256:3d8a0c14d0617debcf0c38debe4532d201c89c38a85eaac641da2200bb36d68f"
-url = "https://github.com/scip-code/scip-go/releases/download/v0.2.9/scip-go-darwin-arm64.tar.gz"
-url_api = "https://api.github.com/repos/scip-code/scip-go/releases/assets/665721824"
+checksum = "sha256:ea57a0a7bcd593aa4a520ddd3eff9503a9dc9c29ae890f503885b4650d976ecd"
+url = "https://github.com/scip-code/scip-go/releases/download/v0.2.10/scip-go-darwin-arm64.tar.gz"
+url_api = "https://api.github.com/repos/scip-code/scip-go/releases/assets/772408405"
 provenance = "github-attestations"
 
 [[tools.go]]
@@ -358,21 +358,21 @@ checksum = "sha256:36dc14d797aaff6d89aab302cd053fdba6207dfdcf772052fa7b023a94b0e
 url = "https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5%2B8/OpenJDK25U-jdk_aarch64_mac_hotspot_25.0.5_8.tar.gz"
 
 [[tools.node]]
-version = "24.22.1"
+version = "24.22.3"
 backend = "core:node"
-specifiers = ["24.22.1"]
+specifiers = ["24.22.3"]
 
 [tools.node."platforms.linux-arm64"]
-checksum = "sha256:33c37be234ba8bee041961047b19160f4d7d0f164e8e246f78bdd10feff148b3"
-url = "https://nodejs.org/dist/v24.22.1/node-v24.22.1-linux-arm64.tar.gz"
+checksum = "sha256:261af2af250dfd7e9f25cf151d1b2713a0adf8f10a9ad116c4947f68627affe8"
+url = "https://nodejs.org/dist/v24.22.3/node-v24.22.3-linux-arm64.tar.gz"
 
 [tools.node."platforms.linux-x64"]
-checksum = "sha256:eb6728e77c576a35162c122c45ccadf224d89ff00abc8dae46cc2897c6002d7c"
-url = "https://nodejs.org/dist/v24.22.1/node-v24.22.1-linux-x64.tar.gz"
+checksum = "sha256:061ec3e3062115705b56b51fa9cc330ab50d34b6969387d4e4b1a50c6809acc2"
+url = "https://nodejs.org/dist/v24.22.3/node-v24.22.3-linux-x64.tar.gz"
 
 [tools.node."platforms.macos-arm64"]
-checksum = "sha256:89c682593d76cd44233fa53b1563264e7de9cbb189cad169135c5b4fadfbc0a7"
-url = "https://nodejs.org/dist/v24.22.1/node-v24.22.1-darwin-arm64.tar.gz"
+checksum = "sha256:ff6e17d4874b76d272212b908cc020d6e815fba5a6c7eaaa06add725840307fd"
+url = "https://nodejs.org/dist/v24.22.3/node-v24.22.3-darwin-arm64.tar.gz"
 
 [[tools."npm:@fission-ai/openspec"]]
 version = "2.4.1"
@@ -410,24 +410,27 @@ url_api = "https://api.github.com/repos/pnpm/pnpm/releases/assets/857795071"
 provenance = "github-attestations"
 
 [[tools.protoc-gen-go]]
-version = "1.36.11"
+version = "1.36.12"
 backend = "aqua:protocolbuffers/protobuf-go/protoc-gen-go"
-specifiers = ["1.36.11"]
+specifiers = ["1.36.12"]
 
 [tools.protoc-gen-go."platforms.linux-arm64"]
-checksum = "sha256:8760755b06cbfe6e64478bbe16b60e518d89d059ccaf667df05398d19636cbad"
-url = "https://github.com/protocolbuffers/protobuf-go/releases/download/v1.36.11/protoc-gen-go.v1.36.11.linux.arm64.tar.gz"
-url_api = "https://api.github.com/repos/protocolbuffers/protobuf-go/releases/assets/327772541"
+checksum = "sha256:bf385e22e18661b044f7b96ec28384f3f76aa6da10e956b450ffb949306768de"
+checksum_source = "mise-versions"
+url = "https://github.com/protocolbuffers/protobuf-go/releases/download/v1.36.12/protoc-gen-go.v1.36.12.linux.arm64.tar.gz"
+url_api = "https://api.github.com/repos/protocolbuffers/protobuf-go/releases/assets/508915458"
 
 [tools.protoc-gen-go."platforms.linux-x64"]
-checksum = "sha256:6ad8f8fc11b96dc4deb176f7ee84af40e15d32e4608594bcc3534b7824a3dc71"
-url = "https://github.com/protocolbuffers/protobuf-go/releases/download/v1.36.11/protoc-gen-go.v1.36.11.linux.amd64.tar.gz"
-url_api = "https://api.github.com/repos/protocolbuffers/protobuf-go/releases/assets/327772540"
+checksum = "sha256:14abe70d1557026d3dce6676b7a44d3ada91d79902c71cb075fbb8d315943320"
+checksum_source = "mise-versions"
+url = "https://github.com/protocolbuffers/protobuf-go/releases/download/v1.36.12/protoc-gen-go.v1.36.12.linux.amd64.tar.gz"
+url_api = "https://api.github.com/repos/protocolbuffers/protobuf-go/releases/assets/508915445"
 
 [tools.protoc-gen-go."platforms.macos-arm64"]
-checksum = "sha256:31a1c65833213a925f6771dd84b749ac5b3f4de30be3694d8ec19e23fc44acbf"
-url = "https://github.com/protocolbuffers/protobuf-go/releases/download/v1.36.11/protoc-gen-go.v1.36.11.darwin.arm64.tar.gz"
-url_api = "https://api.github.com/repos/protocolbuffers/protobuf-go/releases/assets/327772537"
+checksum = "sha256:951d1d2558bbbc8c6680dcb6d302263fa35302cb6e1fccad297a50d21d827f2b"
+checksum_source = "mise-versions"
+url = "https://github.com/protocolbuffers/protobuf-go/releases/download/v1.36.12/protoc-gen-go.v1.36.12.darwin.arm64.tar.gz"
+url_api = "https://api.github.com/repos/protocolbuffers/protobuf-go/releases/assets/508915410"
 
 [[tools.syft]]
 version = "1.55.0"
@@ -473,44 +476,46 @@ url = "https://github.com/go-task/task/releases/download/v3.52.0/task_darwin_arm
 url_api = "https://api.github.com/repos/go-task/task/releases/assets/464613319"
 
 [[tools.uv]]
-version = "0.13.5"
+version = "0.13.17"
 backend = "aqua:astral-sh/uv"
-specifiers = ["0.13.5"]
+specifiers = ["0.13.17"]
 
 [tools.uv."platforms.linux-arm64"]
-checksum = "sha256:4bb69cf95ed13f23713bb7bc09f241896ea0c75b7c557e615a20604b82f9c403"
-url = "https://github.com/astral-sh/uv/releases/download/0.13.5/uv-aarch64-unknown-linux-gnu.tar.gz"
-url_api = "https://api.github.com/repos/astral-sh/uv/releases/assets/664335837"
+checksum = "sha256:2eefc2d3869caf3d37b709ac7c06b5edf41fedae286a0c0d98f62ee20f8980b4"
+url = "https://github.com/astral-sh/uv/releases/download/0.13.17/uv-aarch64-unknown-linux-gnu.tar.gz"
+url_api = "https://api.github.com/repos/astral-sh/uv/releases/assets/892583295"
 provenance = "github-attestations"
 
 [tools.uv."platforms.linux-x64"]
-checksum = "sha256:f68d291c75783122dad58ab77def0e13f3233f358731db5d6d7e8715603b928f"
-url = "https://github.com/astral-sh/uv/releases/download/0.13.5/uv-x86_64-unknown-linux-gnu.tar.gz"
-url_api = "https://api.github.com/repos/astral-sh/uv/releases/assets/664336023"
+checksum = "sha256:aed32e5d7f83da8d91dc5cd266791282eb2c4d0393ae825d26786d1cf72ac55c"
+url = "https://github.com/astral-sh/uv/releases/download/0.13.17/uv-x86_64-unknown-linux-gnu.tar.gz"
+url_api = "https://api.github.com/repos/astral-sh/uv/releases/assets/892583713"
 provenance = "github-attestations"
 
 [tools.uv."platforms.macos-arm64"]
-checksum = "sha256:743f85035a1996ecb350659e01cd9faea9709829be09b1b4b03c73eaf3c9cd73"
-url = "https://github.com/astral-sh/uv/releases/download/0.13.5/uv-aarch64-apple-darwin.tar.gz"
-url_api = "https://api.github.com/repos/astral-sh/uv/releases/assets/664335803"
+checksum = "sha256:12d7e5283a4107716389940d8b7b9eff3e5e8152edf3cf51b26d3a7b6736b4ab"
+url = "https://github.com/astral-sh/uv/releases/download/0.13.17/uv-aarch64-apple-darwin.tar.gz"
+url_api = "https://api.github.com/repos/astral-sh/uv/releases/assets/892583241"
 provenance = "github-attestations"
 
 [[tools.zig]]
-version = "0.15.1"
+version = "0.15.2"
 backend = "core:zig"
-specifiers = ["0.15.1"]
+specifiers = ["0.15.2"]
 
 [tools.zig."platforms.linux-arm64"]
-checksum = "sha256:bb4a8d2ad735e7fba764c497ddf4243cb129fece4148da3222a7046d3f1f19fe"
-url = "https://ziglang.org/download/0.15.1/zig-aarch64-linux-0.15.1.tar.xz"
+checksum = "sha256:958ed7d1e00d0ea76590d27666efbf7a932281b3d7ba0c6b01b0ff26498f667f"
+url = "https://ziglang.org/download/0.15.2/zig-aarch64-linux-0.15.2.tar.xz"
+provenance = "minisign"
 
 [tools.zig."platforms.linux-x64"]
-checksum = "sha256:c61c5da6edeea14ca51ecd5e4520c6f4189ef5250383db33d01848293bfafe05"
-url = "https://ziglang.org/download/0.15.1/zig-x86_64-linux-0.15.1.tar.xz"
+checksum = "sha256:02aa270f183da276e5b5920b1dac44a63f1a49e55050ebde3aecc9eb82f93239"
+url = "https://ziglang.org/download/0.15.2/zig-x86_64-linux-0.15.2.tar.xz"
+provenance = "minisign"
 
 [tools.zig."platforms.macos-arm64"]
-checksum = "sha256:c4bd624d901c1268f2deb9d8eb2d86a2f8b97bafa3f118025344242da2c54d7b"
-url = "https://ziglang.org/download/0.15.1/zig-aarch64-macos-0.15.1.tar.xz"
+checksum = "sha256:3cc2bab367e185cdfb27501c4b30b1b0653c28d9f73df8dc91488e66ece5fa6b"
+url = "https://ziglang.org/download/0.15.2/zig-aarch64-macos-0.15.2.tar.xz"
 provenance = "minisign"
 
 [[tools.zizmor]]
