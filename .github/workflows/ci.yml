@@ -140,7 +140,7 @@ jobs:
         uses: ./.github/actions/setup-tools
 
       - name: Cache Go modules and build
-        uses: namespacelabs/nscloud-cache-action@c5f8dab7560444c4bf8dbc64f1b203431873c547 # v1.6.1
+        uses: namespacelabs/nscloud-cache-action@1124a6f3ce44e5cf84cc22111530961f4d2a15f9 # v1.7.0
         with:
           cache: go
 
@@ -221,7 +221,7 @@ jobs:
         uses: ./.github/actions/setup-tools
 
       - name: Cache Go modules and build
-        uses: namespacelabs/nscloud-cache-action@c5f8dab7560444c4bf8dbc64f1b203431873c547 # v1.6.1
+        uses: namespacelabs/nscloud-cache-action@1124a6f3ce44e5cf84cc22111530961f4d2a15f9 # v1.7.0
         with:
           cache: go
 
@@ -254,7 +254,7 @@ jobs:
         uses: ./.github/actions/setup-tools
 
       - name: Cache Go modules and build
-        uses: namespacelabs/nscloud-cache-action@c5f8dab7560444c4bf8dbc64f1b203431873c547 # v1.6.1
+        uses: namespacelabs/nscloud-cache-action@1124a6f3ce44e5cf84cc22111530961f4d2a15f9 # v1.7.0
         with:
           cache: go
 
@@ -284,7 +284,7 @@ jobs:
         uses: ./.github/actions/setup-tools
 
       - name: Cache Go modules and build
-        uses: namespacelabs/nscloud-cache-action@c5f8dab7560444c4bf8dbc64f1b203431873c547 # v1.6.1
+        uses: namespacelabs/nscloud-cache-action@1124a6f3ce44e5cf84cc22111530961f4d2a15f9 # v1.7.0
         with:
           cache: go
 
@@ -335,7 +335,7 @@ jobs:
         uses: ./.github/actions/setup-tools
 
       - name: Cache Go modules and build
-        uses: namespacelabs/nscloud-cache-action@c5f8dab7560444c4bf8dbc64f1b203431873c547 # v1.6.1
+        uses: namespacelabs/nscloud-cache-action@1124a6f3ce44e5cf84cc22111530961f4d2a15f9 # v1.7.0
         with:
           cache: go
 
@@ -437,7 +437,7 @@ jobs:
         uses: ./.github/actions/setup-tools
 
       - name: Cache Go modules and build
-        uses: namespacelabs/nscloud-cache-action@c5f8dab7560444c4bf8dbc64f1b203431873c547 # v1.6.1
+        uses: namespacelabs/nscloud-cache-action@1124a6f3ce44e5cf84cc22111530961f4d2a15f9 # v1.7.0
         with:
           cache: go
 
@@ -463,7 +463,7 @@ jobs:
         uses: ./.github/actions/setup-tools
 
       - name: Cache Go modules and build
-        uses: namespacelabs/nscloud-cache-action@c5f8dab7560444c4bf8dbc64f1b203431873c547 # v1.6.1
+        uses: namespacelabs/nscloud-cache-action@1124a6f3ce44e5cf84cc22111530961f4d2a15f9 # v1.7.0
         with:
           cache: go
 
@@ -502,7 +502,7 @@ jobs:
         uses: ./.github/actions/setup-tools
 
       - name: Cache Go modules and build
-        uses: namespacelabs/nscloud-cache-action@c5f8dab7560444c4bf8dbc64f1b203431873c547 # v1.6.1
+        uses: namespacelabs/nscloud-cache-action@1124a6f3ce44e5cf84cc22111530961f4d2a15f9 # v1.7.0
         with:
           cache: go
 
@@ -531,7 +531,7 @@ jobs:
         uses: ./.github/actions/setup-tools
 
       - name: Cache Go modules and build
-        uses: namespacelabs/nscloud-cache-action@c5f8dab7560444c4bf8dbc64f1b203431873c547 # v1.6.1
+        uses: namespacelabs/nscloud-cache-action@1124a6f3ce44e5cf84cc22111530961f4d2a15f9 # v1.7.0
         with:
           cache: go
 
@@ -556,7 +556,7 @@ jobs:
         uses: ./.github/actions/setup-tools
 
       - name: Cache Go modules and build
-        uses: namespacelabs/nscloud-cache-action@c5f8dab7560444c4bf8dbc64f1b203431873c547 # v1.6.1
+        uses: namespacelabs/nscloud-cache-action@1124a6f3ce44e5cf84cc22111530961f4d2a15f9 # v1.7.0
         with:
           cache: go
 

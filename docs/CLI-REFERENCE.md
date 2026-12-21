@@ -15,9 +15,9 @@ codegraph builds and maintains a local knowledge graph of a repository's symbols
 ### Options
 
 ```
-      --color string   colour output: auto (detect), always, or never (default "auto")
-  -h, --help           help for codegraph
-  -v, --version        version for codegraph
+      --color string           colour output: auto (detect), always, or never (default "auto")
+  -h, --help[=true|false]      help for codegraph
+  -v, --version[=true|false]   version for codegraph
 ```
 
 ### SEE ALSO
@@ -57,13 +57,13 @@ codegraph affected [files...] [flags]
 ### Options
 
 ```
-  -d, --depth int       BFS depth (default 5, max 50)
-  -f, --filter string   glob to narrow affected test paths (filepath.Match syntax)
-  -h, --help            help for affected
-  -j, --json            emit JSON output
-  -p, --path string     repo path (default: cwd)
-  -q, --quiet           emit only affected test file paths, one per line (no summary, no worktree notice)
-      --stdin           read changed file paths from stdin, one per line (union'd with positional args)
+  -d, --depth int            BFS depth (default 5, max 50)
+  -f, --filter string        glob to narrow affected test paths (filepath.Match syntax)
+  -h, --help[=true|false]    help for affected
+  -j, --json[=true|false]    emit JSON output
+  -p, --path string          repo path (default: cwd)
+  -q, --quiet[=true|false]   emit only affected test file paths, one per line (no summary, no worktree notice)
+      --stdin[=true|false]   read changed file paths from stdin, one per line (union'd with positional args)
 ```
 
 ### Options inherited from parent commands
@@ -87,12 +87,12 @@ codegraph callees <symbol> [flags]
 ### Options
 
 ```
-  -f, --file string        file path — keeps the definitions of the symbol in the files whose path contains it
-  -h, --help               help for callees
-  -j, --json               emit JSON output
-  -l, --limit int          cap on results returned
-  -p, --path string        repo path (default: cwd)
-      --signature string   parameter types that select one overload, for example "String, Throwable"
+  -f, --file string         file path — keeps the definitions of the symbol in the files whose path contains it
+  -h, --help[=true|false]   help for callees
+  -j, --json[=true|false]   emit JSON output
+  -l, --limit int           cap on results returned
+  -p, --path string         repo path (default: cwd)
+      --signature string    parameter types that select one overload, for example "String, Throwable"
 ```
 
 ### Options inherited from parent commands
@@ -116,12 +116,12 @@ codegraph callers <symbol> [flags]
 ### Options
 
 ```
-  -f, --file string        file path — keeps the definitions of the symbol in the files whose path contains it
-  -h, --help               help for callers
-  -j, --json               emit JSON output
-  -l, --limit int          cap on results returned
-  -p, --path string        repo path (default: cwd)
-      --signature string   parameter types that select one overload, for example "String, Throwable"
+  -f, --file string         file path — keeps the definitions of the symbol in the files whose path contains it
+  -h, --help[=true|false]   help for callers
+  -j, --json[=true|false]   emit JSON output
+  -l, --limit int           cap on results returned
+  -p, --path string         repo path (default: cwd)
+      --signature string    parameter types that select one overload, for example "String, Throwable"
 ```
 
 ### Options inherited from parent commands
@@ -147,7 +147,7 @@ See each sub-command's help for details on how to use the generated script.
 ### Options
 
 ```
-  -h, --help   help for completion
+  -h, --help[=true|false]   help for completion
 ```
 
 ### Options inherited from parent commands
@@ -199,8 +199,8 @@ codegraph completion bash
 ### Options
 
 ```
-  -h, --help              help for bash
-      --no-descriptions   disable completion descriptions
+  -h, --help[=true|false]              help for bash
+      --no-descriptions[=true|false]   disable completion descriptions
 ```
 
 ### Options inherited from parent commands
@@ -239,8 +239,8 @@ codegraph completion fish [flags]
 ### Options
 
 ```
-  -h, --help              help for fish
-      --no-descriptions   disable completion descriptions
+  -h, --help[=true|false]              help for fish
+      --no-descriptions[=true|false]   disable completion descriptions
 ```
 
 ### Options inherited from parent commands
@@ -276,8 +276,8 @@ codegraph completion powershell [flags]
 ### Options
 
 ```
-  -h, --help              help for powershell
-      --no-descriptions   disable completion descriptions
+  -h, --help[=true|false]              help for powershell
+      --no-descriptions[=true|false]   disable completion descriptions
 ```
 
 ### Options inherited from parent commands
@@ -327,8 +327,8 @@ codegraph completion zsh [flags]
 ### Options
 
 ```
-  -h, --help              help for zsh
-      --no-descriptions   disable completion descriptions
+  -h, --help[=true|false]              help for zsh
+      --no-descriptions[=true|false]   disable completion descriptions
 ```
 
 ### Options inherited from parent commands
@@ -363,8 +363,8 @@ codegraph daemon [flags]
 ### Options
 
 ```
-  -h, --help          help for daemon
-  -p, --path string   repo path for current-project-first ordering (default: cwd)
+  -h, --help[=true|false]   help for daemon
+  -p, --path string         repo path for current-project-first ordering (default: cwd)
 ```
 
 ### Options inherited from parent commands
@@ -391,11 +391,11 @@ codegraph daemon start [flags]
 ### Options
 
 ```
-  -h, --help          help for start
-  -p, --path string   repo path (default: cwd)
-  -q, --quiet         suppress daemon-driven sync progress output
-  -v, --verbose       emit per-file/per-pass detail for daemon-driven syncs
-      --workers int   bound the worker pool of every indexing pass (default: GOMAXPROCS)
+  -h, --help[=true|false]      help for start
+  -p, --path string            repo path (default: cwd)
+  -q, --quiet[=true|false]     suppress daemon-driven sync progress output
+  -v, --verbose[=true|false]   emit per-file/per-pass detail for daemon-driven syncs
+      --workers int            bound the worker pool of every indexing pass (default: GOMAXPROCS)
 ```
 
 ### Options inherited from parent commands
@@ -419,9 +419,9 @@ codegraph daemon stop [flags]
 ### Options
 
 ```
-      --all           stop every running daemon, not just the current repo's
-  -h, --help          help for stop
-  -p, --path string   repo path to stop (default: cwd)
+      --all[=true|false]    stop every running daemon, not just the current repo's
+  -h, --help[=true|false]   help for stop
+  -p, --path string         repo path to stop (default: cwd)
 ```
 
 ### Options inherited from parent commands
@@ -445,7 +445,7 @@ codegraph daemon unlock [path] [flags]
 ### Options
 
 ```
-  -h, --help   help for unlock
+  -h, --help[=true|false]   help for unlock
 ```
 
 ### Options inherited from parent commands
@@ -469,9 +469,9 @@ codegraph explore <query...> [flags]
 ### Options
 
 ```
-  -h, --help            help for explore
-      --max-files int   cap on distinct files returned (default 5)
-  -p, --path string     repo path (default: cwd)
+  -h, --help[=true|false]   help for explore
+      --max-files int       cap on distinct files returned (default 5)
+  -p, --path string         repo path (default: cwd)
 ```
 
 ### Options inherited from parent commands
@@ -495,14 +495,14 @@ codegraph files [flags]
 ### Options
 
 ```
-      --depth int        directory-nesting cap (0 = unlimited)
-      --dir string       directory-path prefix filter
-      --filter string    restrict to one language
-      --format string    "flat" (default) or "tree"
-  -h, --help             help for files
-  -j, --json             emit JSON output
-  -p, --path string      repo path (default: cwd)
-      --pattern string   shell glob narrowing the result set
+      --depth int           directory-nesting cap (0 = unlimited)
+      --dir string          directory-path prefix filter
+      --filter string       restrict to one language
+      --format string       "flat" (default) or "tree"
+  -h, --help[=true|false]   help for files
+  -j, --json[=true|false]   emit JSON output
+  -p, --path string         repo path (default: cwd)
+      --pattern string      shell glob narrowing the result set
 ```
 
 ### Options inherited from parent commands
@@ -522,7 +522,7 @@ Manage git sync hooks (post-commit/post-merge/post-checkout)
 ### Options
 
 ```
-  -h, --help   help for githooks
+  -h, --help[=true|false]   help for githooks
 ```
 
 ### Options inherited from parent commands
@@ -549,7 +549,7 @@ codegraph githooks install [path] [flags]
 ### Options
 
 ```
-  -h, --help   help for install
+  -h, --help[=true|false]   help for install
 ```
 
 ### Options inherited from parent commands
@@ -573,7 +573,7 @@ codegraph githooks remove [path] [flags]
 ### Options
 
 ```
-  -h, --help   help for remove
+  -h, --help[=true|false]   help for remove
 ```
 
 ### Options inherited from parent commands
@@ -597,7 +597,7 @@ codegraph githooks status [path] [flags]
 ### Options
 
 ```
-  -h, --help   help for status
+  -h, --help[=true|false]   help for status
 ```
 
 ### Options inherited from parent commands
@@ -621,12 +621,12 @@ codegraph impact <symbol> [flags]
 ### Options
 
 ```
-  -d, --depth int          BFS depth (default 2, max 50)
-  -f, --file string        file path — keeps the definitions of the symbol in the files whose path contains it
-  -h, --help               help for impact
-  -j, --json               emit JSON output
-  -p, --path string        repo path (default: cwd)
-      --signature string   parameter types that select one overload, for example "String, Throwable"
+  -d, --depth int           BFS depth (default 2, max 50)
+  -f, --file string         file path — keeps the definitions of the symbol in the files whose path contains it
+  -h, --help[=true|false]   help for impact
+  -j, --json[=true|false]   emit JSON output
+  -p, --path string         repo path (default: cwd)
+      --signature string    parameter types that select one overload, for example "String, Throwable"
 ```
 
 ### Options inherited from parent commands
@@ -650,11 +650,11 @@ codegraph index [path] [flags]
 ### Options
 
 ```
-  -f, --force         rebuild without prompting for confirmation
-  -h, --help          help for index
-  -q, --quiet         suppress progress and summary output
-  -v, --verbose       emit per-file/per-pass detail
-      --workers int   bound the worker pool of every indexing pass (default: GOMAXPROCS)
+  -f, --force[=true|false]     rebuild without prompting for confirmation
+  -h, --help[=true|false]      help for index
+  -q, --quiet[=true|false]     suppress progress and summary output
+  -v, --verbose[=true|false]   emit per-file/per-pass detail
+      --workers int            bound the worker pool of every indexing pass (default: GOMAXPROCS)
 ```
 
 ### Options inherited from parent commands
@@ -678,10 +678,10 @@ codegraph init [path] [flags]
 ### Options
 
 ```
-  -h, --help          help for init
-  -q, --quiet         suppress progress and summary output
-  -v, --verbose       emit per-file/per-pass detail
-      --workers int   bound the worker pool of every indexing pass (default: GOMAXPROCS)
+  -h, --help[=true|false]      help for init
+  -q, --quiet[=true|false]     suppress progress and summary output
+  -v, --verbose[=true|false]   emit per-file/per-pass detail
+      --workers int            bound the worker pool of every indexing pass (default: GOMAXPROCS)
 ```
 
 ### Options inherited from parent commands
@@ -757,13 +757,13 @@ codegraph install [flags]
 ### Options
 
 ```
-      --auto-allow           also add mcp__codegraph__* to Claude Code's permissions.allow list
-  -h, --help                 help for install
-  -l, --location string      config scope: global|local (default "global")
-      --pretool-nudge        Claude Code and Codex CLI: register a PreToolUse hook that points the agent at codegraph_explore when it searches; remembered across install and upgrade until --pretool-nudge=false or uninstall
-      --print-config-style   print each agent's capability table (scopes, MCP config, format, instructions, skill dir, hooks) and exit without writing anything
-  -t, --target string        which agents to configure: auto|all|none|<comma-separated ids> (default "auto")
-  -y, --yes                  skip the interactive picker; use the non-interactive default set (auto)
+      --auto-allow[=true|false]           also add mcp__codegraph__* to Claude Code's permissions.allow list
+  -h, --help[=true|false]                 help for install
+  -l, --location string                   config scope: global|local (default "global")
+      --pretool-nudge[=true|false]        Claude Code and Codex CLI: register a PreToolUse hook that points the agent at codegraph_explore when it searches; remembered across install and upgrade until --pretool-nudge=false or uninstall
+      --print-config-style[=true|false]   print each agent's capability table (scopes, MCP config, format, instructions, skill dir, hooks) and exit without writing anything
+  -t, --target string                     which agents to configure: auto|all|none|<comma-separated ids> (default "auto")
+  -y, --yes[=true|false]                  skip the interactive picker; use the non-interactive default set (auto)
 ```
 
 ### Options inherited from parent commands
@@ -787,11 +787,11 @@ codegraph node [symbol] [flags]
 ### Options
 
 ```
-  -f, --file string        file path — disambiguates symbol, or selects file-mode when symbol is omitted
-  -h, --help               help for node
-  -l, --line int           line number — narrows an overloaded symbol to the definition containing (or nearest) this line (NODE-03)
-  -p, --path string        repo path (default: cwd)
-      --signature string   parameter types that select one overload, for example "String, Throwable"
+  -f, --file string         file path — disambiguates symbol, or selects file-mode when symbol is omitted
+  -h, --help[=true|false]   help for node
+  -l, --line int            line number — narrows an overloaded symbol to the definition containing (or nearest) this line (NODE-03)
+  -p, --path string         repo path (default: cwd)
+      --signature string    parameter types that select one overload, for example "String, Throwable"
 ```
 
 ### Options inherited from parent commands
@@ -815,12 +815,12 @@ codegraph search <term> [flags]
 ### Options
 
 ```
-      --full          return full node records (signature, qualified name) instead of locations
-  -h, --help          help for search
-  -j, --json          emit JSON output
-  -k, --kind string   restrict to one node kind
-  -l, --limit int     cap on results returned
-  -p, --path string   repo path (default: cwd)
+      --full[=true|false]   return full node records (signature, qualified name) instead of locations
+  -h, --help[=true|false]   help for search
+  -j, --json[=true|false]   emit JSON output
+  -k, --kind string         restrict to one node kind
+  -l, --limit int           cap on results returned
+  -p, --path string         repo path (default: cwd)
 ```
 
 ### Options inherited from parent commands
@@ -883,12 +883,12 @@ codegraph serve [flags]
 ### Options
 
 ```
-  -h, --help                help for serve
-      --mcp                 run the stdio MCP server
-      --no-watch            Disable the file watcher (no auto-sync; useful on slow filesystems like WSL2 /mnt drives)
-      --no-worktree-index   In a linked git worktree with no index, use the main checkout's index instead of making one (the CLI twin of CODEGRAPH_NO_WORKTREE_INDEX=1)
-  -p, --path string         repo path (default: cwd)
-      --watch               Force the file watcher on, overriding the WSL2/slow-filesystem auto-off (the CLI twin of CODEGRAPH_FORCE_WATCH=1)
+  -h, --help[=true|false]                help for serve
+      --mcp[=true|false]                 run the stdio MCP server
+      --no-watch[=true|false]            Disable the file watcher (no auto-sync; useful on slow filesystems like WSL2 /mnt drives)
+      --no-worktree-index[=true|false]   In a linked git worktree with no index, use the main checkout's index instead of making one (the CLI twin of CODEGRAPH_NO_WORKTREE_INDEX=1)
+  -p, --path string                      repo path (default: cwd)
+      --watch[=true|false]               Force the file watcher on, overriding the WSL2/slow-filesystem auto-off (the CLI twin of CODEGRAPH_FORCE_WATCH=1)
 ```
 
 ### Options inherited from parent commands
@@ -912,10 +912,10 @@ codegraph status [flags]
 ### Options
 
 ```
-      --all-kinds     include every RANK_EDGES edge kind in the Edges by Kind breakdown, with explicit zeros
-  -h, --help          help for status
-  -j, --json          emit JSON output
-  -p, --path string   repo path (default: cwd)
+      --all-kinds[=true|false]   include every RANK_EDGES edge kind in the Edges by Kind breakdown, with explicit zeros
+  -h, --help[=true|false]        help for status
+  -j, --json[=true|false]        emit JSON output
+  -p, --path string              repo path (default: cwd)
 ```
 
 ### Options inherited from parent commands
@@ -939,10 +939,10 @@ codegraph sync [path] [flags]
 ### Options
 
 ```
-  -h, --help          help for sync
-  -q, --quiet         suppress progress and summary output
-  -v, --verbose       emit per-file/per-pass detail
-      --workers int   bound the worker pool of every indexing pass (default: GOMAXPROCS)
+  -h, --help[=true|false]      help for sync
+  -q, --quiet[=true|false]     suppress progress and summary output
+  -v, --verbose[=true|false]   emit per-file/per-pass detail
+      --workers int            bound the worker pool of every indexing pass (default: GOMAXPROCS)
 ```
 
 ### Options inherited from parent commands
@@ -976,7 +976,7 @@ codegraph telemetry [flags]
 ### Options
 
 ```
-  -h, --help   help for telemetry
+  -h, --help[=true|false]   help for telemetry
 ```
 
 ### Options inherited from parent commands
@@ -1004,11 +1004,11 @@ codegraph ui [flags]
 ### Options
 
 ```
-      --editor-url string   editor URI template with {path}, {line} and {col} placeholders (e.g. 'vscode://file/{path}:{line}:{col}'); overrides CODEGRAPH_EDITOR_URL and startup editor discovery
-  -h, --help                help for ui
-      --no-editor-url       disable editor links entirely (also CODEGRAPH_NO_EDITOR_URL=true|1|yes); skips editor discovery
-      --no-open             do not open a browser automatically
-  -p, --path string         repo path (default: cwd)
+      --editor-url string            editor URI template with {path}, {line} and {col} placeholders (e.g. 'vscode://file/{path}:{line}:{col}'); overrides CODEGRAPH_EDITOR_URL and startup editor discovery
+  -h, --help[=true|false]            help for ui
+      --no-editor-url[=true|false]   disable editor links entirely (also CODEGRAPH_NO_EDITOR_URL=true|1|yes); skips editor discovery
+      --no-open[=true|false]         do not open a browser automatically
+  -p, --path string                  repo path (default: cwd)
 ```
 
 ### Options inherited from parent commands
@@ -1032,8 +1032,8 @@ codegraph uninit [path] [flags]
 ### Options
 
 ```
-  -f, --force   remove without prompting for confirmation
-  -h, --help    help for uninit
+  -f, --force[=true|false]   remove without prompting for confirmation
+  -h, --help[=true|false]    help for uninit
 ```
 
 ### Options inherited from parent commands
@@ -1083,10 +1083,10 @@ codegraph uninstall [flags]
 ### Options
 
 ```
-  -h, --help              help for uninstall
-  -l, --location string   config scope: global|local (default "global")
-  -t, --target string     which agents to reverse: auto|all|none|<comma-separated ids> (default "all")
-  -y, --yes               skip the interactive picker; use the non-interactive default set (all)
+  -h, --help[=true|false]   help for uninstall
+  -l, --location string     config scope: global|local (default "global")
+  -t, --target string       which agents to reverse: auto|all|none|<comma-separated ids> (default "all")
+  -y, --yes[=true|false]    skip the interactive picker; use the non-interactive default set (all)
 ```
 
 ### Options inherited from parent commands
@@ -1133,9 +1133,9 @@ codegraph upgrade [version] [flags]
 ### Options
 
 ```
-      --check   report whether a newer release is available, without downloading
-  -f, --force   reinstall even if already on the latest version
-  -h, --help    help for upgrade
+      --check[=true|false]   report whether a newer release is available, without downloading
+  -f, --force[=true|false]   reinstall even if already on the latest version
+  -h, --help[=true|false]    help for upgrade
 ```
 
 ### Options inherited from parent commands
@@ -1170,8 +1170,8 @@ codegraph version [flags]
 ### Options
 
 ```
-  -h, --help   help for version
-      --json   emit build identity as JSON
+  -h, --help[=true|false]   help for version
+      --json[=true|false]   emit build identity as JSON
 ```
 
 ### Options inherited from parent commands

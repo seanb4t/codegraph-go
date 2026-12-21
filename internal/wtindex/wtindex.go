@@ -217,11 +217,10 @@ func (b *Build) Finish(ctx context.Context) error {
 	case <-ctx.Done():
 		go func() {
 			defer close(b.stopped)
-			<-done
-			// The caller has its answer, the error of ctx, so a directory
-			// that stays is not reported. A later Prepare names it while
-			// the worktree has no index.
-			_ = b.dir.remove()
+			// The caller has its answer, the error of ctx, so the build
+			// error and a directory that stays are not reported. A later
+			// Prepare names the directory while the worktree has no index.
+			_ = errors.Join(<-done, b.dir.remove())
 		}()
 		return ctx.Err()
 	}

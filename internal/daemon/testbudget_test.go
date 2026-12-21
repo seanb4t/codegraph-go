@@ -170,7 +170,8 @@ func joinDaemonRun(t *testing.T, cancel context.CancelFunc, runErr <-chan error)
 		cancel()
 		budget := testBudget(joinTimeoutBase)
 		select {
-		case <-runErr:
+		case err := <-runErr:
+			t.Logf("daemon run returned: %v", err)
 		case <-time.After(budget):
 			t.Errorf("joinDaemonRun: spawned goroutine did not return within %s of ctx cancellation — goroutine leak (MAINT-01/MAINT-02): it may still be reading a package-level test seam this or a later test restores", budget)
 		}

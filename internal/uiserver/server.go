@@ -265,11 +265,11 @@ func (s *Server) Serve(ctx context.Context) error {
 		defer cancel()
 
 		shutdownErr := s.srv.Shutdown(shutdownCtx)
-		<-errCh // Drain: the serve goroutine is known to have finished before Serve returns, so it can never leak.
+		serveErr := normalizeServeErr(<-errCh) // Drain: the serve goroutine is known to have finished before Serve returns, so it can never leak.
 		if shutdownErr != nil {
 			return shutdownErr
 		}
-		return nil
+		return serveErr
 	}
 }
 

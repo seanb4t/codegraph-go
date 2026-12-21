@@ -34,7 +34,7 @@ const releaseChainPRWorkflowPath = "../../.github/workflows/release-pr.yml"
 
 const (
 	releaseChainPinCheckout = "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1"
-	releaseChainPinAppToken = "actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0"
+	releaseChainPinAppToken = "actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0"
 	releaseChainPinCreatePR = "peter-evans/create-pull-request@197560e40247a4a511e4a792e6dbcfbcabd37b03 # v8.1.4"
 
 	releaseChainSetupTools = setupToolsAction
