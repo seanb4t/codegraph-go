@@ -96,3 +96,18 @@ Object.defineProperty(HTMLElement.prototype, 'offsetWidth', {
 		return this.dataset.testid === DATA_TABLE_SCROLL_TESTID ? STUBBED_WIDTH : 0;
 	}
 });
+
+// @tanstack/virtual-core 3.20 reads clientWidth/clientHeight where 3.17 read
+// offsetWidth/offsetHeight, so the same scoped stub covers both pairs.
+Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
+	configurable: true,
+	get(this: HTMLElement) {
+		return this.dataset.testid === DATA_TABLE_SCROLL_TESTID ? STUBBED_HEIGHT : 0;
+	}
+});
+Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
+	configurable: true,
+	get(this: HTMLElement) {
+		return this.dataset.testid === DATA_TABLE_SCROLL_TESTID ? STUBBED_WIDTH : 0;
+	}
+});
