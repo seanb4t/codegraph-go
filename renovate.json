@@ -28,7 +28,8 @@
     {
       "description": "goreleaser 2.19 deprecates homebrew_casks.hooks.post.install and uninstall, so goreleaser check fails. The replacement, postflight_steps, does not accept the Ruby of the BREW-05 install gate. Hold below 2.19 until the gate is rewritten.",
       "matchPackageNames": [
-        "goreleaser"
+        "goreleaser",
+        "goreleaser/goreleaser"
       ],
       "allowedVersions": "<2.19.0"
     }
