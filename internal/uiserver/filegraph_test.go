@@ -9,7 +9,8 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
+	"connectrpc.com/connect/v2/connecthttp"
 	"google.golang.org/protobuf/proto"
 
 	"github.com/seanb4t/codegraph-go/internal/graphstore/locktest"
@@ -31,9 +32,9 @@ func TestFileGraphProjectsEngineResult(t *testing.T) {
 	indexGofixture(t, dir)
 
 	srv := startedServer(t, dir)
-	client := uiv1connect.NewUIServiceClient(http.DefaultClient, srv.URL())
+	client := uiv1connect.NewUIServiceClient(connect.NewClient(connecthttp.NewTransport(http.DefaultClient, srv.URL(), connecthttp.WithReadMaxBytes(0))))
 
-	resp, err := client.FileGraph(context.Background(), connect.NewRequest(&uiv1.FileGraphRequest{}))
+	resp, err := client.FileGraph(context.Background(), &uiv1.FileGraphRequest{})
 	if err != nil {
 		t.Fatalf("FileGraph: %v", err)
 	}
@@ -48,7 +49,7 @@ func TestFileGraphProjectsEngineResult(t *testing.T) {
 		t.Fatalf("eng.FileGraph (independent verification path): %v", err)
 	}
 
-	got := resp.Msg
+	got := resp
 
 	if got.GetExcludedPackageNodeCount() != want.ExcludedPackageNodes {
 		t.Errorf("excluded_package_node_count = %d, want %d", got.GetExcludedPackageNodeCount(), want.ExcludedPackageNodes)
@@ -140,19 +141,19 @@ func TestFileGraphKindCountsAreSparse(t *testing.T) {
 	indexGofixture(t, dir)
 
 	srv := startedServer(t, dir)
-	client := uiv1connect.NewUIServiceClient(http.DefaultClient, srv.URL())
+	client := uiv1connect.NewUIServiceClient(connect.NewClient(connecthttp.NewTransport(http.DefaultClient, srv.URL(), connecthttp.WithReadMaxBytes(0))))
 
-	resp, err := client.FileGraph(context.Background(), connect.NewRequest(&uiv1.FileGraphRequest{}))
+	resp, err := client.FileGraph(context.Background(), &uiv1.FileGraphRequest{})
 	if err != nil {
 		t.Fatalf("FileGraph: %v", err)
 	}
 
-	if len(resp.Msg.GetEdges()) == 0 {
+	if len(resp.GetEdges()) == 0 {
 		t.Fatal("test fixture assumption broken: FileGraph returned 0 edges")
 	}
 
 	nonEmpty := 0
-	for _, e := range resp.Msg.GetEdges() {
+	for _, e := range resp.GetEdges() {
 		if len(e.GetKindCounts()) > 0 {
 			nonEmpty++
 		}
@@ -176,7 +177,7 @@ func TestFileGraphOpensEngineExactlyOnce(t *testing.T) {
 	dir := copyGofixture(t)
 	indexGofixture(t, dir)
 	srv := startedServer(t, dir)
-	client := uiv1connect.NewUIServiceClient(http.DefaultClient, srv.URL())
+	client := uiv1connect.NewUIServiceClient(connect.NewClient(connecthttp.NewTransport(http.DefaultClient, srv.URL(), connecthttp.WithReadMaxBytes(0))))
 
 	orig := openEngine
 	t.Cleanup(func() { openEngine = orig })
@@ -186,7 +187,7 @@ func TestFileGraphOpensEngineExactlyOnce(t *testing.T) {
 		return orig(start)
 	}
 
-	if _, err := client.FileGraph(context.Background(), connect.NewRequest(&uiv1.FileGraphRequest{})); err != nil {
+	if _, err := client.FileGraph(context.Background(), &uiv1.FileGraphRequest{}); err != nil {
 		t.Fatalf("FileGraph: %v", err)
 	}
 	if got := atomic.LoadInt64(&opens); got != 1 {
@@ -208,9 +209,9 @@ func TestFileGraphDoesNotDegrade(t *testing.T) {
 	locktest.HoldStoreLock(t, storeDir)
 
 	srv := startedServer(t, dir)
-	client := uiv1connect.NewUIServiceClient(http.DefaultClient, srv.URL())
+	client := uiv1connect.NewUIServiceClient(connect.NewClient(connecthttp.NewTransport(http.DefaultClient, srv.URL(), connecthttp.WithReadMaxBytes(0))))
 
-	_, err := client.FileGraph(context.Background(), connect.NewRequest(&uiv1.FileGraphRequest{}))
+	_, err := client.FileGraph(context.Background(), &uiv1.FileGraphRequest{})
 	if err == nil {
 		t.Fatal("FileGraph while the store is locked past the retry budget succeeded, want an error (FileGraph must not degrade-and-answer)")
 	}
@@ -230,19 +231,19 @@ func TestFileGraphRequestPathIsIgnored(t *testing.T) {
 	indexGofixture(t, dir)
 
 	srv := startedServer(t, dir)
-	client := uiv1connect.NewUIServiceClient(http.DefaultClient, srv.URL())
+	client := uiv1connect.NewUIServiceClient(connect.NewClient(connecthttp.NewTransport(http.DefaultClient, srv.URL(), connecthttp.WithReadMaxBytes(0))))
 
-	empty, err := client.FileGraph(context.Background(), connect.NewRequest(&uiv1.FileGraphRequest{}))
+	empty, err := client.FileGraph(context.Background(), &uiv1.FileGraphRequest{})
 	if err != nil {
 		t.Fatalf("FileGraph (empty path): %v", err)
 	}
-	populated, err := client.FileGraph(context.Background(), connect.NewRequest(&uiv1.FileGraphRequest{Path: "../../attacker/attacker-repo"}))
+	populated, err := client.FileGraph(context.Background(), &uiv1.FileGraphRequest{Path: "../../attacker/attacker-repo"})
 	if err != nil {
 		t.Fatalf("FileGraph (populated path): %v", err)
 	}
 
-	if !proto.Equal(empty.Msg, populated.Msg) {
-		t.Fatalf("FileGraph response differs between an empty path request and a populated one — the path field must not reach the store\nempty:      %+v\npopulated:  %+v", empty.Msg, populated.Msg)
+	if !proto.Equal(empty, populated) {
+		t.Fatalf("FileGraph response differs between an empty path request and a populated one — the path field must not reach the store\nempty:      %+v\npopulated:  %+v", empty, populated)
 	}
 }
 
@@ -266,23 +267,23 @@ func TestFileGraphResponseSizeGuava(t *testing.T) {
 	}
 
 	srv := startedServer(t, dir)
-	client := uiv1connect.NewUIServiceClient(http.DefaultClient, srv.URL())
+	client := uiv1connect.NewUIServiceClient(connect.NewClient(connecthttp.NewTransport(http.DefaultClient, srv.URL(), connecthttp.WithReadMaxBytes(0))))
 
-	resp, err := client.FileGraph(context.Background(), connect.NewRequest(&uiv1.FileGraphRequest{}))
+	resp, err := client.FileGraph(context.Background(), &uiv1.FileGraphRequest{})
 	if err != nil {
 		t.Fatalf("FileGraph against guava corpus: %v", err)
 	}
-	if len(resp.Msg.GetNodes()) == 0 || len(resp.Msg.GetEdges()) == 0 {
-		t.Fatalf("test fixture assumption broken: guava's FileGraph returned %d nodes / %d edges, want both > 0", len(resp.Msg.GetNodes()), len(resp.Msg.GetEdges()))
+	if len(resp.GetNodes()) == 0 || len(resp.GetEdges()) == 0 {
+		t.Fatalf("test fixture assumption broken: guava's FileGraph returned %d nodes / %d edges, want both > 0", len(resp.GetNodes()), len(resp.GetEdges()))
 	}
 
-	b, err := proto.Marshal(resp.Msg)
+	b, err := proto.Marshal(resp)
 	if err != nil {
 		t.Fatalf("proto.Marshal(FileGraphResponse): %v", err)
 	}
 
 	t.Logf("guava FileGraphResponse: %d bytes serialized, %d nodes, %d edges, %d excluded package nodes, %d excluded self edges, %d excluded contains edges, %d cycles",
-		len(b), len(resp.Msg.GetNodes()), len(resp.Msg.GetEdges()), resp.Msg.GetExcludedPackageNodeCount(), resp.Msg.GetExcludedSelfEdgeCount(), resp.Msg.GetExcludedContainsEdgeCount(), resp.Msg.GetCycleCount())
+		len(b), len(resp.GetNodes()), len(resp.GetEdges()), resp.GetExcludedPackageNodeCount(), resp.GetExcludedSelfEdgeCount(), resp.GetExcludedContainsEdgeCount(), resp.GetCycleCount())
 
 	// Upper bound alone is satisfied by 0 (rule 84d1gfpywd) — the floor
 	// proves the measurement actually ran against a corpus of real size,

@@ -48,13 +48,15 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"os/exec"
 	"strings"
 	"time"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
+	"connectrpc.com/connect/v2/connecthttp"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	uiv1 "github.com/seanb4t/codegraph-go/internal/uiproto/uiv1"
@@ -128,12 +130,12 @@ func runStream(args []string) {
 	}
 	defer f.Close()
 
-	client := uiv1connect.NewUIServiceClient(http.DefaultClient, *url)
+	client := uiv1connect.NewUIServiceClient(connect.NewClient(connecthttp.NewTransport(http.DefaultClient, *url)))
 
 	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(*seconds)*time.Second)
 	defer cancel()
 
-	stream, err := client.WatchGraph(ctx, connect.NewRequest(&uiv1.WatchGraphRequest{}))
+	stream, err := client.WatchGraph(ctx, &uiv1.WatchGraphRequest{})
 	if err != nil {
 		verdict["error"] = fmt.Sprintf("WatchGraph: %v", err)
 		verdict["eventsReceived"] = 0
@@ -141,9 +143,16 @@ func runStream(args []string) {
 		return
 	}
 
+	defer stream.Close()
+
 	count := 0
-	for stream.Receive() {
-		ev := stream.Msg()
+	var streamErr error
+	for {
+		ev, recvErr := stream.Receive()
+		if recvErr != nil {
+			streamErr = recvErr
+			break
+		}
 		line := map[string]any{
 			"generation":       ev.GetGeneration(),
 			"initialized":      ev.GetInitialized(),
@@ -160,7 +169,8 @@ func runStream(args []string) {
 	}
 
 	verdict["eventsReceived"] = count
-	if streamErr := stream.Err(); streamErr != nil &&
+	if streamErr != nil &&
+		!errors.Is(streamErr, io.EOF) &&
 		!errors.Is(streamErr, context.DeadlineExceeded) &&
 		!errors.Is(streamErr, context.Canceled) {
 		verdict["error"] = streamErr.Error()

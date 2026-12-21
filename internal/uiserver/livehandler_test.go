@@ -3,12 +3,14 @@ package uiserver
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"strings"
 	"testing"
 	"time"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
+	"connectrpc.com/connect/v2/connecthttp"
 	"go.uber.org/goleak"
 
 	"github.com/seanb4t/codegraph-go/internal/schema"
@@ -113,14 +115,14 @@ func TestWatchGraphHandlerRegistersAndDeregistersSubscriber(t *testing.T) {
 
 	before := srv.publisher.registry.SubscriberCount()
 
-	client := uiv1connect.NewUIServiceClient(http.DefaultClient, srv.URL())
+	client := uiv1connect.NewUIServiceClient(connect.NewClient(connecthttp.NewTransport(http.DefaultClient, srv.URL(), connecthttp.WithReadMaxBytes(0))))
 	streamCtx, cancelStream := context.WithCancel(context.Background())
-	stream, err := client.WatchGraph(streamCtx, connect.NewRequest(&uiv1.WatchGraphRequest{}))
+	stream, err := client.WatchGraph(streamCtx, &uiv1.WatchGraphRequest{})
 	if err != nil {
 		t.Fatalf("WatchGraph: %v", err)
 	}
-	if !stream.Receive() {
-		t.Fatalf("Receive (seeded message): %v", stream.Err())
+	if _, recvErr := stream.Receive(); recvErr != nil {
+		t.Fatalf("Receive (seeded message): %v", recvErr)
 	}
 
 	waitForSubscriberCount(t, srv, before+1)
@@ -145,17 +147,17 @@ func TestWatchGraphHandlerFirstMessageIsCurrentState(t *testing.T) {
 		t.Fatal("publisher's current event is nil immediately after Listen — newLivePublisher must run its bootstrap check synchronously before returning")
 	}
 
-	client := uiv1connect.NewUIServiceClient(http.DefaultClient, srv.URL())
-	stream, err := client.WatchGraph(context.Background(), connect.NewRequest(&uiv1.WatchGraphRequest{}))
+	client := uiv1connect.NewUIServiceClient(connect.NewClient(connecthttp.NewTransport(http.DefaultClient, srv.URL(), connecthttp.WithReadMaxBytes(0))))
+	stream, err := client.WatchGraph(context.Background(), &uiv1.WatchGraphRequest{})
 	if err != nil {
 		t.Fatalf("WatchGraph: %v", err)
 	}
 	defer stream.Close()
 
-	if !stream.Receive() {
-		t.Fatalf("Receive: %v", stream.Err())
+	got, recvErr := stream.Receive()
+	if recvErr != nil {
+		t.Fatalf("Receive: %v", recvErr)
 	}
-	got := stream.Msg()
 	if got.GetGeneration() != want.GetGeneration() {
 		t.Fatalf("first message generation = %d, want %d (the publisher's current state at Subscribe time)", got.GetGeneration(), want.GetGeneration())
 	}
@@ -173,23 +175,24 @@ func TestWatchGraphHandlerDeliversEventsInOrder(t *testing.T) {
 	dir := t.TempDir()
 	srv := startedServer(t, dir)
 
-	client := uiv1connect.NewUIServiceClient(http.DefaultClient, srv.URL())
-	stream, err := client.WatchGraph(context.Background(), connect.NewRequest(&uiv1.WatchGraphRequest{}))
+	client := uiv1connect.NewUIServiceClient(connect.NewClient(connecthttp.NewTransport(http.DefaultClient, srv.URL(), connecthttp.WithReadMaxBytes(0))))
+	stream, err := client.WatchGraph(context.Background(), &uiv1.WatchGraphRequest{})
 	if err != nil {
 		t.Fatalf("WatchGraph: %v", err)
 	}
 	defer stream.Close()
 
-	if !stream.Receive() { // the seeded current-state message
-		t.Fatalf("Receive (seeded): %v", stream.Err())
+	if _, recvErr := stream.Receive(); recvErr != nil { // the seeded current-state message
+		t.Fatalf("Receive (seeded): %v", recvErr)
 	}
 
 	for i := int64(2); i <= 4; i++ {
 		srv.publisher.registry.Publish(&uiv1.WatchGraphEvent{Generation: i})
-		if !stream.Receive() {
-			t.Fatalf("Receive (generation %d): %v", i, stream.Err())
+		streamEv, recvErr := stream.Receive()
+		if recvErr != nil {
+			t.Fatalf("Receive (generation %d): %v", i, recvErr)
 		}
-		if got := stream.Msg().GetGeneration(); got != i {
+		if got := streamEv.GetGeneration(); got != i {
 			t.Fatalf("received generation %d, want %d — events out of order", got, i)
 		}
 	}
@@ -225,8 +228,8 @@ func TestWatchGraphHandlerCoalescesForANonReadingClient(t *testing.T) {
 	streamCtx, cancelStream := context.WithCancel(context.Background())
 	defer cancelStream()
 
-	client := uiv1connect.NewUIServiceClient(http.DefaultClient, srv.URL())
-	stream, err := client.WatchGraph(streamCtx, connect.NewRequest(&uiv1.WatchGraphRequest{}))
+	client := uiv1connect.NewUIServiceClient(connect.NewClient(connecthttp.NewTransport(http.DefaultClient, srv.URL(), connecthttp.WithReadMaxBytes(0))))
+	stream, err := client.WatchGraph(streamCtx, &uiv1.WatchGraphRequest{})
 	if err != nil {
 		t.Fatalf("WatchGraph: %v", err)
 	}
@@ -251,13 +254,9 @@ func TestWatchGraphHandlerCoalescesForANonReadingClient(t *testing.T) {
 	resultCh := make(chan result, 1)
 	go func() {
 		for {
-			ok := stream.Receive()
-			r := result{ok: ok}
-			if ok {
-				r.ev = stream.Msg()
-			}
-			resultCh <- r
-			if !ok {
+			ev, recvErr := stream.Receive()
+			resultCh <- result{ev: ev, ok: recvErr == nil}
+			if recvErr != nil {
 				return
 			}
 		}
@@ -273,8 +272,7 @@ drain:
 			if !r.ok {
 				break drain
 			}
-			// Copy the message: stream.Msg() is only valid until the
-			// next Receive call.
+			// Keep only the generation the assertions read.
 			received = append(received, &uiv1.WatchGraphEvent{
 				Generation: r.ev.GetGeneration(),
 			})
@@ -314,40 +312,42 @@ func TestWatchGraphHandlerMultipleSubscribersIndependentChannels(t *testing.T) {
 	dir := t.TempDir()
 	srv := startedServer(t, dir)
 
-	client := uiv1connect.NewUIServiceClient(http.DefaultClient, srv.URL())
+	client := uiv1connect.NewUIServiceClient(connect.NewClient(connecthttp.NewTransport(http.DefaultClient, srv.URL(), connecthttp.WithReadMaxBytes(0))))
 
-	streamA, err := client.WatchGraph(context.Background(), connect.NewRequest(&uiv1.WatchGraphRequest{}))
+	streamA, err := client.WatchGraph(context.Background(), &uiv1.WatchGraphRequest{})
 	if err != nil {
 		t.Fatalf("WatchGraph A: %v", err)
 	}
 	defer streamA.Close()
-	streamB, err := client.WatchGraph(context.Background(), connect.NewRequest(&uiv1.WatchGraphRequest{}))
+	streamB, err := client.WatchGraph(context.Background(), &uiv1.WatchGraphRequest{})
 	if err != nil {
 		t.Fatalf("WatchGraph B: %v", err)
 	}
 	defer streamB.Close()
 
-	if !streamA.Receive() {
-		t.Fatalf("Receive A (seeded): %v", streamA.Err())
+	if _, recvErr := streamA.Receive(); recvErr != nil {
+		t.Fatalf("Receive A (seeded): %v", recvErr)
 	}
-	if !streamB.Receive() {
-		t.Fatalf("Receive B (seeded): %v", streamB.Err())
+	if _, recvErr := streamB.Receive(); recvErr != nil {
+		t.Fatalf("Receive B (seeded): %v", recvErr)
 	}
 
 	waitForSubscriberCount(t, srv, 2)
 
 	srv.publisher.registry.Publish(&uiv1.WatchGraphEvent{Generation: 42})
 
-	if !streamA.Receive() {
-		t.Fatalf("Receive A: %v", streamA.Err())
+	streamAEv, recvErr := streamA.Receive()
+	if recvErr != nil {
+		t.Fatalf("Receive A: %v", recvErr)
 	}
-	if got := streamA.Msg().GetGeneration(); got != 42 {
+	if got := streamAEv.GetGeneration(); got != 42 {
 		t.Fatalf("stream A generation = %d, want 42", got)
 	}
-	if !streamB.Receive() {
-		t.Fatalf("Receive B: %v", streamB.Err())
+	streamBEv, recvErr := streamB.Receive()
+	if recvErr != nil {
+		t.Fatalf("Receive B: %v", recvErr)
 	}
-	if got := streamB.Msg().GetGeneration(); got != 42 {
+	if got := streamBEv.GetGeneration(); got != 42 {
 		t.Fatalf("stream B generation = %d, want 42", got)
 	}
 }
@@ -360,15 +360,15 @@ func TestWatchGraphHandlerResumeCursorGreaterThanZeroDoesNotError(t *testing.T) 
 	dir := t.TempDir()
 	srv := startedServer(t, dir)
 
-	client := uiv1connect.NewUIServiceClient(http.DefaultClient, srv.URL())
-	stream, err := client.WatchGraph(context.Background(), connect.NewRequest(&uiv1.WatchGraphRequest{SinceGeneration: 999}))
+	client := uiv1connect.NewUIServiceClient(connect.NewClient(connecthttp.NewTransport(http.DefaultClient, srv.URL(), connecthttp.WithReadMaxBytes(0))))
+	stream, err := client.WatchGraph(context.Background(), &uiv1.WatchGraphRequest{SinceGeneration: 999})
 	if err != nil {
 		t.Fatalf("WatchGraph with since_generation=999: %v", err)
 	}
 	defer stream.Close()
 
-	if !stream.Receive() {
-		t.Fatalf("Receive: %v", stream.Err())
+	if _, recvErr := stream.Receive(); recvErr != nil {
+		t.Fatalf("Receive: %v", recvErr)
 	}
 }
 
@@ -384,24 +384,23 @@ func TestWatchGraphHandlerPublisherStopEndsStreamCleanly(t *testing.T) {
 	go func() { serveErrCh <- srv.Serve(ctx) }()
 	waitForConnectable(t, strings.TrimPrefix(srv.URL(), "http://"))
 
-	client := uiv1connect.NewUIServiceClient(http.DefaultClient, srv.URL())
-	stream, err := client.WatchGraph(context.Background(), connect.NewRequest(&uiv1.WatchGraphRequest{}))
+	client := uiv1connect.NewUIServiceClient(connect.NewClient(connecthttp.NewTransport(http.DefaultClient, srv.URL(), connecthttp.WithReadMaxBytes(0))))
+	stream, err := client.WatchGraph(context.Background(), &uiv1.WatchGraphRequest{})
 	if err != nil {
 		t.Fatalf("WatchGraph: %v", err)
 	}
 	defer stream.Close()
 
-	if !stream.Receive() {
-		t.Fatalf("Receive (seeded): %v", stream.Err())
+	if _, recvErr := stream.Receive(); recvErr != nil {
+		t.Fatalf("Receive (seeded): %v", recvErr)
 	}
 
 	srv.stopPublisher()
 
-	if stream.Receive() {
+	if _, err := stream.Receive(); err == nil {
 		t.Fatal("Receive after the publisher stopped succeeded, want the stream to end")
-	}
-	if err := stream.Err(); err != nil {
-		t.Fatalf("stream ended with err = %v, want nil (a clean stream end, not an error)", err)
+	} else if !errors.Is(err, io.EOF) {
+		t.Fatalf("stream ended with err = %v, want io.EOF (a clean stream end, not an error)", err)
 	}
 
 	cancel()
@@ -425,15 +424,15 @@ func TestWatchGraphHandlerNoGoroutineLeak(t *testing.T) {
 	go func() { serveErrCh <- srv.Serve(ctx) }()
 	waitForConnectable(t, strings.TrimPrefix(srv.URL(), "http://"))
 
-	client := uiv1connect.NewUIServiceClient(http.DefaultClient, srv.URL())
+	client := uiv1connect.NewUIServiceClient(connect.NewClient(connecthttp.NewTransport(http.DefaultClient, srv.URL(), connecthttp.WithReadMaxBytes(0))))
 	for i := 0; i < 3; i++ {
 		streamCtx, cancelStream := context.WithCancel(context.Background())
-		stream, err := client.WatchGraph(streamCtx, connect.NewRequest(&uiv1.WatchGraphRequest{}))
+		stream, err := client.WatchGraph(streamCtx, &uiv1.WatchGraphRequest{})
 		if err != nil {
 			t.Fatalf("WatchGraph iteration %d: %v", i, err)
 		}
-		if !stream.Receive() {
-			t.Fatalf("Receive (seeded) iteration %d: %v", i, stream.Err())
+		if _, recvErr := stream.Receive(); recvErr != nil {
+			t.Fatalf("Receive (seeded) iteration %d: %v", i, recvErr)
 		}
 		cancelStream()
 		_ = stream.Close()
@@ -483,15 +482,15 @@ func TestServerPublisherLifetimeShutdownIsPromptWithAnOpenStream(t *testing.T) {
 	go func() { serveErrCh <- srv.Serve(ctx) }()
 	waitForConnectable(t, strings.TrimPrefix(srv.URL(), "http://"))
 
-	client := uiv1connect.NewUIServiceClient(http.DefaultClient, srv.URL())
+	client := uiv1connect.NewUIServiceClient(connect.NewClient(connecthttp.NewTransport(http.DefaultClient, srv.URL(), connecthttp.WithReadMaxBytes(0))))
 	streamCtx, cancelStream := context.WithCancel(context.Background())
 	defer cancelStream()
-	stream, err := client.WatchGraph(streamCtx, connect.NewRequest(&uiv1.WatchGraphRequest{}))
+	stream, err := client.WatchGraph(streamCtx, &uiv1.WatchGraphRequest{})
 	if err != nil {
 		t.Fatalf("WatchGraph: %v", err)
 	}
-	if !stream.Receive() {
-		t.Fatalf("Receive (seeded): %v", stream.Err())
+	if _, recvErr := stream.Receive(); recvErr != nil {
+		t.Fatalf("Receive (seeded): %v", recvErr)
 	}
 
 	start := time.Now()
@@ -561,7 +560,7 @@ func TestWatchGraphStreamDeliversMessageByMessage(t *testing.T) {
 	indexGofixture(t, dir)
 
 	srv := startedServer(t, dir)
-	client := uiv1connect.NewUIServiceClient(http.DefaultClient, srv.URL())
+	client := uiv1connect.NewUIServiceClient(connect.NewClient(connecthttp.NewTransport(http.DefaultClient, srv.URL(), connecthttp.WithReadMaxBytes(0))))
 
 	// A generous overall deadline bounds the whole stream: a correct,
 	// incremental implementation finishes in well under a second (three
@@ -571,7 +570,7 @@ func TestWatchGraphStreamDeliversMessageByMessage(t *testing.T) {
 	streamCtx, cancelStream := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancelStream()
 
-	stream, err := client.WatchGraph(streamCtx, connect.NewRequest(&uiv1.WatchGraphRequest{}))
+	stream, err := client.WatchGraph(streamCtx, &uiv1.WatchGraphRequest{})
 	if err != nil {
 		t.Fatalf("WatchGraph: %v", err)
 	}
@@ -582,10 +581,11 @@ func TestWatchGraphStreamDeliversMessageByMessage(t *testing.T) {
 	// Subscribe contract), which arrives at connect time and is
 	// therefore not a triggered event — consuming it explicitly keeps
 	// the trigger accounting below exact rather than off by one.
-	if !stream.Receive() {
-		t.Fatalf("Receive (seeded message): %v", stream.Err())
+	streamEv, recvErr := stream.Receive()
+	if recvErr != nil {
+		t.Fatalf("Receive (seeded message): %v", recvErr)
 	}
-	t.Logf("discarded seeded message: generation=%d", stream.Msg().GetGeneration())
+	t.Logf("discarded seeded message: generation=%d", streamEv.GetGeneration())
 
 	const triggerCount = 3
 	// triggerSpacing must clear the 20ms debounce window with generous
@@ -616,11 +616,12 @@ func TestWatchGraphStreamDeliversMessageByMessage(t *testing.T) {
 		// message before the loop proceeds to trigger the next one.
 		// This blocking-before-next-trigger structure is the timing
 		// assertion itself.
-		if !stream.Receive() {
-			t.Fatalf("Receive (trigger %d): %v", i, stream.Err())
+		streamEv, recvErr := stream.Receive()
+		if recvErr != nil {
+			t.Fatalf("Receive (trigger %d): %v", i, recvErr)
 		}
 		receiptTimes = append(receiptTimes, time.Now())
-		receivedGenerations = append(receivedGenerations, stream.Msg().GetGeneration())
+		receivedGenerations = append(receivedGenerations, streamEv.GetGeneration())
 	}
 
 	// Step 4 repeated triggerCount times above. Now verify the

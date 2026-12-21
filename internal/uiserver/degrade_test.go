@@ -31,7 +31,9 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
+	"connectrpc.com/connect/v2/connecthttp"
+	"connectrpc.com/connect/v2/connectproto"
 
 	"github.com/seanb4t/codegraph-go/internal/graphstore"
 	"github.com/seanb4t/codegraph-go/internal/graphstore/locktest"
@@ -104,23 +106,23 @@ func TestStatusDegradesOnLock(t *testing.T) {
 	locktest.HoldStoreLock(t, storeDir)
 
 	srv := startedServer(t, dir)
-	client := uiv1connect.NewUIServiceClient(http.DefaultClient, srv.URL())
+	client := uiv1connect.NewUIServiceClient(connect.NewClient(connecthttp.NewTransport(http.DefaultClient, srv.URL(), connecthttp.WithReadMaxBytes(0))))
 
-	resp, err := client.GetStatus(context.Background(), connect.NewRequest(&uiv1.GetStatusRequest{}))
+	resp, err := client.GetStatus(context.Background(), &uiv1.GetStatusRequest{})
 	if err != nil {
 		t.Fatalf("GetStatus while the store is locked past the retry budget returned an error, want a degraded SUCCESSFUL response: %v", err)
 	}
-	if resp.Msg.GetInitialized() {
+	if resp.GetInitialized() {
 		t.Fatal("GetStatus while locked: initialized = true, want false (the Engine was never successfully opened)")
 	}
-	if !resp.Msg.GetStoreExists() {
+	if !resp.GetStoreExists() {
 		t.Fatal("GetStatus while locked: store_exists = false, want true (a .codegraph/ directory was found)")
 	}
-	if !resp.Msg.GetIndexingInProgress() {
+	if !resp.GetIndexingInProgress() {
 		t.Fatal("GetStatus while locked: indexing_in_progress = false, want true")
 	}
-	if resp.Msg.GetNodeCount() != 0 || resp.Msg.GetEdgeCount() != 0 || resp.Msg.GetFileCount() != 0 {
-		t.Fatalf("GetStatus while locked: graph-derived counts not zeroed (node=%d edge=%d file=%d)", resp.Msg.GetNodeCount(), resp.Msg.GetEdgeCount(), resp.Msg.GetFileCount())
+	if resp.GetNodeCount() != 0 || resp.GetEdgeCount() != 0 || resp.GetFileCount() != 0 {
+		t.Fatalf("GetStatus while locked: graph-derived counts not zeroed (node=%d edge=%d file=%d)", resp.GetNodeCount(), resp.GetEdgeCount(), resp.GetFileCount())
 	}
 }
 
@@ -132,19 +134,19 @@ func TestStatusOnUninitializedRepo(t *testing.T) {
 	dir := t.TempDir() // never indexed — no .codegraph/ directory exists
 
 	srv := startedServer(t, dir)
-	client := uiv1connect.NewUIServiceClient(http.DefaultClient, srv.URL())
+	client := uiv1connect.NewUIServiceClient(connect.NewClient(connecthttp.NewTransport(http.DefaultClient, srv.URL(), connecthttp.WithReadMaxBytes(0))))
 
-	resp, err := client.GetStatus(context.Background(), connect.NewRequest(&uiv1.GetStatusRequest{}))
+	resp, err := client.GetStatus(context.Background(), &uiv1.GetStatusRequest{})
 	if err != nil {
 		t.Fatalf("GetStatus on an uninitialized repository returned an error, want a degraded SUCCESSFUL response: %v", err)
 	}
-	if resp.Msg.GetInitialized() {
+	if resp.GetInitialized() {
 		t.Fatal("GetStatus on an uninitialized repository: initialized = true, want false")
 	}
-	if resp.Msg.GetIndexingInProgress() {
+	if resp.GetIndexingInProgress() {
 		t.Fatal("GetStatus on an uninitialized repository: indexing_in_progress = true, want false — the two degrade states must be distinct")
 	}
-	if resp.Msg.GetStoreExists() {
+	if resp.GetStoreExists() {
 		t.Fatal("GetStatus on an uninitialized repository: store_exists = true, want false — no .codegraph/ directory exists")
 	}
 }
@@ -200,39 +202,39 @@ func allNineRPCCalls(client uiv1connect.UIServiceClient) []namedRPCCall {
 	ctx := context.Background()
 	return []namedRPCCall{
 		{"GetStatus", func() error {
-			_, err := client.GetStatus(ctx, connect.NewRequest(&uiv1.GetStatusRequest{}))
+			_, err := client.GetStatus(ctx, &uiv1.GetStatusRequest{})
 			return err
 		}},
 		{"Search", func() error {
-			_, err := client.Search(ctx, connect.NewRequest(&uiv1.SearchRequest{Term: "Alpha"}))
+			_, err := client.Search(ctx, &uiv1.SearchRequest{Term: "Alpha"})
 			return err
 		}},
 		{"Files", func() error {
-			_, err := client.Files(ctx, connect.NewRequest(&uiv1.FilesRequest{Format: "flat"}))
+			_, err := client.Files(ctx, &uiv1.FilesRequest{Format: "flat"})
 			return err
 		}},
 		{"Callers", func() error {
-			_, err := client.Callers(ctx, connect.NewRequest(&uiv1.CallersRequest{Symbol: "helper"}))
+			_, err := client.Callers(ctx, &uiv1.CallersRequest{Symbol: "helper"})
 			return err
 		}},
 		{"Callees", func() error {
-			_, err := client.Callees(ctx, connect.NewRequest(&uiv1.CalleesRequest{Symbol: "Alpha"}))
+			_, err := client.Callees(ctx, &uiv1.CalleesRequest{Symbol: "Alpha"})
 			return err
 		}},
 		{"Impact", func() error {
-			_, err := client.Impact(ctx, connect.NewRequest(&uiv1.ImpactRequest{Symbol: "helper"}))
+			_, err := client.Impact(ctx, &uiv1.ImpactRequest{Symbol: "helper"})
 			return err
 		}},
 		{"Affected", func() error {
-			_, err := client.Affected(ctx, connect.NewRequest(&uiv1.AffectedRequest{Files: []string{"pkga/pkga.go"}}))
+			_, err := client.Affected(ctx, &uiv1.AffectedRequest{Files: []string{"pkga/pkga.go"}})
 			return err
 		}},
 		{"GetNodeDetail", func() error {
-			_, err := client.GetNodeDetail(ctx, connect.NewRequest(&uiv1.GetNodeDetailRequest{File: "pkga/pkga.go"}))
+			_, err := client.GetNodeDetail(ctx, &uiv1.GetNodeDetailRequest{File: "pkga/pkga.go"})
 			return err
 		}},
 		{"Explore", func() error {
-			_, err := client.Explore(ctx, connect.NewRequest(&uiv1.ExploreRequest{Query: "Alpha"}))
+			_, err := client.Explore(ctx, &uiv1.ExploreRequest{Query: "Alpha"})
 			return err
 		}},
 	}
@@ -299,7 +301,7 @@ func TestRPCsSucceedWhenAHolderReleasesWithinTheOpenBudget(t *testing.T) {
 	}()
 
 	srv := startedServer(t, dir)
-	client := uiv1connect.NewUIServiceClient(http.DefaultClient, srv.URL())
+	client := uiv1connect.NewUIServiceClient(connect.NewClient(connecthttp.NewTransport(http.DefaultClient, srv.URL(), connecthttp.WithReadMaxBytes(0))))
 
 	for _, c := range allNineRPCCalls(client) {
 		t.Run(c.name, func(t *testing.T) {
@@ -324,7 +326,7 @@ func indexingInProgressDetail(t *testing.T, err error) *uiv1.IndexingInProgress 
 		t.Fatalf("error %v is not a *connect.Error", err)
 	}
 	for _, d := range connErr.Details() {
-		msg, valueErr := d.Value()
+		msg, valueErr := connectproto.UnmarshalErrorDetail(d)
 		if valueErr != nil {
 			continue
 		}
@@ -351,7 +353,7 @@ func TestNonStatusRPCsDegradeWhenAHolderNeverReleases(t *testing.T) {
 	locktest.HoldStoreLock(t, storeDir)
 
 	srv := startedServer(t, dir)
-	client := uiv1connect.NewUIServiceClient(http.DefaultClient, srv.URL())
+	client := uiv1connect.NewUIServiceClient(connect.NewClient(connecthttp.NewTransport(http.DefaultClient, srv.URL(), connecthttp.WithReadMaxBytes(0))))
 
 	for _, c := range nonStatusRPCCalls(client) {
 		t.Run(c.name, func(t *testing.T) {
@@ -403,9 +405,9 @@ func TestDegradedRPCOpensTheStoreExactlyOnce(t *testing.T) {
 	}
 	t.Cleanup(func() { openEngine = orig })
 
-	client := uiv1connect.NewUIServiceClient(http.DefaultClient, srv.URL())
+	client := uiv1connect.NewUIServiceClient(connect.NewClient(connecthttp.NewTransport(http.DefaultClient, srv.URL(), connecthttp.WithReadMaxBytes(0))))
 
-	_, err := client.Search(context.Background(), connect.NewRequest(&uiv1.SearchRequest{Term: "Alpha"}))
+	_, err := client.Search(context.Background(), &uiv1.SearchRequest{Term: "Alpha"})
 	if err == nil {
 		t.Fatal("Search succeeded while the store was locked past the retry budget, want a degrade")
 	}
@@ -453,12 +455,12 @@ func TestDegradeIsIdempotent(t *testing.T) {
 	locktest.HoldStoreLock(t, storeDir)
 
 	srv := startedServer(t, dir)
-	client := uiv1connect.NewUIServiceClient(http.DefaultClient, srv.URL())
+	client := uiv1connect.NewUIServiceClient(connect.NewClient(connecthttp.NewTransport(http.DefaultClient, srv.URL(), connecthttp.WithReadMaxBytes(0))))
 
 	before := snapshotRepoFiles(t, dir)
 
-	_, err1 := client.Search(context.Background(), connect.NewRequest(&uiv1.SearchRequest{Term: "Alpha"}))
-	_, err2 := client.Search(context.Background(), connect.NewRequest(&uiv1.SearchRequest{Term: "Alpha"}))
+	_, err1 := client.Search(context.Background(), &uiv1.SearchRequest{Term: "Alpha"})
+	_, err2 := client.Search(context.Background(), &uiv1.SearchRequest{Term: "Alpha"})
 
 	after := snapshotRepoFiles(t, dir)
 
@@ -511,7 +513,7 @@ func TestAHolderAcquiresTheStoreAfterConcurrentRPCsComplete(t *testing.T) {
 	storeDir := filepath.Join(dir, ".codegraph", "store")
 
 	srv := startedServer(t, dir)
-	client := uiv1connect.NewUIServiceClient(http.DefaultClient, srv.URL())
+	client := uiv1connect.NewUIServiceClient(connect.NewClient(connecthttp.NewTransport(http.DefaultClient, srv.URL(), connecthttp.WithReadMaxBytes(0))))
 
 	const n = 10
 	var wg sync.WaitGroup
@@ -520,7 +522,7 @@ func TestAHolderAcquiresTheStoreAfterConcurrentRPCsComplete(t *testing.T) {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
-			_, err := client.GetStatus(context.Background(), connect.NewRequest(&uiv1.GetStatusRequest{}))
+			_, err := client.GetStatus(context.Background(), &uiv1.GetStatusRequest{})
 			errs[i] = err
 		}(i)
 	}
@@ -586,9 +588,9 @@ func TestInternalErrorOnTheWireLeaksNoHostPath(t *testing.T) {
 
 	diag := captureDiagWriter(t)
 	srv := startedServer(t, dir)
-	client := uiv1connect.NewUIServiceClient(http.DefaultClient, srv.URL())
+	client := uiv1connect.NewUIServiceClient(connect.NewClient(connecthttp.NewTransport(http.DefaultClient, srv.URL(), connecthttp.WithReadMaxBytes(0))))
 
-	_, err := client.GetNodeDetail(context.Background(), connect.NewRequest(&uiv1.GetNodeDetailRequest{Symbol: "Leaky"}))
+	_, err := client.GetNodeDetail(context.Background(), &uiv1.GetNodeDetailRequest{Symbol: "Leaky"})
 	if err == nil {
 		t.Fatal("GetNodeDetail with every candidate's file replaced by a directory succeeded, want CodeInternal")
 	}

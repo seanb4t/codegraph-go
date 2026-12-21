@@ -157,10 +157,10 @@ url = "https://dl.google.com/go/go1.27.5.linux-amd64.tar.gz"
 checksum = "sha256:fc3e42ad253316ca380b8c79650e5949a2070035240bcba14020400eef19d2b0"
 url = "https://dl.google.com/go/go1.27.5.darwin-arm64.tar.gz"
 
-[[tools."go:connectrpc.com/connect/cmd/protoc-gen-connect-go"]]
-version = "1.20.0"
-backend = "go:connectrpc.com/connect/cmd/protoc-gen-connect-go"
-specifiers = ["1.20.0"]
+[[tools."go:connectrpc.com/connect/v2/cmd/protoc-gen-connect-go"]]
+version = "2.2.0"
+backend = "go:connectrpc.com/connect/v2/cmd/protoc-gen-connect-go"
+specifiers = ["2.2.0"]
 
 [[tools."go:github.com/google/go-licenses/v2"]]
 version = "2.0.1"

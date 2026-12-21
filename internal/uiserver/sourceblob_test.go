@@ -10,7 +10,8 @@ import (
 	"testing"
 	"unicode/utf8"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
+	"connectrpc.com/connect/v2/connecthttp"
 
 	"github.com/seanb4t/codegraph-go/internal/query"
 	uiv1 "github.com/seanb4t/codegraph-go/internal/uiproto/uiv1"
@@ -60,17 +61,17 @@ func TestUIServiceSourceBlobTruncatesAnOversizedDefinitionSource(t *testing.T) {
 	wantTotalBytes := sourceByteCap + extraBytes
 	dir := buildBigSourceFixture(t, wantTotalBytes)
 	srv := startedServer(t, dir)
-	client := uiv1connect.NewUIServiceClient(http.DefaultClient, srv.URL())
+	client := uiv1connect.NewUIServiceClient(connect.NewClient(connecthttp.NewTransport(http.DefaultClient, srv.URL(), connecthttp.WithReadMaxBytes(0))))
 
-	resp, err := client.GetNodeDetail(context.Background(), connect.NewRequest(&uiv1.GetNodeDetailRequest{Symbol: "Big"}))
+	resp, err := client.GetNodeDetail(context.Background(), &uiv1.GetNodeDetailRequest{Symbol: "Big"})
 	if err != nil {
 		t.Fatalf("GetNodeDetail(Big): %v, want a successful truncated response (not CodeResourceExhausted)", err)
 	}
-	if resp.Msg.GetMode() != uiv1.NodeDetailMode_NODE_DETAIL_MODE_SINGLE_DEF {
-		t.Fatalf("GetNodeDetail(Big): mode = %v, want NODE_DETAIL_MODE_SINGLE_DEF (test fixture assumption)", resp.Msg.GetMode())
+	if resp.GetMode() != uiv1.NodeDetailMode_NODE_DETAIL_MODE_SINGLE_DEF {
+		t.Fatalf("GetNodeDetail(Big): mode = %v, want NODE_DETAIL_MODE_SINGLE_DEF (test fixture assumption)", resp.GetMode())
 	}
 
-	src := resp.Msg.GetSource()
+	src := resp.GetSource()
 	if src == nil {
 		t.Fatal("GetNodeDetail(Big): source is nil, want a populated SourceBlob")
 	}
@@ -99,18 +100,18 @@ func TestUIServiceSourceBlobOnEveryAttachmentPoint(t *testing.T) {
 	t.Run("multi-def-candidates", func(t *testing.T) {
 		dir := buildOverloadedFixture(t, "Overload", 2)
 		srv := startedServer(t, dir)
-		client := uiv1connect.NewUIServiceClient(http.DefaultClient, srv.URL())
+		client := uiv1connect.NewUIServiceClient(connect.NewClient(connecthttp.NewTransport(http.DefaultClient, srv.URL(), connecthttp.WithReadMaxBytes(0))))
 
-		resp, err := client.GetNodeDetail(context.Background(), connect.NewRequest(&uiv1.GetNodeDetailRequest{Symbol: "Overload"}))
+		resp, err := client.GetNodeDetail(context.Background(), &uiv1.GetNodeDetailRequest{Symbol: "Overload"})
 		if err != nil {
 			t.Fatalf("GetNodeDetail(Overload): %v", err)
 		}
-		if len(resp.Msg.GetDefinitions()) != 2 {
-			t.Fatalf("GetNodeDetail(Overload): got %d definitions, want 2 (test fixture assumption)", len(resp.Msg.GetDefinitions()))
+		if len(resp.GetDefinitions()) != 2 {
+			t.Fatalf("GetNodeDetail(Overload): got %d definitions, want 2 (test fixture assumption)", len(resp.GetDefinitions()))
 		}
 
 		var checked int
-		for _, def := range resp.Msg.GetDefinitions() {
+		for _, def := range resp.GetDefinitions() {
 			if !def.GetDetailGathered() {
 				continue
 			}
@@ -137,15 +138,15 @@ func TestUIServiceSourceBlobOnEveryAttachmentPoint(t *testing.T) {
 		dir := copyBehavioralFixture(t)
 		indexGofixture(t, dir)
 		srv := startedServer(t, dir)
-		client := uiv1connect.NewUIServiceClient(http.DefaultClient, srv.URL())
+		client := uiv1connect.NewUIServiceClient(connect.NewClient(connecthttp.NewTransport(http.DefaultClient, srv.URL(), connecthttp.WithReadMaxBytes(0))))
 
 		const q = "account balance"
-		resp, err := client.Explore(context.Background(), connect.NewRequest(&uiv1.ExploreRequest{Query: q}))
+		resp, err := client.Explore(context.Background(), &uiv1.ExploreRequest{Query: q})
 		if err != nil {
 			t.Fatalf("Explore(%q): %v", q, err)
 		}
-		if len(resp.Msg.GetGroups()) < 3 {
-			t.Fatalf("Explore(%q) returned %d groups, want at least 3 (test fixture assumption)", q, len(resp.Msg.GetGroups()))
+		if len(resp.GetGroups()) < 3 {
+			t.Fatalf("Explore(%q) returned %d groups, want at least 3 (test fixture assumption)", q, len(resp.GetGroups()))
 		}
 
 		eng, closer, err := query.OpenAt(dir)
@@ -158,7 +159,7 @@ func TestUIServiceSourceBlobOnEveryAttachmentPoint(t *testing.T) {
 			t.Fatalf("eng.ExploreDetail(%q) (independent verification path): %v", q, err)
 		}
 
-		for _, g := range resp.Msg.GetGroups() {
+		for _, g := range resp.GetGroups() {
 			src := g.GetSource()
 			if src == nil {
 				t.Fatalf("group %q has no source, want a populated SourceBlob", g.GetPath())
@@ -185,15 +186,15 @@ func TestUIServiceSourceBlobGroupSourceMatchesItsGroupPath(t *testing.T) {
 	dir := copyBehavioralFixture(t)
 	indexGofixture(t, dir)
 	srv := startedServer(t, dir)
-	client := uiv1connect.NewUIServiceClient(http.DefaultClient, srv.URL())
+	client := uiv1connect.NewUIServiceClient(connect.NewClient(connecthttp.NewTransport(http.DefaultClient, srv.URL(), connecthttp.WithReadMaxBytes(0))))
 
 	const q = "account balance"
-	resp, err := client.Explore(context.Background(), connect.NewRequest(&uiv1.ExploreRequest{Query: q}))
+	resp, err := client.Explore(context.Background(), &uiv1.ExploreRequest{Query: q})
 	if err != nil {
 		t.Fatalf("Explore(%q): %v", q, err)
 	}
-	if len(resp.Msg.GetGroups()) < 3 {
-		t.Fatalf("Explore(%q) returned %d groups, want at least 3 (test fixture assumption)", q, len(resp.Msg.GetGroups()))
+	if len(resp.GetGroups()) < 3 {
+		t.Fatalf("Explore(%q) returned %d groups, want at least 3 (test fixture assumption)", q, len(resp.GetGroups()))
 	}
 
 	eng, closer, err := query.OpenAt(dir)
@@ -212,7 +213,7 @@ func TestUIServiceSourceBlobGroupSourceMatchesItsGroupPath(t *testing.T) {
 	// sources by one position would still pass a lockstep comparison if
 	// every group's source happened to be the same length class, but
 	// cannot pass a keyed lookup.
-	for i, g := range resp.Msg.GetGroups() {
+	for i, g := range resp.GetGroups() {
 		wantSrc, ok := want.Sources[g.GetPath()]
 		if !ok {
 			t.Fatalf("group[%d] path %q has no corresponding key in the independently-computed ExploreResult.Sources map", i, g.GetPath())
@@ -239,9 +240,9 @@ func TestUIServiceSourceBlobGroupSourceMatchesItsGroupPath(t *testing.T) {
 func TestUIServiceSourceBlobAtTheCapClearsTheTransportBackstop(t *testing.T) {
 	dir := buildBigSourceFixture(t, sourceByteCap)
 	srv := startedServer(t, dir)
-	client := uiv1connect.NewUIServiceClient(http.DefaultClient, srv.URL())
+	client := uiv1connect.NewUIServiceClient(connect.NewClient(connecthttp.NewTransport(http.DefaultClient, srv.URL(), connecthttp.WithReadMaxBytes(0))))
 
-	resp, err := client.GetNodeDetail(context.Background(), connect.NewRequest(&uiv1.GetNodeDetailRequest{Symbol: "Big"}))
+	resp, err := client.GetNodeDetail(context.Background(), &uiv1.GetNodeDetailRequest{Symbol: "Big"})
 	if err != nil {
 		if connect.CodeOf(err) == connect.CodeResourceExhausted {
 			t.Fatalf("GetNodeDetail(Big) at exactly sourceByteCap: CodeResourceExhausted, want success — the transport backstop is mis-sized at or below sourceByteCap: %v", err)
@@ -249,7 +250,7 @@ func TestUIServiceSourceBlobAtTheCapClearsTheTransportBackstop(t *testing.T) {
 		t.Fatalf("GetNodeDetail(Big) at exactly sourceByteCap: %v", err)
 	}
 
-	src := resp.Msg.GetSource()
+	src := resp.GetSource()
 	if src == nil {
 		t.Fatal("GetNodeDetail(Big): source is nil, want a populated SourceBlob")
 	}
@@ -270,15 +271,15 @@ func TestUIServiceSourceBlobFileModeUsesTheSameTruncationPath(t *testing.T) {
 	dir := copyGofixture(t)
 	indexGofixture(t, dir)
 	srv := startedServer(t, dir)
-	client := uiv1connect.NewUIServiceClient(http.DefaultClient, srv.URL())
+	client := uiv1connect.NewUIServiceClient(connect.NewClient(connecthttp.NewTransport(http.DefaultClient, srv.URL(), connecthttp.WithReadMaxBytes(0))))
 
 	const relPath = "pkga/pkga.go"
-	resp, err := client.GetNodeDetail(context.Background(), connect.NewRequest(&uiv1.GetNodeDetailRequest{File: relPath}))
+	resp, err := client.GetNodeDetail(context.Background(), &uiv1.GetNodeDetailRequest{File: relPath})
 	if err != nil {
 		t.Fatalf("GetNodeDetail(file=%s): %v", relPath, err)
 	}
-	if resp.Msg.GetMode() != uiv1.NodeDetailMode_NODE_DETAIL_MODE_FILE {
-		t.Fatalf("GetNodeDetail(file=%s): mode = %v, want NODE_DETAIL_MODE_FILE (test fixture assumption)", relPath, resp.Msg.GetMode())
+	if resp.GetMode() != uiv1.NodeDetailMode_NODE_DETAIL_MODE_FILE {
+		t.Fatalf("GetNodeDetail(file=%s): mode = %v, want NODE_DETAIL_MODE_FILE (test fixture assumption)", relPath, resp.GetMode())
 	}
 
 	want, err := os.ReadFile(filepath.Join(dir, relPath))
@@ -287,7 +288,7 @@ func TestUIServiceSourceBlobFileModeUsesTheSameTruncationPath(t *testing.T) {
 	}
 	wantTrunc := truncateSource(want)
 
-	src := resp.Msg.GetSource()
+	src := resp.GetSource()
 	if src == nil {
 		t.Fatal("GetNodeDetail(file): source is nil, want a populated SourceBlob")
 	}
@@ -333,18 +334,18 @@ func TestUIServiceSingleDefWithNoReadableFileStillAnswers(t *testing.T) {
 		dir := copyGofixture(t)
 		indexGofixture(t, dir)
 		srv := startedServer(t, dir)
-		client := uiv1connect.NewUIServiceClient(http.DefaultClient, srv.URL())
+		client := uiv1connect.NewUIServiceClient(connect.NewClient(connecthttp.NewTransport(http.DefaultClient, srv.URL(), connecthttp.WithReadMaxBytes(0))))
 
 		// pkgb imports example.com/gofixture/pkga, so resolve.go creates
 		// exactly one package pseudo-node named "pkga".
-		resp, err := client.GetNodeDetail(context.Background(), connect.NewRequest(&uiv1.GetNodeDetailRequest{Symbol: "pkga"}))
+		resp, err := client.GetNodeDetail(context.Background(), &uiv1.GetNodeDetailRequest{Symbol: "pkga"})
 		if err != nil {
 			t.Fatalf("GetNodeDetail(pkga): %v, want a successful response with source left unset", err)
 		}
-		if resp.Msg.GetMode() != uiv1.NodeDetailMode_NODE_DETAIL_MODE_SINGLE_DEF {
-			t.Fatalf("GetNodeDetail(pkga): mode = %v, want NODE_DETAIL_MODE_SINGLE_DEF (test fixture assumption)", resp.Msg.GetMode())
+		if resp.GetMode() != uiv1.NodeDetailMode_NODE_DETAIL_MODE_SINGLE_DEF {
+			t.Fatalf("GetNodeDetail(pkga): mode = %v, want NODE_DETAIL_MODE_SINGLE_DEF (test fixture assumption)", resp.GetMode())
 		}
-		node := resp.Msg.GetNode()
+		node := resp.GetNode()
 		if node == nil {
 			t.Fatal("GetNodeDetail(pkga): node is nil, want the package pseudo-node itself")
 		}
@@ -354,8 +355,8 @@ func TestUIServiceSingleDefWithNoReadableFileStillAnswers(t *testing.T) {
 		if node.GetFilePath() != "" {
 			t.Fatalf("GetNodeDetail(pkga): node file_path = %q, want empty (test fixture assumption: package pseudo-nodes carry no FilePath)", node.GetFilePath())
 		}
-		if resp.Msg.Source != nil {
-			t.Fatalf("GetNodeDetail(pkga): source = %v, want UNSET for a definition with no on-disk file", resp.Msg.Source)
+		if resp.Source != nil {
+			t.Fatalf("GetNodeDetail(pkga): source = %v, want UNSET for a definition with no on-disk file", resp.Source)
 		}
 	})
 
@@ -366,24 +367,24 @@ func TestUIServiceSingleDefWithNoReadableFileStillAnswers(t *testing.T) {
 			t.Fatalf("remove indexed source file: %v", err)
 		}
 		srv := startedServer(t, dir)
-		client := uiv1connect.NewUIServiceClient(http.DefaultClient, srv.URL())
+		client := uiv1connect.NewUIServiceClient(connect.NewClient(connecthttp.NewTransport(http.DefaultClient, srv.URL(), connecthttp.WithReadMaxBytes(0))))
 
-		resp, err := client.GetNodeDetail(context.Background(), connect.NewRequest(&uiv1.GetNodeDetailRequest{Symbol: "Alpha"}))
+		resp, err := client.GetNodeDetail(context.Background(), &uiv1.GetNodeDetailRequest{Symbol: "Alpha"})
 		if err != nil {
 			t.Fatalf("GetNodeDetail(Alpha) after deleting its file: %v, want a successful response with source left unset", err)
 		}
-		if resp.Msg.GetMode() != uiv1.NodeDetailMode_NODE_DETAIL_MODE_SINGLE_DEF {
-			t.Fatalf("GetNodeDetail(Alpha): mode = %v, want NODE_DETAIL_MODE_SINGLE_DEF (test fixture assumption)", resp.Msg.GetMode())
+		if resp.GetMode() != uiv1.NodeDetailMode_NODE_DETAIL_MODE_SINGLE_DEF {
+			t.Fatalf("GetNodeDetail(Alpha): mode = %v, want NODE_DETAIL_MODE_SINGLE_DEF (test fixture assumption)", resp.GetMode())
 		}
-		node := resp.Msg.GetNode()
+		node := resp.GetNode()
 		if node == nil || node.GetName() != "Alpha" {
 			t.Fatalf("GetNodeDetail(Alpha): node = %v, want the Alpha definition itself", node)
 		}
 		if node.GetFilePath() != "pkga/pkga.go" {
 			t.Fatalf("GetNodeDetail(Alpha): node file_path = %q, want %q (test fixture assumption)", node.GetFilePath(), "pkga/pkga.go")
 		}
-		if resp.Msg.Source != nil {
-			t.Fatalf("GetNodeDetail(Alpha): source = %v, want UNSET once the indexed file no longer exists on disk", resp.Msg.Source)
+		if resp.Source != nil {
+			t.Fatalf("GetNodeDetail(Alpha): source = %v, want UNSET once the indexed file no longer exists on disk", resp.Source)
 		}
 	})
 }

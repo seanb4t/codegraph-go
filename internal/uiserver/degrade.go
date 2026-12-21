@@ -3,7 +3,8 @@ package uiserver
 import (
 	"errors"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
+	"connectrpc.com/connect/v2/connectproto"
 
 	"github.com/seanb4t/codegraph-go/internal/graphstore"
 	"github.com/seanb4t/codegraph-go/internal/query"
@@ -127,9 +128,9 @@ func errIndexingInProgress() error {
 	// carried via indexingInProgressError{} above (a named error type)
 	// rather than errors.New(indexingInProgressMessage), which sidesteps
 	// ST1005 by construction rather than by directive.
-	connErr := connect.NewError(connect.CodeUnavailable, indexingInProgressError{})
-	if detail, detailErr := connect.NewErrorDetail(&uiv1.IndexingInProgress{Message: indexingInProgressMessage}); detailErr == nil {
-		connErr.AddDetail(detail)
+	connErr := connect.NewError(connect.CodeUnavailable, indexingInProgressError{}.Error())
+	if detail, detailErr := connectproto.NewErrorDetail(&uiv1.IndexingInProgress{Message: indexingInProgressMessage}); detailErr == nil {
+		connErr = connErr.WithDetail(detail)
 	}
 	return connErr
 }

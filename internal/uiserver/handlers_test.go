@@ -15,7 +15,8 @@ import (
 	"testing"
 	"time"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
+	"connectrpc.com/connect/v2/connecthttp"
 
 	"github.com/seanb4t/codegraph-go/internal/indexer"
 	"github.com/seanb4t/codegraph-go/internal/query"
@@ -109,9 +110,9 @@ func TestUIServiceSearchMatchesEngine(t *testing.T) {
 	indexGofixture(t, dir)
 
 	srv := startedServer(t, dir)
-	client := uiv1connect.NewUIServiceClient(http.DefaultClient, srv.URL())
+	client := uiv1connect.NewUIServiceClient(connect.NewClient(connecthttp.NewTransport(http.DefaultClient, srv.URL(), connecthttp.WithReadMaxBytes(0))))
 
-	resp, err := client.Search(context.Background(), connect.NewRequest(&uiv1.SearchRequest{Term: "Alpha"}))
+	resp, err := client.Search(context.Background(), &uiv1.SearchRequest{Term: "Alpha"})
 	if err != nil {
 		t.Fatalf("Search: %v", err)
 	}
@@ -133,7 +134,7 @@ func TestUIServiceSearchMatchesEngine(t *testing.T) {
 	// lock-contended, and asserting a Connect code against a store-lock
 	// failure would prove nothing about limit classification.
 	overLimit := int32(query.MaxLimit) + 1
-	if _, err := client.Search(context.Background(), connect.NewRequest(&uiv1.SearchRequest{Term: "Alpha", Limit: overLimit})); err == nil {
+	if _, err := client.Search(context.Background(), &uiv1.SearchRequest{Term: "Alpha", Limit: overLimit}); err == nil {
 		t.Fatal("Search with limit above MaxLimit succeeded over the wire, want the Engine's own rejection reflected unchanged")
 	} else if code := connect.CodeOf(err); code != connect.CodeInvalidArgument {
 		t.Fatalf("Search with limit above MaxLimit: code = %v, want CodeInvalidArgument", code)
@@ -152,7 +153,7 @@ func TestUIServiceSearchMatchesEngine(t *testing.T) {
 		t.Fatal("test fixture assumption broken: eng.Search(\"Alpha\", ...) returned no matches")
 	}
 
-	got := resp.Msg.GetLocations()
+	got := resp.GetLocations()
 	if len(got) != len(want) {
 		t.Fatalf("Search returned %d locations, want %d (independently computed by eng.Search)", len(got), len(want))
 	}
@@ -180,17 +181,17 @@ func TestUIServiceStatusCarriesCommitSHA(t *testing.T) {
 	t.Run("git-checkout", func(t *testing.T) {
 		dir, wantSHA := newGitIndexedFixture(t)
 		srv := startedServer(t, dir)
-		client := uiv1connect.NewUIServiceClient(http.DefaultClient, srv.URL())
+		client := uiv1connect.NewUIServiceClient(connect.NewClient(connecthttp.NewTransport(http.DefaultClient, srv.URL(), connecthttp.WithReadMaxBytes(0))))
 
-		resp, err := client.GetStatus(context.Background(), connect.NewRequest(&uiv1.GetStatusRequest{}))
+		resp, err := client.GetStatus(context.Background(), &uiv1.GetStatusRequest{})
 		if err != nil {
 			t.Fatalf("GetStatus: %v", err)
 		}
-		if resp.Msg.GetCommitSha() == "" {
+		if resp.GetCommitSha() == "" {
 			t.Fatal("GetStatus commit_sha is empty for a git checkout, want the fixture's own HEAD")
 		}
-		if resp.Msg.GetCommitSha() != wantSHA {
-			t.Fatalf("GetStatus commit_sha = %q, want %q (independent git rev-parse HEAD)", resp.Msg.GetCommitSha(), wantSHA)
+		if resp.GetCommitSha() != wantSHA {
+			t.Fatalf("GetStatus commit_sha = %q, want %q (independent git rev-parse HEAD)", resp.GetCommitSha(), wantSHA)
 		}
 	})
 
@@ -198,17 +199,17 @@ func TestUIServiceStatusCarriesCommitSHA(t *testing.T) {
 		dir := copyGofixture(t) // t.TempDir(), never git-inited
 		indexGofixture(t, dir)
 		srv := startedServer(t, dir)
-		client := uiv1connect.NewUIServiceClient(http.DefaultClient, srv.URL())
+		client := uiv1connect.NewUIServiceClient(connect.NewClient(connecthttp.NewTransport(http.DefaultClient, srv.URL(), connecthttp.WithReadMaxBytes(0))))
 
-		resp, err := client.GetStatus(context.Background(), connect.NewRequest(&uiv1.GetStatusRequest{}))
+		resp, err := client.GetStatus(context.Background(), &uiv1.GetStatusRequest{})
 		if err != nil {
 			t.Fatalf("GetStatus: %v", err)
 		}
-		if !resp.Msg.GetInitialized() {
+		if !resp.GetInitialized() {
 			t.Fatal("GetStatus initialized = false, want true for a successful response")
 		}
-		if resp.Msg.GetCommitSha() != "" {
-			t.Fatalf("GetStatus commit_sha = %q, want empty for a non-git fixture", resp.Msg.GetCommitSha())
+		if resp.GetCommitSha() != "" {
+			t.Fatalf("GetStatus commit_sha = %q, want empty for a non-git fixture", resp.GetCommitSha())
 		}
 	})
 
@@ -225,16 +226,16 @@ func TestUIServiceStatusCarriesCommitSHA(t *testing.T) {
 		dir, _ := newGitIndexedFixture(t)
 		overwriteCommitSHA(t, dir, "../../attacker/attacker-repo/blob/main")
 		srv := startedServer(t, dir)
-		client := uiv1connect.NewUIServiceClient(http.DefaultClient, srv.URL())
+		client := uiv1connect.NewUIServiceClient(connect.NewClient(connecthttp.NewTransport(http.DefaultClient, srv.URL(), connecthttp.WithReadMaxBytes(0))))
 
-		resp, err := client.GetStatus(context.Background(), connect.NewRequest(&uiv1.GetStatusRequest{}))
+		resp, err := client.GetStatus(context.Background(), &uiv1.GetStatusRequest{})
 		if err != nil {
 			t.Fatalf("GetStatus: %v", err)
 		}
-		if !resp.Msg.GetInitialized() {
+		if !resp.GetInitialized() {
 			t.Fatal("GetStatus initialized = false, want true for a successful response")
 		}
-		if got := resp.Msg.GetCommitSha(); got != "" {
+		if got := resp.GetCommitSha(); got != "" {
 			t.Fatalf("GetStatus commit_sha = %q, want empty — a malformed stored commit_sha must never leave this server", got)
 		}
 	})
@@ -266,9 +267,9 @@ func TestUIServiceErrorClassesAreTyped(t *testing.T) {
 		dir := copyGofixture(t)
 		indexGofixture(t, dir)
 		srv := startedServer(t, dir)
-		client := uiv1connect.NewUIServiceClient(http.DefaultClient, srv.URL())
+		client := uiv1connect.NewUIServiceClient(connect.NewClient(connecthttp.NewTransport(http.DefaultClient, srv.URL(), connecthttp.WithReadMaxBytes(0))))
 
-		_, err := client.Search(context.Background(), connect.NewRequest(&uiv1.SearchRequest{Term: "Alpha", Kind: "not-a-real-kind"}))
+		_, err := client.Search(context.Background(), &uiv1.SearchRequest{Term: "Alpha", Kind: "not-a-real-kind"})
 		if err == nil {
 			t.Fatal("Search with an unknown kind succeeded, want an error")
 		}
@@ -287,7 +288,7 @@ func TestUIServiceOpensThroughTheSingleSeam(t *testing.T) {
 	dir := copyGofixture(t)
 	indexGofixture(t, dir)
 	srv := startedServer(t, dir)
-	client := uiv1connect.NewUIServiceClient(http.DefaultClient, srv.URL())
+	client := uiv1connect.NewUIServiceClient(connect.NewClient(connecthttp.NewTransport(http.DefaultClient, srv.URL(), connecthttp.WithReadMaxBytes(0))))
 
 	orig := openEngine
 	t.Cleanup(func() { openEngine = orig })
@@ -297,7 +298,7 @@ func TestUIServiceOpensThroughTheSingleSeam(t *testing.T) {
 		return orig(start)
 	}
 
-	if _, err := client.GetStatus(context.Background(), connect.NewRequest(&uiv1.GetStatusRequest{})); err != nil {
+	if _, err := client.GetStatus(context.Background(), &uiv1.GetStatusRequest{}); err != nil {
 		t.Fatalf("GetStatus: %v", err)
 	}
 	if got := atomic.LoadInt64(&opens); got != 1 {
@@ -327,7 +328,7 @@ func TestUIServiceFilesPreservesBothFormats(t *testing.T) {
 	dir := copyGofixture(t)
 	indexGofixture(t, dir)
 	srv := startedServer(t, dir)
-	client := uiv1connect.NewUIServiceClient(http.DefaultClient, srv.URL())
+	client := uiv1connect.NewUIServiceClient(connect.NewClient(connecthttp.NewTransport(http.DefaultClient, srv.URL(), connecthttp.WithReadMaxBytes(0))))
 
 	// openIndependentEngine opens/computes/closes its own Engine per call
 	// rather than sharing one held open across subtests: an Engine held
@@ -350,7 +351,7 @@ func TestUIServiceFilesPreservesBothFormats(t *testing.T) {
 	}
 
 	t.Run("flat", func(t *testing.T) {
-		resp, err := client.Files(context.Background(), connect.NewRequest(&uiv1.FilesRequest{Format: "flat"}))
+		resp, err := client.Files(context.Background(), &uiv1.FilesRequest{Format: "flat"})
 		if err != nil {
 			t.Fatalf("Files: %v", err)
 		}
@@ -358,14 +359,14 @@ func TestUIServiceFilesPreservesBothFormats(t *testing.T) {
 		if len(want.Files) == 0 {
 			t.Fatal("test fixture assumption broken: eng.Files(flat) returned no entries")
 		}
-		if len(resp.Msg.GetFiles()) != len(want.Files) {
-			t.Fatalf("Files(flat) returned %d entries, want %d (independently computed)", len(resp.Msg.GetFiles()), len(want.Files))
+		if len(resp.GetFiles()) != len(want.Files) {
+			t.Fatalf("Files(flat) returned %d entries, want %d (independently computed)", len(resp.GetFiles()), len(want.Files))
 		}
-		if len(resp.Msg.GetTree()) != 0 {
-			t.Fatalf("Files(flat) tree has %d entries, want 0 (empty for the flat format)", len(resp.Msg.GetTree()))
+		if len(resp.GetTree()) != 0 {
+			t.Fatalf("Files(flat) tree has %d entries, want 0 (empty for the flat format)", len(resp.GetTree()))
 		}
 		for i, wantEntry := range want.Files {
-			got := resp.Msg.GetFiles()[i]
+			got := resp.GetFiles()[i]
 			if got.GetPath() != wantEntry.Path || got.GetLanguage() != wantEntry.Language ||
 				got.GetNodeCount() != wantEntry.NodeCount || got.GetEdgeCount() != wantEntry.EdgeCount {
 				t.Fatalf("Files(flat) entry[%d] = %+v, want %+v", i, got, wantEntry)
@@ -374,7 +375,7 @@ func TestUIServiceFilesPreservesBothFormats(t *testing.T) {
 	})
 
 	t.Run("tree", func(t *testing.T) {
-		resp, err := client.Files(context.Background(), connect.NewRequest(&uiv1.FilesRequest{Format: "tree"}))
+		resp, err := client.Files(context.Background(), &uiv1.FilesRequest{Format: "tree"})
 		if err != nil {
 			t.Fatalf("Files: %v", err)
 		}
@@ -382,23 +383,23 @@ func TestUIServiceFilesPreservesBothFormats(t *testing.T) {
 		if len(want.Tree) == 0 {
 			t.Fatal("test fixture assumption broken: eng.Files(tree) returned no tree nodes")
 		}
-		if len(resp.Msg.GetFiles()) != 0 {
-			t.Fatalf("Files(tree) files has %d entries, want 0 (empty for the tree format)", len(resp.Msg.GetFiles()))
+		if len(resp.GetFiles()) != 0 {
+			t.Fatalf("Files(tree) files has %d entries, want 0 (empty for the tree format)", len(resp.GetFiles()))
 		}
-		if len(resp.Msg.GetTree()) != len(want.Tree) {
-			t.Fatalf("Files(tree) returned %d root nodes, want %d (independently computed)", len(resp.Msg.GetTree()), len(want.Tree))
+		if len(resp.GetTree()) != len(want.Tree) {
+			t.Fatalf("Files(tree) returned %d root nodes, want %d (independently computed)", len(resp.GetTree()), len(want.Tree))
 		}
 	})
 
 	t.Run("tree-children-round-trip", func(t *testing.T) {
-		resp, err := client.Files(context.Background(), connect.NewRequest(&uiv1.FilesRequest{Format: "tree"}))
+		resp, err := client.Files(context.Background(), &uiv1.FilesRequest{Format: "tree"})
 		if err != nil {
 			t.Fatalf("Files: %v", err)
 		}
 		// The gofixture corpus's pkga/pkga.go and pkga/embed.go put a
 		// "pkga" directory at least two levels deep (root -> pkga/ ->
 		// pkga.go): exactly the shape this subtest needs to walk.
-		pkgaDir := findFileTreeChild(resp.Msg.GetTree(), "pkga")
+		pkgaDir := findFileTreeChild(resp.GetTree(), "pkga")
 		if pkgaDir == nil {
 			t.Fatal("test fixture assumption broken: no \"pkga\" directory at tree root")
 		}
@@ -439,10 +440,10 @@ func TestUIServiceFilesRejectsInvalidInput(t *testing.T) {
 	dir := copyGofixture(t)
 	indexGofixture(t, dir)
 	srv := startedServer(t, dir)
-	client := uiv1connect.NewUIServiceClient(http.DefaultClient, srv.URL())
+	client := uiv1connect.NewUIServiceClient(connect.NewClient(connecthttp.NewTransport(http.DefaultClient, srv.URL(), connecthttp.WithReadMaxBytes(0))))
 
 	t.Run("invalid-format", func(t *testing.T) {
-		_, err := client.Files(context.Background(), connect.NewRequest(&uiv1.FilesRequest{Format: "not-a-real-format"}))
+		_, err := client.Files(context.Background(), &uiv1.FilesRequest{Format: "not-a-real-format"})
 		if err == nil {
 			t.Fatal("Files with an unknown format succeeded, want an error")
 		}
@@ -452,7 +453,7 @@ func TestUIServiceFilesRejectsInvalidInput(t *testing.T) {
 	})
 
 	t.Run("depth-above-maximum", func(t *testing.T) {
-		_, err := client.Files(context.Background(), connect.NewRequest(&uiv1.FilesRequest{Depth: int32(query.MaxDepth) + 1}))
+		_, err := client.Files(context.Background(), &uiv1.FilesRequest{Depth: int32(query.MaxDepth) + 1})
 		if err == nil {
 			t.Fatal("Files with depth above the Engine's maximum succeeded, want an error")
 		}
@@ -479,7 +480,7 @@ func TestUIServiceTraversalsMatchEngine(t *testing.T) {
 	dir := copyGofixture(t)
 	indexGofixture(t, dir)
 	srv := startedServer(t, dir)
-	client := uiv1connect.NewUIServiceClient(http.DefaultClient, srv.URL())
+	client := uiv1connect.NewUIServiceClient(connect.NewClient(connecthttp.NewTransport(http.DefaultClient, srv.URL(), connecthttp.WithReadMaxBytes(0))))
 
 	// openIndependentEngine opens a fresh Engine for exactly one caller's
 	// use, to be closed before the NEXT rpc call in the same subtest —
@@ -497,7 +498,7 @@ func TestUIServiceTraversalsMatchEngine(t *testing.T) {
 	}
 
 	t.Run("callers", func(t *testing.T) {
-		resp, err := client.Callers(context.Background(), connect.NewRequest(&uiv1.CallersRequest{Symbol: "helper"}))
+		resp, err := client.Callers(context.Background(), &uiv1.CallersRequest{Symbol: "helper"})
 		if err != nil {
 			t.Fatalf("Callers: %v", err)
 		}
@@ -510,10 +511,10 @@ func TestUIServiceTraversalsMatchEngine(t *testing.T) {
 		if len(want.Callers) == 0 {
 			t.Fatal("test fixture assumption broken: eng.Callers(\"helper\") returned no callers")
 		}
-		if resp.Msg.GetSymbol() != want.Symbol {
-			t.Fatalf("Callers symbol = %q, want %q", resp.Msg.GetSymbol(), want.Symbol)
+		if resp.GetSymbol() != want.Symbol {
+			t.Fatalf("Callers symbol = %q, want %q", resp.GetSymbol(), want.Symbol)
 		}
-		got := resp.Msg.GetCallers()
+		got := resp.GetCallers()
 		if len(got) != len(want.Callers) {
 			t.Fatalf("Callers returned %d locations, want %d (independently computed)", len(got), len(want.Callers))
 		}
@@ -526,7 +527,7 @@ func TestUIServiceTraversalsMatchEngine(t *testing.T) {
 	})
 
 	t.Run("callees", func(t *testing.T) {
-		resp, err := client.Callees(context.Background(), connect.NewRequest(&uiv1.CalleesRequest{Symbol: "Alpha"}))
+		resp, err := client.Callees(context.Background(), &uiv1.CalleesRequest{Symbol: "Alpha"})
 		if err != nil {
 			t.Fatalf("Callees: %v", err)
 		}
@@ -539,10 +540,10 @@ func TestUIServiceTraversalsMatchEngine(t *testing.T) {
 		if len(want.Callees) == 0 {
 			t.Fatal("test fixture assumption broken: eng.Callees(\"Alpha\") returned no callees")
 		}
-		if resp.Msg.GetSymbol() != want.Symbol {
-			t.Fatalf("Callees symbol = %q, want %q", resp.Msg.GetSymbol(), want.Symbol)
+		if resp.GetSymbol() != want.Symbol {
+			t.Fatalf("Callees symbol = %q, want %q", resp.GetSymbol(), want.Symbol)
 		}
-		got := resp.Msg.GetCallees()
+		got := resp.GetCallees()
 		if len(got) != len(want.Callees) {
 			t.Fatalf("Callees returned %d locations, want %d (independently computed)", len(got), len(want.Callees))
 		}
@@ -555,7 +556,7 @@ func TestUIServiceTraversalsMatchEngine(t *testing.T) {
 	})
 
 	t.Run("impact", func(t *testing.T) {
-		resp, err := client.Impact(context.Background(), connect.NewRequest(&uiv1.ImpactRequest{Symbol: "helper"}))
+		resp, err := client.Impact(context.Background(), &uiv1.ImpactRequest{Symbol: "helper"})
 		if err != nil {
 			t.Fatalf("Impact: %v", err)
 		}
@@ -565,19 +566,19 @@ func TestUIServiceTraversalsMatchEngine(t *testing.T) {
 		if err != nil {
 			t.Fatalf("eng.Impact (independent verification path): %v", err)
 		}
-		if resp.Msg.GetSymbol() != want.Symbol {
-			t.Fatalf("Impact symbol = %q, want %q", resp.Msg.GetSymbol(), want.Symbol)
+		if resp.GetSymbol() != want.Symbol {
+			t.Fatalf("Impact symbol = %q, want %q", resp.GetSymbol(), want.Symbol)
 		}
-		if resp.Msg.GetDepth() != int32(want.Depth) {
-			t.Fatalf("Impact depth = %d, want %d (independently computed)", resp.Msg.GetDepth(), want.Depth)
+		if resp.GetDepth() != int32(want.Depth) {
+			t.Fatalf("Impact depth = %d, want %d (independently computed)", resp.GetDepth(), want.Depth)
 		}
-		if resp.Msg.GetNodeCount() != int32(want.NodeCount) {
-			t.Fatalf("Impact node_count = %d, want %d (independently computed)", resp.Msg.GetNodeCount(), want.NodeCount)
+		if resp.GetNodeCount() != int32(want.NodeCount) {
+			t.Fatalf("Impact node_count = %d, want %d (independently computed)", resp.GetNodeCount(), want.NodeCount)
 		}
-		if resp.Msg.GetEdgeCount() != int32(want.EdgeCount) {
-			t.Fatalf("Impact edge_count = %d, want %d (independently computed)", resp.Msg.GetEdgeCount(), want.EdgeCount)
+		if resp.GetEdgeCount() != int32(want.EdgeCount) {
+			t.Fatalf("Impact edge_count = %d, want %d (independently computed)", resp.GetEdgeCount(), want.EdgeCount)
 		}
-		got := resp.Msg.GetAffected()
+		got := resp.GetAffected()
 		if len(got) != len(want.Affected) {
 			t.Fatalf("Impact affected has %d locations, want %d (independently computed)", len(got), len(want.Affected))
 		}
@@ -591,7 +592,7 @@ func TestUIServiceTraversalsMatchEngine(t *testing.T) {
 
 	t.Run("affected", func(t *testing.T) {
 		files := []string{"pkga/pkga.go"}
-		resp, err := client.Affected(context.Background(), connect.NewRequest(&uiv1.AffectedRequest{Files: files}))
+		resp, err := client.Affected(context.Background(), &uiv1.AffectedRequest{Files: files})
 		if err != nil {
 			t.Fatalf("Affected: %v", err)
 		}
@@ -601,15 +602,15 @@ func TestUIServiceTraversalsMatchEngine(t *testing.T) {
 		if err != nil {
 			t.Fatalf("eng.Affected (independent verification path): %v", err)
 		}
-		if len(resp.Msg.GetFiles()) != len(want.Files) {
-			t.Fatalf("Affected files has %d entries, want %d (independently computed)", len(resp.Msg.GetFiles()), len(want.Files))
+		if len(resp.GetFiles()) != len(want.Files) {
+			t.Fatalf("Affected files has %d entries, want %d (independently computed)", len(resp.GetFiles()), len(want.Files))
 		}
 		for i, f := range want.Files {
-			if resp.Msg.GetFiles()[i] != f {
-				t.Fatalf("Affected files[%d] = %q, want %q", i, resp.Msg.GetFiles()[i], f)
+			if resp.GetFiles()[i] != f {
+				t.Fatalf("Affected files[%d] = %q, want %q", i, resp.GetFiles()[i], f)
 			}
 		}
-		got := resp.Msg.GetAffectedTests()
+		got := resp.GetAffectedTests()
 		if len(got) != len(want.AffectedTests) {
 			t.Fatalf("Affected affected_tests has %d entries, want %d (independently computed)", len(got), len(want.AffectedTests))
 		}
@@ -639,12 +640,12 @@ func TestUIServiceTraversalsMatchEngine(t *testing.T) {
 	// a rejection.
 	t.Run("limit-above-MaxLimit-is-clamped-by-the-Engine", func(t *testing.T) {
 		overDepth := int32(query.MaxDepth) + 5
-		resp, err := client.Impact(context.Background(), connect.NewRequest(&uiv1.ImpactRequest{Symbol: "helper", Depth: overDepth}))
+		resp, err := client.Impact(context.Background(), &uiv1.ImpactRequest{Symbol: "helper", Depth: overDepth})
 		if err != nil {
 			t.Fatalf("Impact with depth above MaxDepth returned an error, want the Engine's own clamped success: %v", err)
 		}
-		if resp.Msg.GetDepth() >= overDepth {
-			t.Fatalf("Impact depth = %d, want a value clamped below the requested %d", resp.Msg.GetDepth(), overDepth)
+		if resp.GetDepth() >= overDepth {
+			t.Fatalf("Impact depth = %d, want a value clamped below the requested %d", resp.GetDepth(), overDepth)
 		}
 		eng, closeFn := openIndependentEngine(t)
 		want, err := eng.Impact("helper", int(overDepth))
@@ -652,12 +653,12 @@ func TestUIServiceTraversalsMatchEngine(t *testing.T) {
 		if err != nil {
 			t.Fatalf("eng.Impact (independent verification path): %v", err)
 		}
-		if resp.Msg.GetDepth() != int32(want.Depth) {
-			t.Fatalf("Impact depth = %d, want %d (independently computed Engine clamp)", resp.Msg.GetDepth(), want.Depth)
+		if resp.GetDepth() != int32(want.Depth) {
+			t.Fatalf("Impact depth = %d, want %d (independently computed Engine clamp)", resp.GetDepth(), want.Depth)
 		}
 
 		overLimit := int32(query.MaxLimit) + 1
-		if _, err := client.Callers(context.Background(), connect.NewRequest(&uiv1.CallersRequest{Symbol: "helper", Limit: overLimit})); err == nil {
+		if _, err := client.Callers(context.Background(), &uiv1.CallersRequest{Symbol: "helper", Limit: overLimit}); err == nil {
 			t.Fatal("Callers with limit above MaxLimit succeeded over the wire, want the Engine's own rejection reflected unchanged")
 		} else if code := connect.CodeOf(err); code != connect.CodeInvalidArgument {
 			t.Fatalf("Callers with limit above MaxLimit: code = %v, want CodeInvalidArgument", code)
@@ -671,7 +672,7 @@ func TestUIServiceTraversalsMatchEngine(t *testing.T) {
 
 	t.Run("affected-accepts-a-repeated-file-path", func(t *testing.T) {
 		files := []string{"pkga/pkga.go", "pkgb/pkgb.go"}
-		resp, err := client.Affected(context.Background(), connect.NewRequest(&uiv1.AffectedRequest{Files: files}))
+		resp, err := client.Affected(context.Background(), &uiv1.AffectedRequest{Files: files})
 		if err != nil {
 			t.Fatalf("Affected: %v", err)
 		}
@@ -681,21 +682,21 @@ func TestUIServiceTraversalsMatchEngine(t *testing.T) {
 		if err != nil {
 			t.Fatalf("eng.Affected (independent verification path): %v", err)
 		}
-		if len(resp.Msg.GetFiles()) != len(files) {
-			t.Fatalf("Affected files has %d entries, want %d (the repeated request field, echoed back)", len(resp.Msg.GetFiles()), len(files))
+		if len(resp.GetFiles()) != len(files) {
+			t.Fatalf("Affected files has %d entries, want %d (the repeated request field, echoed back)", len(resp.GetFiles()), len(files))
 		}
 		for i, f := range files {
-			if resp.Msg.GetFiles()[i] != f {
-				t.Fatalf("Affected files[%d] = %q, want %q", i, resp.Msg.GetFiles()[i], f)
+			if resp.GetFiles()[i] != f {
+				t.Fatalf("Affected files[%d] = %q, want %q", i, resp.GetFiles()[i], f)
 			}
 		}
-		if len(resp.Msg.GetAffectedTests()) != len(want.AffectedTests) {
-			t.Fatalf("Affected affected_tests has %d entries, want %d (independently computed for the same repeated file set)", len(resp.Msg.GetAffectedTests()), len(want.AffectedTests))
+		if len(resp.GetAffectedTests()) != len(want.AffectedTests) {
+			t.Fatalf("Affected affected_tests has %d entries, want %d (independently computed for the same repeated file set)", len(resp.GetAffectedTests()), len(want.AffectedTests))
 		}
 	})
 
 	t.Run("unknown-symbol-is-CodeNotFound-not-CodeInternal", func(t *testing.T) {
-		_, err := client.Callers(context.Background(), connect.NewRequest(&uiv1.CallersRequest{Symbol: "NoSuchSymbolXYZ123"}))
+		_, err := client.Callers(context.Background(), &uiv1.CallersRequest{Symbol: "NoSuchSymbolXYZ123"})
 		if err == nil {
 			t.Fatal("Callers for an unknown symbol succeeded, want an error")
 		}
@@ -758,23 +759,23 @@ func TestUIServiceNodeDetailCoversAllThreeModes(t *testing.T) {
 		dir := copyGofixture(t)
 		indexGofixture(t, dir)
 		srv := startedServer(t, dir)
-		client := uiv1connect.NewUIServiceClient(http.DefaultClient, srv.URL())
+		client := uiv1connect.NewUIServiceClient(connect.NewClient(connecthttp.NewTransport(http.DefaultClient, srv.URL(), connecthttp.WithReadMaxBytes(0))))
 
-		resp, err := client.GetNodeDetail(context.Background(), connect.NewRequest(&uiv1.GetNodeDetailRequest{File: "pkga/pkga.go"}))
+		resp, err := client.GetNodeDetail(context.Background(), &uiv1.GetNodeDetailRequest{File: "pkga/pkga.go"})
 		if err != nil {
 			t.Fatalf("GetNodeDetail(file): %v", err)
 		}
-		if resp.Msg.GetMode() != uiv1.NodeDetailMode_NODE_DETAIL_MODE_FILE {
-			t.Fatalf("GetNodeDetail(file): mode = %v, want NODE_DETAIL_MODE_FILE", resp.Msg.GetMode())
+		if resp.GetMode() != uiv1.NodeDetailMode_NODE_DETAIL_MODE_FILE {
+			t.Fatalf("GetNodeDetail(file): mode = %v, want NODE_DETAIL_MODE_FILE", resp.GetMode())
 		}
-		if resp.Msg.GetPath() != "pkga/pkga.go" {
-			t.Fatalf("GetNodeDetail(file): path = %q, want %q", resp.Msg.GetPath(), "pkga/pkga.go")
+		if resp.GetPath() != "pkga/pkga.go" {
+			t.Fatalf("GetNodeDetail(file): path = %q, want %q", resp.GetPath(), "pkga/pkga.go")
 		}
-		if resp.Msg.GetNode() != nil || len(resp.Msg.GetCalls()) != 0 || len(resp.Msg.GetCalledBy()) != 0 ||
-			len(resp.Msg.GetAccessedBy()) != 0 || len(resp.Msg.GetInitializedTo()) != 0 {
+		if resp.GetNode() != nil || len(resp.GetCalls()) != 0 || len(resp.GetCalledBy()) != 0 ||
+			len(resp.GetAccessedBy()) != 0 || len(resp.GetInitializedTo()) != 0 {
 			t.Fatal("GetNodeDetail(file): single-def fields populated, want all empty for file mode")
 		}
-		if resp.Msg.GetSymbol() != "" || len(resp.Msg.GetDefinitions()) != 0 || resp.Msg.GetTotalCandidates() != 0 {
+		if resp.GetSymbol() != "" || len(resp.GetDefinitions()) != 0 || resp.GetTotalCandidates() != 0 {
 			t.Fatal("GetNodeDetail(file): multi-def fields populated, want all empty for file mode")
 		}
 	})
@@ -783,28 +784,28 @@ func TestUIServiceNodeDetailCoversAllThreeModes(t *testing.T) {
 		dir := copyGofixture(t)
 		indexGofixture(t, dir)
 		srv := startedServer(t, dir)
-		client := uiv1connect.NewUIServiceClient(http.DefaultClient, srv.URL())
+		client := uiv1connect.NewUIServiceClient(connect.NewClient(connecthttp.NewTransport(http.DefaultClient, srv.URL(), connecthttp.WithReadMaxBytes(0))))
 
-		resp, err := client.GetNodeDetail(context.Background(), connect.NewRequest(&uiv1.GetNodeDetailRequest{Symbol: "Alpha"}))
+		resp, err := client.GetNodeDetail(context.Background(), &uiv1.GetNodeDetailRequest{Symbol: "Alpha"})
 		if err != nil {
 			t.Fatalf("GetNodeDetail(Alpha): %v", err)
 		}
-		if resp.Msg.GetMode() != uiv1.NodeDetailMode_NODE_DETAIL_MODE_SINGLE_DEF {
-			t.Fatalf("GetNodeDetail(Alpha): mode = %v, want NODE_DETAIL_MODE_SINGLE_DEF", resp.Msg.GetMode())
+		if resp.GetMode() != uiv1.NodeDetailMode_NODE_DETAIL_MODE_SINGLE_DEF {
+			t.Fatalf("GetNodeDetail(Alpha): mode = %v, want NODE_DETAIL_MODE_SINGLE_DEF", resp.GetMode())
 		}
-		if resp.Msg.GetNode() == nil || resp.Msg.GetNode().GetName() != "Alpha" {
-			t.Fatalf("GetNodeDetail(Alpha): node = %v, want a populated Alpha node", resp.Msg.GetNode())
+		if resp.GetNode() == nil || resp.GetNode().GetName() != "Alpha" {
+			t.Fatalf("GetNodeDetail(Alpha): node = %v, want a populated Alpha node", resp.GetNode())
 		}
-		if len(resp.Msg.GetCalls()) == 0 {
+		if len(resp.GetCalls()) == 0 {
 			t.Fatal("GetNodeDetail(Alpha): calls is empty, want Alpha's call to helper")
 		}
-		if len(resp.Msg.GetCalledBy()) == 0 {
+		if len(resp.GetCalledBy()) == 0 {
 			t.Fatal("GetNodeDetail(Alpha): called_by is empty, want pkgb.Run's call to Alpha")
 		}
-		if resp.Msg.GetPath() != "" {
-			t.Fatalf("GetNodeDetail(Alpha): path = %q, want empty for single-def mode", resp.Msg.GetPath())
+		if resp.GetPath() != "" {
+			t.Fatalf("GetNodeDetail(Alpha): path = %q, want empty for single-def mode", resp.GetPath())
 		}
-		if resp.Msg.GetSymbol() != "" || len(resp.Msg.GetDefinitions()) != 0 {
+		if resp.GetSymbol() != "" || len(resp.GetDefinitions()) != 0 {
 			t.Fatal("GetNodeDetail(Alpha): multi-def fields populated, want empty for single-def mode")
 		}
 	})
@@ -812,25 +813,25 @@ func TestUIServiceNodeDetailCoversAllThreeModes(t *testing.T) {
 	t.Run("multi-def", func(t *testing.T) {
 		dir := buildOverloadedFixture(t, "Overload", 2)
 		srv := startedServer(t, dir)
-		client := uiv1connect.NewUIServiceClient(http.DefaultClient, srv.URL())
+		client := uiv1connect.NewUIServiceClient(connect.NewClient(connecthttp.NewTransport(http.DefaultClient, srv.URL(), connecthttp.WithReadMaxBytes(0))))
 
-		resp, err := client.GetNodeDetail(context.Background(), connect.NewRequest(&uiv1.GetNodeDetailRequest{Symbol: "Overload"}))
+		resp, err := client.GetNodeDetail(context.Background(), &uiv1.GetNodeDetailRequest{Symbol: "Overload"})
 		if err != nil {
 			t.Fatalf("GetNodeDetail(Overload): %v", err)
 		}
-		if resp.Msg.GetMode() != uiv1.NodeDetailMode_NODE_DETAIL_MODE_MULTI_DEF {
-			t.Fatalf("GetNodeDetail(Overload): mode = %v, want NODE_DETAIL_MODE_MULTI_DEF", resp.Msg.GetMode())
+		if resp.GetMode() != uiv1.NodeDetailMode_NODE_DETAIL_MODE_MULTI_DEF {
+			t.Fatalf("GetNodeDetail(Overload): mode = %v, want NODE_DETAIL_MODE_MULTI_DEF", resp.GetMode())
 		}
-		if resp.Msg.GetSymbol() != "Overload" {
-			t.Fatalf("GetNodeDetail(Overload): symbol = %q, want %q", resp.Msg.GetSymbol(), "Overload")
+		if resp.GetSymbol() != "Overload" {
+			t.Fatalf("GetNodeDetail(Overload): symbol = %q, want %q", resp.GetSymbol(), "Overload")
 		}
-		if len(resp.Msg.GetDefinitions()) != 2 {
-			t.Fatalf("GetNodeDetail(Overload): got %d definitions, want 2", len(resp.Msg.GetDefinitions()))
+		if len(resp.GetDefinitions()) != 2 {
+			t.Fatalf("GetNodeDetail(Overload): got %d definitions, want 2", len(resp.GetDefinitions()))
 		}
-		if resp.Msg.GetTotalCandidates() != 2 {
-			t.Fatalf("GetNodeDetail(Overload): total_candidates = %d, want 2", resp.Msg.GetTotalCandidates())
+		if resp.GetTotalCandidates() != 2 {
+			t.Fatalf("GetNodeDetail(Overload): total_candidates = %d, want 2", resp.GetTotalCandidates())
 		}
-		if resp.Msg.GetPath() != "" || resp.Msg.GetNode() != nil {
+		if resp.GetPath() != "" || resp.GetNode() != nil {
 			t.Fatal("GetNodeDetail(Overload): file/single-def fields populated, want empty for multi-def mode")
 		}
 	})
@@ -847,9 +848,9 @@ func TestUIServiceNodeDetailGoesThroughEngineBuilder(t *testing.T) {
 	dir := copyGofixture(t)
 	indexGofixture(t, dir)
 	srv := startedServer(t, dir)
-	client := uiv1connect.NewUIServiceClient(http.DefaultClient, srv.URL())
+	client := uiv1connect.NewUIServiceClient(connect.NewClient(connecthttp.NewTransport(http.DefaultClient, srv.URL(), connecthttp.WithReadMaxBytes(0))))
 
-	resp, err := client.GetNodeDetail(context.Background(), connect.NewRequest(&uiv1.GetNodeDetailRequest{Symbol: "Alpha"}))
+	resp, err := client.GetNodeDetail(context.Background(), &uiv1.GetNodeDetailRequest{Symbol: "Alpha"})
 	if err != nil {
 		t.Fatalf("GetNodeDetail(Alpha): %v", err)
 	}
@@ -866,20 +867,20 @@ func TestUIServiceNodeDetailGoesThroughEngineBuilder(t *testing.T) {
 	if want.Mode != query.NodeDetailModeSingleDef {
 		t.Fatal("test fixture assumption broken: eng.NodeDetail(Alpha) is not single-def")
 	}
-	if len(resp.Msg.GetCalls()) != len(want.Definition.Calls) {
-		t.Fatalf("GetNodeDetail(Alpha) calls has %d entries, want %d (independently computed)", len(resp.Msg.GetCalls()), len(want.Definition.Calls))
+	if len(resp.GetCalls()) != len(want.Definition.Calls) {
+		t.Fatalf("GetNodeDetail(Alpha) calls has %d entries, want %d (independently computed)", len(resp.GetCalls()), len(want.Definition.Calls))
 	}
 	for i, w := range want.Definition.Calls {
-		if resp.Msg.GetCalls()[i].GetName() != w.Name {
-			t.Fatalf("GetNodeDetail(Alpha) calls[%d] = %q, want %q", i, resp.Msg.GetCalls()[i].GetName(), w.Name)
+		if resp.GetCalls()[i].GetName() != w.Name {
+			t.Fatalf("GetNodeDetail(Alpha) calls[%d] = %q, want %q", i, resp.GetCalls()[i].GetName(), w.Name)
 		}
 	}
-	if len(resp.Msg.GetCalledBy()) != len(want.Definition.CalledBy) {
-		t.Fatalf("GetNodeDetail(Alpha) called_by has %d entries, want %d (independently computed)", len(resp.Msg.GetCalledBy()), len(want.Definition.CalledBy))
+	if len(resp.GetCalledBy()) != len(want.Definition.CalledBy) {
+		t.Fatalf("GetNodeDetail(Alpha) called_by has %d entries, want %d (independently computed)", len(resp.GetCalledBy()), len(want.Definition.CalledBy))
 	}
 	for i, w := range want.Definition.CalledBy {
-		if resp.Msg.GetCalledBy()[i].GetName() != w.Name {
-			t.Fatalf("GetNodeDetail(Alpha) called_by[%d] = %q, want %q", i, resp.Msg.GetCalledBy()[i].GetName(), w.Name)
+		if resp.GetCalledBy()[i].GetName() != w.Name {
+			t.Fatalf("GetNodeDetail(Alpha) called_by[%d] = %q, want %q", i, resp.GetCalledBy()[i].GetName(), w.Name)
 		}
 	}
 
@@ -889,9 +890,9 @@ func TestUIServiceNodeDetailGoesThroughEngineBuilder(t *testing.T) {
 	// claim.
 	multiDir := buildOverloadedFixture(t, "Overload", 2)
 	multiSrv := startedServer(t, multiDir)
-	multiClient := uiv1connect.NewUIServiceClient(http.DefaultClient, multiSrv.URL())
+	multiClient := uiv1connect.NewUIServiceClient(connect.NewClient(connecthttp.NewTransport(http.DefaultClient, multiSrv.URL(), connecthttp.WithReadMaxBytes(0))))
 
-	multiResp, err := multiClient.GetNodeDetail(context.Background(), connect.NewRequest(&uiv1.GetNodeDetailRequest{Symbol: "Overload"}))
+	multiResp, err := multiClient.GetNodeDetail(context.Background(), &uiv1.GetNodeDetailRequest{Symbol: "Overload"})
 	if err != nil {
 		t.Fatalf("GetNodeDetail(Overload): %v", err)
 	}
@@ -908,12 +909,12 @@ func TestUIServiceNodeDetailGoesThroughEngineBuilder(t *testing.T) {
 	if wantMulti.Mode != query.NodeDetailModeMultiDef {
 		t.Fatal("test fixture assumption broken: eng.NodeDetail(Overload) is not multi-def")
 	}
-	if len(multiResp.Msg.GetDefinitions()) != len(wantMulti.Multi.Matches) {
-		t.Fatalf("GetNodeDetail(Overload) returned %d definitions, want %d (independently computed)", len(multiResp.Msg.GetDefinitions()), len(wantMulti.Multi.Matches))
+	if len(multiResp.GetDefinitions()) != len(wantMulti.Multi.Matches) {
+		t.Fatalf("GetNodeDetail(Overload) returned %d definitions, want %d (independently computed)", len(multiResp.GetDefinitions()), len(wantMulti.Multi.Matches))
 	}
 
-	byID := make(map[string]*uiv1.NodeDefinition, len(multiResp.Msg.GetDefinitions()))
-	for _, def := range multiResp.Msg.GetDefinitions() {
+	byID := make(map[string]*uiv1.NodeDefinition, len(multiResp.GetDefinitions()))
+	for _, def := range multiResp.GetDefinitions() {
 		byID[def.GetNode().GetId()] = def
 	}
 
@@ -963,24 +964,24 @@ func TestUIServiceNodeDetailCapsCandidatesAndReportsTheTotal(t *testing.T) {
 	const total = uiMultiDefCap + 2
 	dir := buildOverloadedFixture(t, "Big", total)
 	srv := startedServer(t, dir)
-	client := uiv1connect.NewUIServiceClient(http.DefaultClient, srv.URL())
+	client := uiv1connect.NewUIServiceClient(connect.NewClient(connecthttp.NewTransport(http.DefaultClient, srv.URL(), connecthttp.WithReadMaxBytes(0))))
 
-	resp, err := client.GetNodeDetail(context.Background(), connect.NewRequest(&uiv1.GetNodeDetailRequest{Symbol: "Big"}))
+	resp, err := client.GetNodeDetail(context.Background(), &uiv1.GetNodeDetailRequest{Symbol: "Big"})
 	if err != nil {
 		t.Fatalf("GetNodeDetail(Big): %v", err)
 	}
-	if resp.Msg.GetMode() != uiv1.NodeDetailMode_NODE_DETAIL_MODE_MULTI_DEF {
-		t.Fatalf("GetNodeDetail(Big): mode = %v, want NODE_DETAIL_MODE_MULTI_DEF", resp.Msg.GetMode())
+	if resp.GetMode() != uiv1.NodeDetailMode_NODE_DETAIL_MODE_MULTI_DEF {
+		t.Fatalf("GetNodeDetail(Big): mode = %v, want NODE_DETAIL_MODE_MULTI_DEF", resp.GetMode())
 	}
-	if resp.Msg.GetTotalCandidates() != int32(total) {
-		t.Fatalf("GetNodeDetail(Big): total_candidates = %d, want %d (the real match count)", resp.Msg.GetTotalCandidates(), total)
+	if resp.GetTotalCandidates() != int32(total) {
+		t.Fatalf("GetNodeDetail(Big): total_candidates = %d, want %d (the real match count)", resp.GetTotalCandidates(), total)
 	}
-	if len(resp.Msg.GetDefinitions()) != total {
-		t.Fatalf("GetNodeDetail(Big): got %d definitions, want %d (every candidate listed)", len(resp.Msg.GetDefinitions()), total)
+	if len(resp.GetDefinitions()) != total {
+		t.Fatalf("GetNodeDetail(Big): got %d definitions, want %d (every candidate listed)", len(resp.GetDefinitions()), total)
 	}
 
 	var gathered, listed int
-	for _, def := range resp.Msg.GetDefinitions() {
+	for _, def := range resp.GetDefinitions() {
 		if def.GetNode() == nil {
 			t.Fatal("GetNodeDetail(Big): a definition has no node record")
 		}
@@ -1012,9 +1013,9 @@ func TestUIServiceNodeDetailErrorClasses(t *testing.T) {
 		dir := copyGofixture(t)
 		indexGofixture(t, dir)
 		srv := startedServer(t, dir)
-		client := uiv1connect.NewUIServiceClient(http.DefaultClient, srv.URL())
+		client := uiv1connect.NewUIServiceClient(connect.NewClient(connecthttp.NewTransport(http.DefaultClient, srv.URL(), connecthttp.WithReadMaxBytes(0))))
 
-		_, err := client.GetNodeDetail(context.Background(), connect.NewRequest(&uiv1.GetNodeDetailRequest{Symbol: "NoSuchSymbolXYZ123"}))
+		_, err := client.GetNodeDetail(context.Background(), &uiv1.GetNodeDetailRequest{Symbol: "NoSuchSymbolXYZ123"})
 		if err == nil {
 			t.Fatal("GetNodeDetail for an unknown symbol succeeded, want an error")
 		}
@@ -1027,9 +1028,9 @@ func TestUIServiceNodeDetailErrorClasses(t *testing.T) {
 		dir := copyGofixture(t)
 		indexGofixture(t, dir)
 		srv := startedServer(t, dir)
-		client := uiv1connect.NewUIServiceClient(http.DefaultClient, srv.URL())
+		client := uiv1connect.NewUIServiceClient(connect.NewClient(connecthttp.NewTransport(http.DefaultClient, srv.URL(), connecthttp.WithReadMaxBytes(0))))
 
-		_, err := client.GetNodeDetail(context.Background(), connect.NewRequest(&uiv1.GetNodeDetailRequest{}))
+		_, err := client.GetNodeDetail(context.Background(), &uiv1.GetNodeDetailRequest{})
 		if err == nil {
 			t.Fatal("GetNodeDetail with neither symbol nor file succeeded, want an error")
 		}
@@ -1059,9 +1060,9 @@ func TestUIServiceNodeDetailErrorClasses(t *testing.T) {
 		}
 
 		srv := startedServer(t, dir)
-		client := uiv1connect.NewUIServiceClient(http.DefaultClient, srv.URL())
+		client := uiv1connect.NewUIServiceClient(connect.NewClient(connecthttp.NewTransport(http.DefaultClient, srv.URL(), connecthttp.WithReadMaxBytes(0))))
 
-		_, err := client.GetNodeDetail(context.Background(), connect.NewRequest(&uiv1.GetNodeDetailRequest{Symbol: "Broken"}))
+		_, err := client.GetNodeDetail(context.Background(), &uiv1.GetNodeDetailRequest{Symbol: "Broken"})
 		if err == nil {
 			t.Fatal("GetNodeDetail with every within-cap candidate's file replaced by a directory succeeded, want an error")
 		}
@@ -1128,19 +1129,19 @@ func TestUIServiceExploreGroupsCarryTheirOwnSources(t *testing.T) {
 	dir := copyBehavioralFixture(t)
 	indexGofixture(t, dir)
 	srv := startedServer(t, dir)
-	client := uiv1connect.NewUIServiceClient(http.DefaultClient, srv.URL())
+	client := uiv1connect.NewUIServiceClient(connect.NewClient(connecthttp.NewTransport(http.DefaultClient, srv.URL(), connecthttp.WithReadMaxBytes(0))))
 
 	const query1 = "account balance"
 
-	resp, err := client.Explore(context.Background(), connect.NewRequest(&uiv1.ExploreRequest{Query: query1}))
+	resp, err := client.Explore(context.Background(), &uiv1.ExploreRequest{Query: query1})
 	if err != nil {
 		t.Fatalf("Explore(%q): %v", query1, err)
 	}
-	if resp.Msg.GetEmpty() {
+	if resp.GetEmpty() {
 		t.Fatalf("Explore(%q): empty = true, want a populated result (test fixture assumption)", query1)
 	}
-	if len(resp.Msg.GetGroups()) < 3 {
-		t.Fatalf("Explore(%q) returned %d groups, want at least 3 (test fixture assumption)", query1, len(resp.Msg.GetGroups()))
+	if len(resp.GetGroups()) < 3 {
+		t.Fatalf("Explore(%q) returned %d groups, want at least 3 (test fixture assumption)", query1, len(resp.GetGroups()))
 	}
 
 	eng, closer, err := query.OpenAt(dir)
@@ -1152,12 +1153,12 @@ func TestUIServiceExploreGroupsCarryTheirOwnSources(t *testing.T) {
 	if err != nil {
 		t.Fatalf("eng.ExploreDetail(%q) (independent verification path): %v", query1, err)
 	}
-	if len(want.Groups) != len(resp.Msg.GetGroups()) {
-		t.Fatalf("Explore(%q) returned %d groups, want %d (independently computed)", query1, len(resp.Msg.GetGroups()), len(want.Groups))
+	if len(want.Groups) != len(resp.GetGroups()) {
+		t.Fatalf("Explore(%q) returned %d groups, want %d (independently computed)", query1, len(resp.GetGroups()), len(want.Groups))
 	}
 
 	t.Run("source-matches-group-path", func(t *testing.T) {
-		for _, g := range resp.Msg.GetGroups() {
+		for _, g := range resp.GetGroups() {
 			src, ok := want.Sources[g.GetPath()]
 			if !ok || len(src) == 0 {
 				t.Fatalf("wire group path %q has no corresponding non-empty entry in the independently-computed ExploreResult.Sources — the wire path is not a valid source-lookup key", g.GetPath())
@@ -1166,7 +1167,7 @@ func TestUIServiceExploreGroupsCarryTheirOwnSources(t *testing.T) {
 	})
 
 	t.Run("skeletonized-flag-set-exactly-for-SkeletonFiles", func(t *testing.T) {
-		for _, g := range resp.Msg.GetGroups() {
+		for _, g := range resp.GetGroups() {
 			wantSkeleton := want.SkeletonFiles[g.GetPath()]
 			if g.GetSkeletonized() != wantSkeleton {
 				t.Fatalf("group %q: skeletonized = %v, want %v (ExploreResult.SkeletonFiles[%q])", g.GetPath(), g.GetSkeletonized(), wantSkeleton, g.GetPath())
@@ -1175,7 +1176,7 @@ func TestUIServiceExploreGroupsCarryTheirOwnSources(t *testing.T) {
 	})
 
 	t.Run("blast-entries-map-one-to-one", func(t *testing.T) {
-		gotBlasts := resp.Msg.GetBlasts()
+		gotBlasts := resp.GetBlasts()
 		if len(gotBlasts) != len(want.Blasts) {
 			t.Fatalf("Explore(%q) returned %d blast entries, want %d (independently computed)", query1, len(gotBlasts), len(want.Blasts))
 		}
@@ -1208,17 +1209,17 @@ func TestUIServiceExploreZeroMatchIsNotAnError(t *testing.T) {
 	dir := copyGofixture(t)
 	indexGofixture(t, dir)
 	srv := startedServer(t, dir)
-	client := uiv1connect.NewUIServiceClient(http.DefaultClient, srv.URL())
+	client := uiv1connect.NewUIServiceClient(connect.NewClient(connecthttp.NewTransport(http.DefaultClient, srv.URL(), connecthttp.WithReadMaxBytes(0))))
 
-	resp, err := client.Explore(context.Background(), connect.NewRequest(&uiv1.ExploreRequest{Query: "zzzznonexistentquerytermxyz987"}))
+	resp, err := client.Explore(context.Background(), &uiv1.ExploreRequest{Query: "zzzznonexistentquerytermxyz987"})
 	if err != nil {
 		t.Fatalf("Explore with a query matching nothing returned an error, want a successful empty response: %v", err)
 	}
-	if !resp.Msg.GetEmpty() {
+	if !resp.GetEmpty() {
 		t.Fatal("Explore with a query matching nothing: empty = false, want true")
 	}
-	if len(resp.Msg.GetGroups()) != 0 {
-		t.Fatalf("Explore with a query matching nothing: got %d groups, want 0", len(resp.Msg.GetGroups()))
+	if len(resp.GetGroups()) != 0 {
+		t.Fatalf("Explore with a query matching nothing: got %d groups, want 0", len(resp.GetGroups()))
 	}
 }
 
@@ -1230,9 +1231,9 @@ func TestUIServiceExploreRejectsEmptyQuery(t *testing.T) {
 	dir := copyGofixture(t)
 	indexGofixture(t, dir)
 	srv := startedServer(t, dir)
-	client := uiv1connect.NewUIServiceClient(http.DefaultClient, srv.URL())
+	client := uiv1connect.NewUIServiceClient(connect.NewClient(connecthttp.NewTransport(http.DefaultClient, srv.URL(), connecthttp.WithReadMaxBytes(0))))
 
-	_, err := client.Explore(context.Background(), connect.NewRequest(&uiv1.ExploreRequest{Query: ""}))
+	_, err := client.Explore(context.Background(), &uiv1.ExploreRequest{Query: ""})
 	if err == nil {
 		t.Fatal("Explore with an empty query succeeded, want an error")
 	}
@@ -1265,7 +1266,7 @@ func TestUIServiceAffectedEnforcesTheFileCountCap(t *testing.T) {
 	dir := copyGofixture(t)
 	indexGofixture(t, dir)
 	srv := startedServer(t, dir)
-	client := uiv1connect.NewUIServiceClient(http.DefaultClient, srv.URL())
+	client := uiv1connect.NewUIServiceClient(connect.NewClient(connecthttp.NewTransport(http.DefaultClient, srv.URL(), connecthttp.WithReadMaxBytes(0))))
 
 	// Short, distinct, in-repo-shaped paths: the point is the COUNT, not
 	// whether any of them resolves to a real indexed file.
@@ -1278,18 +1279,18 @@ func TestUIServiceAffectedEnforcesTheFileCountCap(t *testing.T) {
 	}
 
 	t.Run("at-the-cap-is-accepted", func(t *testing.T) {
-		_, err := client.Affected(context.Background(), connect.NewRequest(&uiv1.AffectedRequest{
+		_, err := client.Affected(context.Background(), &uiv1.AffectedRequest{
 			Files: buildFiles(query.MaxAffectedFiles),
-		}))
+		})
 		if err != nil {
 			t.Fatalf("Affected with exactly MaxAffectedFiles (%d) entries: %v, want a successful response — the cap rejects only what is ABOVE it", query.MaxAffectedFiles, err)
 		}
 	})
 
 	t.Run("over-the-cap-is-rejected", func(t *testing.T) {
-		_, err := client.Affected(context.Background(), connect.NewRequest(&uiv1.AffectedRequest{
+		_, err := client.Affected(context.Background(), &uiv1.AffectedRequest{
 			Files: buildFiles(query.MaxAffectedFiles + 1),
-		}))
+		})
 		if err == nil {
 			t.Fatalf("Affected with MaxAffectedFiles+1 (%d) entries succeeded, want CodeInvalidArgument — the documented DoS ceiling is not enforced at this surface", query.MaxAffectedFiles+1)
 		}
@@ -1390,7 +1391,7 @@ func indexedTree(t *testing.T, files map[string]string) uiv1connect.UIServiceCli
 	t.Helper()
 	dir := testtree.Write(t, files)
 	indexGofixture(t, dir)
-	return uiv1connect.NewUIServiceClient(http.DefaultClient, startedServer(t, dir).URL())
+	return uiv1connect.NewUIServiceClient(connect.NewClient(connecthttp.NewTransport(http.DefaultClient, startedServer(t, dir).URL(), connecthttp.WithReadMaxBytes(0))))
 }
 
 // accessRefs returns each entry as "name path:line role".
@@ -1406,11 +1407,11 @@ func accessRefs(access []*uiv1.DataAccess) []string {
 func TestGetNodeDetailDataAccess(t *testing.T) {
 	nodeDetail := func(t *testing.T, client uiv1connect.UIServiceClient, symbol string) *uiv1.GetNodeDetailResponse {
 		t.Helper()
-		resp, err := client.GetNodeDetail(context.Background(), connect.NewRequest(&uiv1.GetNodeDetailRequest{Symbol: symbol}))
+		resp, err := client.GetNodeDetail(context.Background(), &uiv1.GetNodeDetailRequest{Symbol: symbol})
 		if err != nil {
 			t.Fatalf("GetNodeDetail(%s): %v", symbol, err)
 		}
-		return resp.Msg
+		return resp
 	}
 	java := indexedTree(t, map[string]string{"p/Account.java": testtree.AccountJava})
 

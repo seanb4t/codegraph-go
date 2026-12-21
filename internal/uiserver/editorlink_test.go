@@ -7,7 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
+	"connectrpc.com/connect/v2/connecthttp"
 
 	uiv1 "github.com/seanb4t/codegraph-go/internal/uiproto/uiv1"
 	"github.com/seanb4t/codegraph-go/internal/uiproto/uiv1/uiv1connect"
@@ -58,18 +59,18 @@ func TestGetEditorLinkPathConfinementAtRPCBoundary(t *testing.T) {
 		RepoPath:   dir,
 		EditorLink: EditorLinkOptions{Template: "vscode://file/{path}:{line}:{col}", Source: EditorTemplateFlag},
 	})
-	client := uiv1connect.NewUIServiceClient(http.DefaultClient, srv.URL())
+	client := uiv1connect.NewUIServiceClient(connect.NewClient(connecthttp.NewTransport(http.DefaultClient, srv.URL(), connecthttp.WithReadMaxBytes(0))))
 
 	t.Run("in-repo control", func(t *testing.T) {
-		resp, err := client.GetEditorLink(context.Background(), connect.NewRequest(&uiv1.GetEditorLinkRequest{
+		resp, err := client.GetEditorLink(context.Background(), &uiv1.GetEditorLinkRequest{
 			Path: "main.go",
 			Line: int32Ptr(7),
 			Col:  int32Ptr(3),
-		}))
+		})
 		if err != nil {
 			t.Fatalf("GetEditorLink(in-repo control): %v", err)
 		}
-		if got := resp.Msg.GetAvailability(); got != uiv1.EditorLinkAvailability_EDITOR_LINK_AVAILABILITY_BUILDABLE {
+		if got := resp.GetAvailability(); got != uiv1.EditorLinkAvailability_EDITOR_LINK_AVAILABILITY_BUILDABLE {
 			t.Fatalf("availability = %v, want BUILDABLE", got)
 		}
 		absDir, err := filepath.Abs(dir)
@@ -77,13 +78,13 @@ func TestGetEditorLinkPathConfinementAtRPCBoundary(t *testing.T) {
 			t.Fatalf("filepath.Abs(%q): %v", dir, err)
 		}
 		wantURL := "vscode://file/" + encodeEditorPathSegments(filepath.Join(absDir, "main.go"), false) + ":7:3"
-		if got := resp.Msg.GetUrl(); got != wantURL {
+		if got := resp.GetUrl(); got != wantURL {
 			t.Fatalf("url = %q, want %q", got, wantURL)
 		}
-		if got := resp.Msg.GetDefaultSource(); got != uiv1.EditorTemplateSource_EDITOR_TEMPLATE_SOURCE_FLAG {
+		if got := resp.GetDefaultSource(); got != uiv1.EditorTemplateSource_EDITOR_TEMPLATE_SOURCE_FLAG {
 			t.Fatalf("default_source = %v, want FLAG", got)
 		}
-		if got := len(resp.Msg.GetPresets()); got != 3 {
+		if got := len(resp.GetPresets()); got != 3 {
 			t.Fatalf("len(presets) = %d, want 3", got)
 		}
 	})
@@ -107,7 +108,7 @@ func TestGetEditorLinkPathConfinementAtRPCBoundary(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			_, err := client.GetEditorLink(context.Background(), connect.NewRequest(&uiv1.GetEditorLinkRequest{Path: c.path}))
+			_, err := client.GetEditorLink(context.Background(), &uiv1.GetEditorLinkRequest{Path: c.path})
 			if err == nil {
 				t.Fatalf("GetEditorLink(path=%q) succeeded, want a refusal", c.path)
 			}
@@ -128,7 +129,7 @@ func TestGetEditorLinkPathConfinementAtRPCBoundary(t *testing.T) {
 		if !ok {
 			return // setupSymlinkEscape already called t.Skipf or t.Fatalf
 		}
-		_, err := client.GetEditorLink(context.Background(), connect.NewRequest(&uiv1.GetEditorLinkRequest{Path: relPath}))
+		_, err := client.GetEditorLink(context.Background(), &uiv1.GetEditorLinkRequest{Path: relPath})
 		if err == nil {
 			t.Fatalf("GetEditorLink(path=%q) succeeded, want a refusal", relPath)
 		}
@@ -157,7 +158,7 @@ func TestGetEditorLinkBuildsAbsoluteJoinedPathNotSymlinkResolved(t *testing.T) {
 		RepoPath:   dir,
 		EditorLink: EditorLinkOptions{Template: "vscode://file/{path}:{line}:{col}", Source: EditorTemplateFlag},
 	})
-	client := uiv1connect.NewUIServiceClient(http.DefaultClient, srv.URL())
+	client := uiv1connect.NewUIServiceClient(connect.NewClient(connecthttp.NewTransport(http.DefaultClient, srv.URL(), connecthttp.WithReadMaxBytes(0))))
 
 	absDir, err := filepath.Abs(dir)
 	if err != nil {
@@ -168,15 +169,15 @@ func TestGetEditorLinkBuildsAbsoluteJoinedPathNotSymlinkResolved(t *testing.T) {
 		t.Fatalf("filepath.EvalSymlinks(%q): %v", absDir, err)
 	}
 
-	resp, err := client.GetEditorLink(context.Background(), connect.NewRequest(&uiv1.GetEditorLinkRequest{
+	resp, err := client.GetEditorLink(context.Background(), &uiv1.GetEditorLinkRequest{
 		Path: "main.go",
 		Line: int32Ptr(1),
 		Col:  int32Ptr(1),
-	}))
+	})
 	if err != nil {
 		t.Fatalf("GetEditorLink: %v", err)
 	}
-	url := resp.Msg.GetUrl()
+	url := resp.GetUrl()
 
 	wantAbsSegment := encodeEditorPathSegments(filepath.Join(absDir, "main.go"), false)
 	if !strings.Contains(url, wantAbsSegment) {
@@ -289,62 +290,62 @@ func TestGetEditorLinkAvailabilityStatesAreAnswersNotErrors(t *testing.T) {
 
 	t.Run("unconfigured", func(t *testing.T) {
 		srv := startedServerWith(t, Options{RepoPath: dir})
-		client := uiv1connect.NewUIServiceClient(http.DefaultClient, srv.URL())
+		client := uiv1connect.NewUIServiceClient(connect.NewClient(connecthttp.NewTransport(http.DefaultClient, srv.URL(), connecthttp.WithReadMaxBytes(0))))
 
-		resp, err := client.GetEditorLink(context.Background(), connect.NewRequest(&uiv1.GetEditorLinkRequest{Path: "main.go"}))
+		resp, err := client.GetEditorLink(context.Background(), &uiv1.GetEditorLinkRequest{Path: "main.go"})
 		if err != nil {
 			t.Fatalf("GetEditorLink: %v", err)
 		}
-		if got := resp.Msg.GetAvailability(); got != uiv1.EditorLinkAvailability_EDITOR_LINK_AVAILABILITY_NO_TEMPLATE {
+		if got := resp.GetAvailability(); got != uiv1.EditorLinkAvailability_EDITOR_LINK_AVAILABILITY_NO_TEMPLATE {
 			t.Fatalf("availability = %v, want NO_TEMPLATE", got)
 		}
-		if got := resp.Msg.GetReason(); got != noTemplateConfiguredReason {
+		if got := resp.GetReason(); got != noTemplateConfiguredReason {
 			t.Fatalf("reason = %q, want %q", got, noTemplateConfiguredReason)
 		}
-		if got := resp.Msg.GetDefaultSource(); got != uiv1.EditorTemplateSource_EDITOR_TEMPLATE_SOURCE_NONE {
+		if got := resp.GetDefaultSource(); got != uiv1.EditorTemplateSource_EDITOR_TEMPLATE_SOURCE_NONE {
 			t.Fatalf("default_source = %v, want NONE", got)
 		}
 	})
 
 	t.Run("disabled by operator", func(t *testing.T) {
 		srv := startedServerWith(t, Options{RepoPath: dir, EditorLink: EditorLinkOptions{Source: EditorTemplateDisabled}})
-		client := uiv1connect.NewUIServiceClient(http.DefaultClient, srv.URL())
+		client := uiv1connect.NewUIServiceClient(connect.NewClient(connecthttp.NewTransport(http.DefaultClient, srv.URL(), connecthttp.WithReadMaxBytes(0))))
 
-		resp, err := client.GetEditorLink(context.Background(), connect.NewRequest(&uiv1.GetEditorLinkRequest{Path: "main.go"}))
+		resp, err := client.GetEditorLink(context.Background(), &uiv1.GetEditorLinkRequest{Path: "main.go"})
 		if err != nil {
 			t.Fatalf("GetEditorLink: %v", err)
 		}
-		if got := resp.Msg.GetAvailability(); got != uiv1.EditorLinkAvailability_EDITOR_LINK_AVAILABILITY_NO_TEMPLATE {
+		if got := resp.GetAvailability(); got != uiv1.EditorLinkAvailability_EDITOR_LINK_AVAILABILITY_NO_TEMPLATE {
 			t.Fatalf("availability = %v, want NO_TEMPLATE", got)
 		}
-		if got := resp.Msg.GetReason(); !strings.Contains(got, "disabled by operator") {
+		if got := resp.GetReason(); !strings.Contains(got, "disabled by operator") {
 			t.Fatalf("reason = %q, want it to contain %q", got, "disabled by operator")
 		}
-		if got := resp.Msg.GetDefaultSource(); got != uiv1.EditorTemplateSource_EDITOR_TEMPLATE_SOURCE_DISABLED {
+		if got := resp.GetDefaultSource(); got != uiv1.EditorTemplateSource_EDITOR_TEMPLATE_SOURCE_DISABLED {
 			t.Fatalf("default_source = %v, want DISABLED", got)
 		}
 	})
 
 	t.Run("template invalid via override", func(t *testing.T) {
 		srv := startedServerWith(t, Options{RepoPath: dir, EditorLink: EditorLinkOptions{Template: "vscode://file/{path}:{line}:{col}", Source: EditorTemplateFlag}})
-		client := uiv1connect.NewUIServiceClient(http.DefaultClient, srv.URL())
+		client := uiv1connect.NewUIServiceClient(connect.NewClient(connecthttp.NewTransport(http.DefaultClient, srv.URL(), connecthttp.WithReadMaxBytes(0))))
 
 		override := "javascript:{path}"
-		resp, err := client.GetEditorLink(context.Background(), connect.NewRequest(&uiv1.GetEditorLinkRequest{Path: "main.go", Template: &override}))
+		resp, err := client.GetEditorLink(context.Background(), &uiv1.GetEditorLinkRequest{Path: "main.go", Template: &override})
 		if err != nil {
 			t.Fatalf("GetEditorLink: %v", err)
 		}
-		if got := resp.Msg.GetAvailability(); got != uiv1.EditorLinkAvailability_EDITOR_LINK_AVAILABILITY_TEMPLATE_INVALID {
+		if got := resp.GetAvailability(); got != uiv1.EditorLinkAvailability_EDITOR_LINK_AVAILABILITY_TEMPLATE_INVALID {
 			t.Fatalf("availability = %v, want TEMPLATE_INVALID", got)
 		}
-		if !resp.Msg.GetOverrideApplied() {
+		if !resp.GetOverrideApplied() {
 			t.Fatal("override_applied = false, want true")
 		}
-		if got := resp.Msg.GetReason(); !strings.Contains(strings.ToLower(got), "javascript") {
+		if got := resp.GetReason(); !strings.Contains(strings.ToLower(got), "javascript") {
 			t.Fatalf("reason = %q, want it to name %q", got, "javascript")
 		}
-		if resp.Msg.GetReason() == noTemplateConfiguredReason || resp.Msg.GetReason() == disabledByOperatorReason {
-			t.Fatalf("TEMPLATE_INVALID reason %q collides with a NO_TEMPLATE reason", resp.Msg.GetReason())
+		if resp.GetReason() == noTemplateConfiguredReason || resp.GetReason() == disabledByOperatorReason {
+			t.Fatalf("TEMPLATE_INVALID reason %q collides with a NO_TEMPLATE reason", resp.GetReason())
 		}
 	})
 }
@@ -357,20 +358,20 @@ func TestGetEditorLinkOverrideRidesTheRequest(t *testing.T) {
 	indexGofixture(t, dir)
 
 	srv := startedServerWith(t, Options{RepoPath: dir, EditorLink: EditorLinkOptions{Template: "vscode://file/{path}:{line}:{col}", Source: EditorTemplateFlag}})
-	client := uiv1connect.NewUIServiceClient(http.DefaultClient, srv.URL())
+	client := uiv1connect.NewUIServiceClient(connect.NewClient(connecthttp.NewTransport(http.DefaultClient, srv.URL(), connecthttp.WithReadMaxBytes(0))))
 
 	override := "cursor://file/{path}:{line}"
-	resp, err := client.GetEditorLink(context.Background(), connect.NewRequest(&uiv1.GetEditorLinkRequest{Path: "main.go", Template: &override}))
+	resp, err := client.GetEditorLink(context.Background(), &uiv1.GetEditorLinkRequest{Path: "main.go", Template: &override})
 	if err != nil {
 		t.Fatalf("GetEditorLink: %v", err)
 	}
-	if got := resp.Msg.GetUrl(); !strings.HasPrefix(got, "cursor://file/") {
+	if got := resp.GetUrl(); !strings.HasPrefix(got, "cursor://file/") {
 		t.Fatalf("url = %q, want prefix %q", got, "cursor://file/")
 	}
-	if !resp.Msg.GetOverrideApplied() {
+	if !resp.GetOverrideApplied() {
 		t.Fatal("override_applied = false, want true")
 	}
-	if got := resp.Msg.GetDefaultSource(); got != uiv1.EditorTemplateSource_EDITOR_TEMPLATE_SOURCE_FLAG {
+	if got := resp.GetDefaultSource(); got != uiv1.EditorTemplateSource_EDITOR_TEMPLATE_SOURCE_FLAG {
 		t.Fatalf("default_source = %v, want FLAG (the server default's own provenance, unaffected by the override)", got)
 	}
 }
@@ -383,7 +384,7 @@ func TestGetEditorLinkLineAndColBounds(t *testing.T) {
 	t.Run("rejected before the store opens", func(t *testing.T) {
 		dir := copyGofixture(t) // deliberately NOT indexed
 		srv := startedServerWith(t, Options{RepoPath: dir, EditorLink: EditorLinkOptions{Template: "vscode://file/{path}:{line}:{col}", Source: EditorTemplateFlag}})
-		client := uiv1connect.NewUIServiceClient(http.DefaultClient, srv.URL())
+		client := uiv1connect.NewUIServiceClient(connect.NewClient(connecthttp.NewTransport(http.DefaultClient, srv.URL(), connecthttp.WithReadMaxBytes(0))))
 
 		badCases := []struct {
 			name string
@@ -396,7 +397,7 @@ func TestGetEditorLinkLineAndColBounds(t *testing.T) {
 		}
 		for _, c := range badCases {
 			t.Run(c.name, func(t *testing.T) {
-				_, err := client.GetEditorLink(context.Background(), connect.NewRequest(&uiv1.GetEditorLinkRequest{Path: "main.go", Line: c.line, Col: c.col}))
+				_, err := client.GetEditorLink(context.Background(), &uiv1.GetEditorLinkRequest{Path: "main.go", Line: c.line, Col: c.col})
 				if err == nil {
 					t.Fatalf("GetEditorLink(%s) succeeded, want a refusal", c.name)
 				}
@@ -414,21 +415,21 @@ func TestGetEditorLinkLineAndColBounds(t *testing.T) {
 		dir := copyGofixture(t)
 		indexGofixture(t, dir)
 		srv := startedServerWith(t, Options{RepoPath: dir, EditorLink: EditorLinkOptions{Template: "vscode://file/{path}:{line}:{col}", Source: EditorTemplateFlag}})
-		client := uiv1connect.NewUIServiceClient(http.DefaultClient, srv.URL())
+		client := uiv1connect.NewUIServiceClient(connect.NewClient(connecthttp.NewTransport(http.DefaultClient, srv.URL(), connecthttp.WithReadMaxBytes(0))))
 
-		resp, err := client.GetEditorLink(context.Background(), connect.NewRequest(&uiv1.GetEditorLinkRequest{Path: "main.go"}))
+		resp, err := client.GetEditorLink(context.Background(), &uiv1.GetEditorLinkRequest{Path: "main.go"})
 		if err != nil {
 			t.Fatalf("GetEditorLink: %v", err)
 		}
-		if !strings.HasSuffix(resp.Msg.GetUrl(), ":1:1") {
-			t.Fatalf("url = %q, want suffix %q (unset line/col default to 1)", resp.Msg.GetUrl(), ":1:1")
+		if !strings.HasSuffix(resp.GetUrl(), ":1:1") {
+			t.Fatalf("url = %q, want suffix %q (unset line/col default to 1)", resp.GetUrl(), ":1:1")
 		}
 
-		resp2, err := client.GetEditorLink(context.Background(), connect.NewRequest(&uiv1.GetEditorLinkRequest{Path: "main.go", Line: int32Ptr(999999)}))
+		resp2, err := client.GetEditorLink(context.Background(), &uiv1.GetEditorLinkRequest{Path: "main.go", Line: int32Ptr(999999)})
 		if err != nil {
 			t.Fatalf("GetEditorLink(line past EOF): %v", err)
 		}
-		if got := resp2.Msg.GetAvailability(); got != uiv1.EditorLinkAvailability_EDITOR_LINK_AVAILABILITY_BUILDABLE {
+		if got := resp2.GetAvailability(); got != uiv1.EditorLinkAvailability_EDITOR_LINK_AVAILABILITY_BUILDABLE {
 			t.Fatalf("availability = %v, want BUILDABLE (GetEditorLink never reads the file)", got)
 		}
 	})

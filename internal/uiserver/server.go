@@ -11,7 +11,8 @@ import (
 	"sync"
 	"time"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
+	"connectrpc.com/connect/v2/connecthttp"
 
 	"github.com/seanb4t/codegraph-go/internal/uiproto/uiv1/uiv1connect"
 	"github.com/seanb4t/codegraph-go/web"
@@ -150,19 +151,20 @@ func Listen(o Options) (*Server, error) {
 		_ = ln.Close()
 		return nil, fmt.Errorf("uiserver: Listen could not start the live-push publisher: %w", err)
 	}
+	server :=
 
-	// D-13's transport backstop: connect-go defaults to UNLIMITED on both
-	// send and receive, so RPC-05 is satisfied by no default.
-	// transportSendMaxBytes/transportReadMaxBytes (truncate.go) sit
-	// strictly above the application caps, asserted by
-	// TestTransportBackstopSitsAboveApplicationCap, so this backstop only
-	// ever fires when application truncation was somehow missed — never
-	// on correctly-truncated output.
-	mux.Handle(uiv1connect.NewUIServiceHandler(
-		&uiService{repoPath: o.RepoPath, publisher: pub, editorLink: o.EditorLink},
-		connect.WithSendMaxBytes(transportSendMaxBytes),
-		connect.WithReadMaxBytes(transportReadMaxBytes),
-	))
+		// D-13's transport backstop: connect-go defaults to UNLIMITED on both
+		// send and receive, so RPC-05 is satisfied by no default.
+		// transportSendMaxBytes/transportReadMaxBytes (truncate.go) sit
+		// strictly above the application caps, asserted by
+		// TestTransportBackstopSitsAboveApplicationCap, so this backstop only
+		// ever fires when application truncation was somehow missed — never
+		// on correctly-truncated output.
+		connect.NewServer()
+
+	uiv1connect.RegisterUIServiceHandler(server, &uiService{repoPath: o.RepoPath, publisher: pub, editorLink: o.EditorLink})
+	connecthttp.Mount(mux, server, connecthttp.WithSendMaxBytes(transportSendMaxBytes),
+		connecthttp.WithReadMaxBytes(transportReadMaxBytes))
 
 	// D-09: the SPA handler registers at "/" on the SAME mux, BEFORE
 	// originHostGuard wraps it — Go 1.26 http.ServeMux resolves

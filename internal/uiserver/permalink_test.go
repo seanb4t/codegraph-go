@@ -8,7 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
+	"connectrpc.com/connect/v2/connecthttp"
 
 	"github.com/seanb4t/codegraph-go/internal/gitmeta"
 	"github.com/seanb4t/codegraph-go/internal/graphstore"
@@ -64,22 +65,22 @@ func TestGetPermalink_LinkableSingleLineAnchor(t *testing.T) {
 	markCommitObservedOnRemoteTrackingBranch(t, dir, sha)
 
 	srv := startedServer(t, dir)
-	client := uiv1connect.NewUIServiceClient(http.DefaultClient, srv.URL())
+	client := uiv1connect.NewUIServiceClient(connect.NewClient(connecthttp.NewTransport(http.DefaultClient, srv.URL(), connecthttp.WithReadMaxBytes(0))))
 
 	line := int32(3)
-	resp, err := client.GetPermalink(context.Background(), connect.NewRequest(&uiv1.GetPermalinkRequest{
+	resp, err := client.GetPermalink(context.Background(), &uiv1.GetPermalinkRequest{
 		Path: "pkga/pkga.go",
 		Line: &line,
-	}))
+	})
 	if err != nil {
 		t.Fatalf("GetPermalink: %v", err)
 	}
-	if got := resp.Msg.GetAvailability(); got != uiv1.PermalinkAvailability_PERMALINK_AVAILABILITY_LINKABLE {
+	if got := resp.GetAvailability(); got != uiv1.PermalinkAvailability_PERMALINK_AVAILABILITY_LINKABLE {
 		t.Fatalf("availability = %v, want LINKABLE", got)
 	}
 	want := "https://github.com/owner/repo/blob/" + sha + "/pkga/pkga.go#L3"
-	if resp.Msg.GetUrl() != want {
-		t.Fatalf("url = %q, want %q", resp.Msg.GetUrl(), want)
+	if resp.GetUrl() != want {
+		t.Fatalf("url = %q, want %q", resp.GetUrl(), want)
 	}
 }
 
@@ -89,20 +90,20 @@ func TestGetPermalink_LinkableRangeAnchor(t *testing.T) {
 	markCommitObservedOnRemoteTrackingBranch(t, dir, sha)
 
 	srv := startedServer(t, dir)
-	client := uiv1connect.NewUIServiceClient(http.DefaultClient, srv.URL())
+	client := uiv1connect.NewUIServiceClient(connect.NewClient(connecthttp.NewTransport(http.DefaultClient, srv.URL(), connecthttp.WithReadMaxBytes(0))))
 
 	line, endLine := int32(3), int32(9)
-	resp, err := client.GetPermalink(context.Background(), connect.NewRequest(&uiv1.GetPermalinkRequest{
+	resp, err := client.GetPermalink(context.Background(), &uiv1.GetPermalinkRequest{
 		Path:    "pkga/pkga.go",
 		Line:    &line,
 		EndLine: &endLine,
-	}))
+	})
 	if err != nil {
 		t.Fatalf("GetPermalink: %v", err)
 	}
 	want := "https://github.com/owner/repo/blob/" + sha + "/pkga/pkga.go#L3-L9"
-	if resp.Msg.GetUrl() != want {
-		t.Fatalf("url = %q, want %q", resp.Msg.GetUrl(), want)
+	if resp.GetUrl() != want {
+		t.Fatalf("url = %q, want %q", resp.GetUrl(), want)
 	}
 }
 
@@ -112,20 +113,20 @@ func TestGetPermalink_LinkableNoLineAnchorAtAll(t *testing.T) {
 	markCommitObservedOnRemoteTrackingBranch(t, dir, sha)
 
 	srv := startedServer(t, dir)
-	client := uiv1connect.NewUIServiceClient(http.DefaultClient, srv.URL())
+	client := uiv1connect.NewUIServiceClient(connect.NewClient(connecthttp.NewTransport(http.DefaultClient, srv.URL(), connecthttp.WithReadMaxBytes(0))))
 
-	resp, err := client.GetPermalink(context.Background(), connect.NewRequest(&uiv1.GetPermalinkRequest{
+	resp, err := client.GetPermalink(context.Background(), &uiv1.GetPermalinkRequest{
 		Path: "pkga/pkga.go",
-	}))
+	})
 	if err != nil {
 		t.Fatalf("GetPermalink: %v", err)
 	}
-	if strings.Contains(resp.Msg.GetUrl(), "#") {
-		t.Fatalf("url = %q, want no fragment at all when line is unset", resp.Msg.GetUrl())
+	if strings.Contains(resp.GetUrl(), "#") {
+		t.Fatalf("url = %q, want no fragment at all when line is unset", resp.GetUrl())
 	}
 	want := "https://github.com/owner/repo/blob/" + sha + "/pkga/pkga.go"
-	if resp.Msg.GetUrl() != want {
-		t.Fatalf("url = %q, want %q", resp.Msg.GetUrl(), want)
+	if resp.GetUrl() != want {
+		t.Fatalf("url = %q, want %q", resp.GetUrl(), want)
 	}
 }
 
@@ -136,13 +137,13 @@ func TestGetPermalink_RejectsLineBelowOne(t *testing.T) {
 	setOriginRemote(t, dir, "https://github.com/owner/repo.git")
 
 	srv := startedServer(t, dir)
-	client := uiv1connect.NewUIServiceClient(http.DefaultClient, srv.URL())
+	client := uiv1connect.NewUIServiceClient(connect.NewClient(connecthttp.NewTransport(http.DefaultClient, srv.URL(), connecthttp.WithReadMaxBytes(0))))
 
 	line := int32(-1)
-	_, err := client.GetPermalink(context.Background(), connect.NewRequest(&uiv1.GetPermalinkRequest{
+	_, err := client.GetPermalink(context.Background(), &uiv1.GetPermalinkRequest{
 		Path: "pkga/pkga.go",
 		Line: &line,
-	}))
+	})
 	if err == nil {
 		t.Fatalf("GetPermalink(line=-1): expected a non-nil error, got nil")
 	}
@@ -156,14 +157,14 @@ func TestGetPermalink_RejectsEndLineBelowLine(t *testing.T) {
 	setOriginRemote(t, dir, "https://github.com/owner/repo.git")
 
 	srv := startedServer(t, dir)
-	client := uiv1connect.NewUIServiceClient(http.DefaultClient, srv.URL())
+	client := uiv1connect.NewUIServiceClient(connect.NewClient(connecthttp.NewTransport(http.DefaultClient, srv.URL(), connecthttp.WithReadMaxBytes(0))))
 
 	line, endLine := int32(42), int32(0)
-	_, err := client.GetPermalink(context.Background(), connect.NewRequest(&uiv1.GetPermalinkRequest{
+	_, err := client.GetPermalink(context.Background(), &uiv1.GetPermalinkRequest{
 		Path:    "pkga/pkga.go",
 		Line:    &line,
 		EndLine: &endLine,
-	}))
+	})
 	if err == nil {
 		t.Fatalf("GetPermalink(line=42, end_line=0): expected a non-nil error, got nil")
 	}
@@ -177,13 +178,13 @@ func TestGetPermalink_RejectsEndLineWithoutLine(t *testing.T) {
 	setOriginRemote(t, dir, "https://github.com/owner/repo.git")
 
 	srv := startedServer(t, dir)
-	client := uiv1connect.NewUIServiceClient(http.DefaultClient, srv.URL())
+	client := uiv1connect.NewUIServiceClient(connect.NewClient(connecthttp.NewTransport(http.DefaultClient, srv.URL(), connecthttp.WithReadMaxBytes(0))))
 
 	endLine := int32(9)
-	_, err := client.GetPermalink(context.Background(), connect.NewRequest(&uiv1.GetPermalinkRequest{
+	_, err := client.GetPermalink(context.Background(), &uiv1.GetPermalinkRequest{
 		Path:    "pkga/pkga.go",
 		EndLine: &endLine,
-	}))
+	})
 	if err == nil {
 		t.Fatalf("GetPermalink(end_line=9, line unset): expected a non-nil error, got nil")
 	}
@@ -203,23 +204,23 @@ func TestGetPermalink_LinkableUnverifiedWhenCommitNotObserved(t *testing.T) {
 	// case D-06/D-07 exist for.
 
 	srv := startedServer(t, dir)
-	client := uiv1connect.NewUIServiceClient(http.DefaultClient, srv.URL())
+	client := uiv1connect.NewUIServiceClient(connect.NewClient(connecthttp.NewTransport(http.DefaultClient, srv.URL(), connecthttp.WithReadMaxBytes(0))))
 
-	resp, err := client.GetPermalink(context.Background(), connect.NewRequest(&uiv1.GetPermalinkRequest{Path: "pkga/pkga.go"}))
+	resp, err := client.GetPermalink(context.Background(), &uiv1.GetPermalinkRequest{Path: "pkga/pkga.go"})
 	if err != nil {
 		t.Fatalf("GetPermalink: %v", err)
 	}
-	if got := resp.Msg.GetAvailability(); got != uiv1.PermalinkAvailability_PERMALINK_AVAILABILITY_LINKABLE_UNVERIFIED {
+	if got := resp.GetAvailability(); got != uiv1.PermalinkAvailability_PERMALINK_AVAILABILITY_LINKABLE_UNVERIFIED {
 		t.Fatalf("availability = %v, want LINKABLE_UNVERIFIED", got)
 	}
-	if resp.Msg.GetUrl() == "" {
+	if resp.GetUrl() == "" {
 		t.Fatalf("url is empty, want it populated even though unverified")
 	}
 	want := "https://github.com/owner/repo/blob/" + sha + "/pkga/pkga.go"
-	if resp.Msg.GetUrl() != want {
-		t.Fatalf("url = %q, want %q", resp.Msg.GetUrl(), want)
+	if resp.GetUrl() != want {
+		t.Fatalf("url = %q, want %q", resp.GetUrl(), want)
 	}
-	if resp.Msg.GetReason() == "" {
+	if resp.GetReason() == "" {
 		t.Fatalf("reason is empty, want it to name the uncertainty")
 	}
 }
@@ -231,20 +232,20 @@ func TestGetPermalink_NoLinkNonGitHubRemote(t *testing.T) {
 	setOriginRemote(t, dir, "https://gitlab.com/owner/repo.git")
 
 	srv := startedServer(t, dir)
-	client := uiv1connect.NewUIServiceClient(http.DefaultClient, srv.URL())
+	client := uiv1connect.NewUIServiceClient(connect.NewClient(connecthttp.NewTransport(http.DefaultClient, srv.URL(), connecthttp.WithReadMaxBytes(0))))
 
-	resp, err := client.GetPermalink(context.Background(), connect.NewRequest(&uiv1.GetPermalinkRequest{Path: "pkga/pkga.go"}))
+	resp, err := client.GetPermalink(context.Background(), &uiv1.GetPermalinkRequest{Path: "pkga/pkga.go"})
 	if err != nil {
 		t.Fatalf("GetPermalink: %v", err)
 	}
-	if got := resp.Msg.GetAvailability(); got != uiv1.PermalinkAvailability_PERMALINK_AVAILABILITY_NO_LINK {
+	if got := resp.GetAvailability(); got != uiv1.PermalinkAvailability_PERMALINK_AVAILABILITY_NO_LINK {
 		t.Fatalf("availability = %v, want NO_LINK", got)
 	}
-	if resp.Msg.GetUrl() != "" {
-		t.Fatalf("url = %q, want empty", resp.Msg.GetUrl())
+	if resp.GetUrl() != "" {
+		t.Fatalf("url = %q, want empty", resp.GetUrl())
 	}
-	if !strings.Contains(resp.Msg.GetReason(), "gitlab.com") {
-		t.Fatalf("reason = %q, want it to name the host", resp.Msg.GetReason())
+	if !strings.Contains(resp.GetReason(), "gitlab.com") {
+		t.Fatalf("reason = %q, want it to name the host", resp.GetReason())
 	}
 }
 
@@ -253,19 +254,19 @@ func TestGetPermalink_NoLinkNoRemote(t *testing.T) {
 	// No origin configured at all.
 
 	srv := startedServer(t, dir)
-	client := uiv1connect.NewUIServiceClient(http.DefaultClient, srv.URL())
+	client := uiv1connect.NewUIServiceClient(connect.NewClient(connecthttp.NewTransport(http.DefaultClient, srv.URL(), connecthttp.WithReadMaxBytes(0))))
 
-	resp, err := client.GetPermalink(context.Background(), connect.NewRequest(&uiv1.GetPermalinkRequest{Path: "pkga/pkga.go"}))
+	resp, err := client.GetPermalink(context.Background(), &uiv1.GetPermalinkRequest{Path: "pkga/pkga.go"})
 	if err != nil {
 		t.Fatalf("GetPermalink: %v", err)
 	}
-	if got := resp.Msg.GetAvailability(); got != uiv1.PermalinkAvailability_PERMALINK_AVAILABILITY_NO_LINK {
+	if got := resp.GetAvailability(); got != uiv1.PermalinkAvailability_PERMALINK_AVAILABILITY_NO_LINK {
 		t.Fatalf("availability = %v, want NO_LINK", got)
 	}
-	if resp.Msg.GetUrl() != "" {
-		t.Fatalf("url = %q, want empty", resp.Msg.GetUrl())
+	if resp.GetUrl() != "" {
+		t.Fatalf("url = %q, want empty", resp.GetUrl())
 	}
-	if resp.Msg.GetReason() == "" {
+	if resp.GetReason() == "" {
 		t.Fatalf("reason is empty, want a reason")
 	}
 }
@@ -278,19 +279,19 @@ func TestGetPermalink_NoLinkNoCommitSHA(t *testing.T) {
 	indexGofixture(t, dir)
 
 	srv := startedServer(t, dir)
-	client := uiv1connect.NewUIServiceClient(http.DefaultClient, srv.URL())
+	client := uiv1connect.NewUIServiceClient(connect.NewClient(connecthttp.NewTransport(http.DefaultClient, srv.URL(), connecthttp.WithReadMaxBytes(0))))
 
-	resp, err := client.GetPermalink(context.Background(), connect.NewRequest(&uiv1.GetPermalinkRequest{Path: "pkga/pkga.go"}))
+	resp, err := client.GetPermalink(context.Background(), &uiv1.GetPermalinkRequest{Path: "pkga/pkga.go"})
 	if err != nil {
 		t.Fatalf("GetPermalink: %v", err)
 	}
-	if got := resp.Msg.GetAvailability(); got != uiv1.PermalinkAvailability_PERMALINK_AVAILABILITY_NO_LINK {
+	if got := resp.GetAvailability(); got != uiv1.PermalinkAvailability_PERMALINK_AVAILABILITY_NO_LINK {
 		t.Fatalf("availability = %v, want NO_LINK", got)
 	}
-	if resp.Msg.GetUrl() != "" {
-		t.Fatalf("url = %q, want empty", resp.Msg.GetUrl())
+	if resp.GetUrl() != "" {
+		t.Fatalf("url = %q, want empty", resp.GetUrl())
 	}
-	if got := resp.Msg.GetReason(); got != noCommitSHAReason {
+	if got := resp.GetReason(); got != noCommitSHAReason {
 		t.Fatalf("reason = %q, want the exact absent-field reason %q", got, noCommitSHAReason)
 	}
 }
@@ -347,17 +348,17 @@ func TestGetPermalink_NoLinkMalformedCommitSHA(t *testing.T) {
 	overwriteCommitSHA(t, dir, "../../attacker/attacker-repo/blob/main")
 
 	srv := startedServer(t, dir)
-	client := uiv1connect.NewUIServiceClient(http.DefaultClient, srv.URL())
+	client := uiv1connect.NewUIServiceClient(connect.NewClient(connecthttp.NewTransport(http.DefaultClient, srv.URL(), connecthttp.WithReadMaxBytes(0))))
 
-	resp, err := client.GetPermalink(context.Background(), connect.NewRequest(&uiv1.GetPermalinkRequest{Path: "pkga/pkga.go"}))
+	resp, err := client.GetPermalink(context.Background(), &uiv1.GetPermalinkRequest{Path: "pkga/pkga.go"})
 	if err != nil {
 		t.Fatalf("GetPermalink: %v", err)
 	}
-	if got := resp.Msg.GetAvailability(); got != uiv1.PermalinkAvailability_PERMALINK_AVAILABILITY_NO_LINK {
+	if got := resp.GetAvailability(); got != uiv1.PermalinkAvailability_PERMALINK_AVAILABILITY_NO_LINK {
 		t.Fatalf("availability = %v, want NO_LINK", got)
 	}
-	if resp.Msg.GetUrl() != "" {
-		t.Fatalf("url = %q, want empty — a malformed commit_sha must never reach buildGitHubBlobURL", resp.Msg.GetUrl())
+	if resp.GetUrl() != "" {
+		t.Fatalf("url = %q, want empty — a malformed commit_sha must never reach buildGitHubBlobURL", resp.GetUrl())
 	}
 	// WR-02: this is a DIFFERENT cause from the absent-field case above —
 	// Meta DOES carry a commit_sha, it just fails schema.IsCommitSHA — so
@@ -366,7 +367,7 @@ func TestGetPermalink_NoLinkMalformedCommitSHA(t *testing.T) {
 	// unvalidated). Assert the exact malformed-specific string, and assert
 	// it is not the absent-field string, so the two NO_LINK causes stay
 	// discriminable on the wire.
-	got := resp.Msg.GetReason()
+	got := resp.GetReason()
 	if got != malformedCommitSHAReason {
 		t.Fatalf("reason = %q, want the exact malformed-SHA reason %q", got, malformedCommitSHAReason)
 	}
@@ -391,18 +392,18 @@ func TestGetPermalink_PercentEncodesURLSignificantCharacters(t *testing.T) {
 	}
 
 	srv := startedServer(t, dir)
-	client := uiv1connect.NewUIServiceClient(http.DefaultClient, srv.URL())
+	client := uiv1connect.NewUIServiceClient(connect.NewClient(connecthttp.NewTransport(http.DefaultClient, srv.URL(), connecthttp.WithReadMaxBytes(0))))
 
-	resp, err := client.GetPermalink(context.Background(), connect.NewRequest(&uiv1.GetPermalinkRequest{Path: rawName}))
+	resp, err := client.GetPermalink(context.Background(), &uiv1.GetPermalinkRequest{Path: rawName})
 	if err != nil {
 		t.Fatalf("GetPermalink: %v", err)
 	}
 	const wantEncoded = "odd%20file%231%3F.txt"
-	if !strings.Contains(resp.Msg.GetUrl(), wantEncoded) {
-		t.Fatalf("url = %q, want it to contain the percent-encoded segment %q", resp.Msg.GetUrl(), wantEncoded)
+	if !strings.Contains(resp.GetUrl(), wantEncoded) {
+		t.Fatalf("url = %q, want it to contain the percent-encoded segment %q", resp.GetUrl(), wantEncoded)
 	}
-	if strings.Contains(resp.Msg.GetUrl(), rawName) {
-		t.Fatalf("url = %q, contains the RAW unencoded name %q — the significant characters were not encoded", resp.Msg.GetUrl(), rawName)
+	if strings.Contains(resp.GetUrl(), rawName) {
+		t.Fatalf("url = %q, contains the RAW unencoded name %q — the significant characters were not encoded", resp.GetUrl(), rawName)
 	}
 }
 
@@ -435,16 +436,16 @@ func TestGetPermalinkPathConfinementAtRPCBoundary(t *testing.T) {
 	markCommitObservedOnRemoteTrackingBranch(t, dir, sha)
 
 	srv := startedServer(t, dir)
-	client := uiv1connect.NewUIServiceClient(http.DefaultClient, srv.URL())
+	client := uiv1connect.NewUIServiceClient(connect.NewClient(connecthttp.NewTransport(http.DefaultClient, srv.URL(), connecthttp.WithReadMaxBytes(0))))
 
 	// Positive control FIRST: a service broken for every input must fail
 	// here, not read as successful refusals below it.
 	t.Run("in-repo control", func(t *testing.T) {
-		resp, err := client.GetPermalink(context.Background(), connect.NewRequest(&uiv1.GetPermalinkRequest{Path: "pkga/pkga.go"}))
+		resp, err := client.GetPermalink(context.Background(), &uiv1.GetPermalinkRequest{Path: "pkga/pkga.go"})
 		if err != nil {
 			t.Fatalf("GetPermalink(in-repo control): %v", err)
 		}
-		if resp.Msg.GetUrl() == "" {
+		if resp.GetUrl() == "" {
 			t.Fatalf("GetPermalink(in-repo control): url is empty, want a populated permalink")
 		}
 	})
@@ -459,7 +460,7 @@ func TestGetPermalinkPathConfinementAtRPCBoundary(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			_, err := client.GetPermalink(context.Background(), connect.NewRequest(&uiv1.GetPermalinkRequest{Path: c.path}))
+			_, err := client.GetPermalink(context.Background(), &uiv1.GetPermalinkRequest{Path: c.path})
 			if err == nil {
 				t.Fatalf("GetPermalink(path=%q) succeeded, want a refusal", c.path)
 			}
@@ -493,10 +494,10 @@ func TestGetPermalinkRefusesSinceDeletedFile(t *testing.T) {
 	markCommitObservedOnRemoteTrackingBranch(t, dir, sha)
 
 	srv := startedServer(t, dir)
-	client := uiv1connect.NewUIServiceClient(http.DefaultClient, srv.URL())
+	client := uiv1connect.NewUIServiceClient(connect.NewClient(connecthttp.NewTransport(http.DefaultClient, srv.URL(), connecthttp.WithReadMaxBytes(0))))
 
 	const relPath = "pkga/this-file-never-existed.go"
-	_, err := client.GetPermalink(context.Background(), connect.NewRequest(&uiv1.GetPermalinkRequest{Path: relPath}))
+	_, err := client.GetPermalink(context.Background(), &uiv1.GetPermalinkRequest{Path: relPath})
 	if err == nil {
 		t.Fatalf("GetPermalink(path=%q) succeeded, want a refusal (path does not exist in the working tree)", relPath)
 	}

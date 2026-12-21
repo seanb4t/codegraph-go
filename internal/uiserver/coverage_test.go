@@ -10,7 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
+	"connectrpc.com/connect/v2/connecthttp"
 
 	"github.com/seanb4t/codegraph-go/internal/graphstore"
 	"github.com/seanb4t/codegraph-go/internal/indexer"
@@ -113,13 +114,13 @@ func TestExclusionReasonEnumsAgree(t *testing.T) {
 func TestGetHealthCarriesCoverageForBuildTagExclusion(t *testing.T) {
 	dir := uiserverBuildTagFixture(t)
 	srv := startedServer(t, dir)
-	client := uiv1connect.NewUIServiceClient(http.DefaultClient, srv.URL())
+	client := uiv1connect.NewUIServiceClient(connect.NewClient(connecthttp.NewTransport(http.DefaultClient, srv.URL(), connecthttp.WithReadMaxBytes(0))))
 
-	healthResp, err := client.GetHealth(context.Background(), connect.NewRequest(&uiv1.GetHealthRequest{}))
+	healthResp, err := client.GetHealth(context.Background(), &uiv1.GetHealthRequest{})
 	if err != nil {
 		t.Fatalf("GetHealth: %v", err)
 	}
-	cov := healthResp.Msg.GetCoverage()
+	cov := healthResp.GetCoverage()
 	if !cov.GetKnown() {
 		t.Fatal("GetHealth coverage.known = false, want true")
 	}
@@ -133,17 +134,17 @@ func TestGetHealthCarriesCoverageForBuildTagExclusion(t *testing.T) {
 		t.Errorf("discovered (%d) != indexed (%d) + extraction_failed (%d) + excluded (%d)", cov.GetDiscovered(), cov.GetIndexed(), cov.GetExtractionFailed(), cov.GetExcluded())
 	}
 
-	covResp, err := client.GetCoverage(context.Background(), connect.NewRequest(&uiv1.GetCoverageRequest{PageSize: 10}))
+	covResp, err := client.GetCoverage(context.Background(), &uiv1.GetCoverageRequest{PageSize: 10})
 	if err != nil {
 		t.Fatalf("GetCoverage: %v", err)
 	}
-	if !covResp.Msg.GetKnown() {
+	if !covResp.GetKnown() {
 		t.Fatal("GetCoverage known = false, want true")
 	}
 	// Phase 10 Plan 2 also records go.mod itself as an
 	// UNSUPPORTED_EXTENSION exclusion (decision point 2) — this fixture
 	// now yields both records, not just tagged.go's.
-	rows := covResp.Msg.GetRows()
+	rows := covResp.GetRows()
 	if len(rows) != 2 {
 		t.Fatalf("GetCoverage rows = %+v, want exactly 2", rows)
 	}
@@ -164,8 +165,8 @@ func TestGetHealthCarriesCoverageForBuildTagExclusion(t *testing.T) {
 	if goModRow, ok := byPath["go.mod"]; !ok || goModRow.GetReason() != uiv1.ExclusionReason_EXCLUSION_REASON_UNSUPPORTED_EXTENSION {
 		t.Fatalf("GetCoverage rows = %+v, want a go.mod UNSUPPORTED_EXTENSION row too", rows)
 	}
-	if covResp.Msg.GetNextPageToken() != "" {
-		t.Errorf("NextPageToken = %q, want empty", covResp.Msg.GetNextPageToken())
+	if covResp.GetNextPageToken() != "" {
+		t.Errorf("NextPageToken = %q, want empty", covResp.GetNextPageToken())
 	}
 }
 
@@ -268,13 +269,13 @@ func pathsOfRows(rows []*uiv1.CoverageRow) []string {
 func TestGetHealthCoverageMatchesFixture(t *testing.T) {
 	dir := copyCoverageFixtureForUI(t)
 	srv := startedServer(t, dir)
-	client := uiv1connect.NewUIServiceClient(http.DefaultClient, srv.URL())
+	client := uiv1connect.NewUIServiceClient(connect.NewClient(connecthttp.NewTransport(http.DefaultClient, srv.URL(), connecthttp.WithReadMaxBytes(0))))
 
-	healthResp, err := client.GetHealth(context.Background(), connect.NewRequest(&uiv1.GetHealthRequest{}))
+	healthResp, err := client.GetHealth(context.Background(), &uiv1.GetHealthRequest{})
 	if err != nil {
 		t.Fatalf("GetHealth: %v", err)
 	}
-	cov := healthResp.Msg.GetCoverage()
+	cov := healthResp.GetCoverage()
 	if !cov.GetKnown() {
 		t.Fatal("coverage.known = false, want true")
 	}
@@ -306,11 +307,11 @@ func TestGetHealthCoverageMatchesFixture(t *testing.T) {
 	// The extra DIR_DOTPREFIX row over the Engine-level fixture test is
 	// ".codegraph" itself — assert it is actually present as a row, not
 	// merely counted.
-	covResp, err := client.GetCoverage(context.Background(), connect.NewRequest(&uiv1.GetCoverageRequest{PageSize: 1000, Reason: uiv1.ExclusionReason_EXCLUSION_REASON_DIR_DOTPREFIX}))
+	covResp, err := client.GetCoverage(context.Background(), &uiv1.GetCoverageRequest{PageSize: 1000, Reason: uiv1.ExclusionReason_EXCLUSION_REASON_DIR_DOTPREFIX})
 	if err != nil {
 		t.Fatalf("GetCoverage (DIR_DOTPREFIX filter): %v", err)
 	}
-	if got := pathsOfRows(covResp.Msg.GetRows()); !reflect.DeepEqual(sortedStrings(got), []string{".codegraph", ".hidden"}) {
+	if got := pathsOfRows(covResp.GetRows()); !reflect.DeepEqual(sortedStrings(got), []string{".codegraph", ".hidden"}) {
 		t.Fatalf("DIR_DOTPREFIX rows = %v, want exactly [.codegraph .hidden]", got)
 	}
 }
@@ -335,14 +336,14 @@ func sortedStrings(ss []string) []string {
 func TestGetCoveragePagesRoundTripThroughTheListener(t *testing.T) {
 	dir := copyCoverageFixtureForUI(t)
 	srv := startedServer(t, dir)
-	client := uiv1connect.NewUIServiceClient(http.DefaultClient, srv.URL())
+	client := uiv1connect.NewUIServiceClient(connect.NewClient(connecthttp.NewTransport(http.DefaultClient, srv.URL(), connecthttp.WithReadMaxBytes(0))))
 	ctx := context.Background()
 
-	fullResp, err := client.GetCoverage(ctx, connect.NewRequest(&uiv1.GetCoverageRequest{PageSize: 1000}))
+	fullResp, err := client.GetCoverage(ctx, &uiv1.GetCoverageRequest{PageSize: 1000})
 	if err != nil {
 		t.Fatalf("GetCoverage (single page): %v", err)
 	}
-	fullRows := fullResp.Msg.GetRows()
+	fullRows := fullResp.GetRows()
 	if len(fullRows) != 8 {
 		t.Fatalf("single-page rows = %d, want exactly 8: %v", len(fullRows), pathsOfRows(fullRows))
 	}
@@ -362,20 +363,20 @@ func TestGetCoveragePagesRoundTripThroughTheListener(t *testing.T) {
 	var pagedPaths []string
 	var tok string
 	for {
-		resp, err := client.GetCoverage(ctx, connect.NewRequest(&uiv1.GetCoverageRequest{PageSize: 3, PageToken: tok}))
+		resp, err := client.GetCoverage(ctx, &uiv1.GetCoverageRequest{PageSize: 3, PageToken: tok})
 		if err != nil {
 			t.Fatalf("GetCoverage (page, token=%q): %v", tok, err)
 		}
-		for _, r := range resp.Msg.GetRows() {
+		for _, r := range resp.GetRows() {
 			pagedPaths = append(pagedPaths, r.GetPath())
-			if resp.Msg.GetNextPageToken() != "" && strings.Contains(resp.Msg.GetNextPageToken(), r.GetPath()) {
-				t.Errorf("token %q contains row path %q verbatim — tokens must be opaque", resp.Msg.GetNextPageToken(), r.GetPath())
+			if resp.GetNextPageToken() != "" && strings.Contains(resp.GetNextPageToken(), r.GetPath()) {
+				t.Errorf("token %q contains row path %q verbatim — tokens must be opaque", resp.GetNextPageToken(), r.GetPath())
 			}
 		}
-		if resp.Msg.GetNextPageToken() == "" {
+		if resp.GetNextPageToken() == "" {
 			break
 		}
-		tok = resp.Msg.GetNextPageToken()
+		tok = resp.GetNextPageToken()
 	}
 	if !reflect.DeepEqual(pagedPaths, pathsOfRows(fullRows)) {
 		t.Fatalf("paged concatenation = %v, want equal to single-page result %v", pagedPaths, pathsOfRows(fullRows))
@@ -390,10 +391,10 @@ func TestGetCoveragePagesRoundTripThroughTheListener(t *testing.T) {
 func TestGetCoverageMalformedTokenIsInvalidArgument(t *testing.T) {
 	dir := copyCoverageFixtureForUI(t)
 	srv := startedServer(t, dir)
-	client := uiv1connect.NewUIServiceClient(http.DefaultClient, srv.URL())
+	client := uiv1connect.NewUIServiceClient(connect.NewClient(connecthttp.NewTransport(http.DefaultClient, srv.URL(), connecthttp.WithReadMaxBytes(0))))
 	ctx := context.Background()
 
-	_, err := client.GetCoverage(ctx, connect.NewRequest(&uiv1.GetCoverageRequest{PageToken: "not*a*token"}))
+	_, err := client.GetCoverage(ctx, &uiv1.GetCoverageRequest{PageToken: "not*a*token"})
 	if err == nil {
 		t.Fatal("GetCoverage with a malformed page_token succeeded, want an error")
 	}
@@ -405,14 +406,14 @@ func TestGetCoverageMalformedTokenIsInvalidArgument(t *testing.T) {
 	}
 
 	// Positive control: get a real token from page 1, then replay it.
-	page1, err := client.GetCoverage(ctx, connect.NewRequest(&uiv1.GetCoverageRequest{PageSize: 3}))
+	page1, err := client.GetCoverage(ctx, &uiv1.GetCoverageRequest{PageSize: 3})
 	if err != nil {
 		t.Fatalf("GetCoverage (page 1 for positive control): %v", err)
 	}
-	if page1.Msg.GetNextPageToken() == "" {
+	if page1.GetNextPageToken() == "" {
 		t.Fatal("page 1 NextPageToken is empty, want non-empty (8 rows > page size 3)")
 	}
-	if _, err := client.GetCoverage(ctx, connect.NewRequest(&uiv1.GetCoverageRequest{PageSize: 3, PageToken: page1.Msg.GetNextPageToken()})); err != nil {
+	if _, err := client.GetCoverage(ctx, &uiv1.GetCoverageRequest{PageSize: 3, PageToken: page1.GetNextPageToken()}); err != nil {
 		t.Fatalf("GetCoverage (positive control, valid token): %v", err)
 	}
 }
@@ -429,14 +430,14 @@ func TestGetCoverageMalformedTokenIsInvalidArgument(t *testing.T) {
 func TestGetCoverageAbortsWhenGenerationChangedBetweenPages(t *testing.T) {
 	dir := copyCoverageFixtureForUI(t)
 	srv := startedServer(t, dir)
-	client := uiv1connect.NewUIServiceClient(http.DefaultClient, srv.URL())
+	client := uiv1connect.NewUIServiceClient(connect.NewClient(connecthttp.NewTransport(http.DefaultClient, srv.URL(), connecthttp.WithReadMaxBytes(0))))
 	ctx := context.Background()
 
-	page1, err := client.GetCoverage(ctx, connect.NewRequest(&uiv1.GetCoverageRequest{PageSize: 1}))
+	page1, err := client.GetCoverage(ctx, &uiv1.GetCoverageRequest{PageSize: 1})
 	if err != nil {
 		t.Fatalf("GetCoverage (page1): %v", err)
 	}
-	if page1.Msg.GetNextPageToken() == "" {
+	if page1.GetNextPageToken() == "" {
 		t.Fatal("page1.NextPageToken is empty, want non-empty")
 	}
 
@@ -476,7 +477,7 @@ func TestGetCoverageAbortsWhenGenerationChangedBetweenPages(t *testing.T) {
 		t.Fatalf("store.Close: %v", err)
 	}
 
-	_, err = client.GetCoverage(ctx, connect.NewRequest(&uiv1.GetCoverageRequest{PageSize: 1, PageToken: page1.Msg.GetNextPageToken()}))
+	_, err = client.GetCoverage(ctx, &uiv1.GetCoverageRequest{PageSize: 1, PageToken: page1.GetNextPageToken()})
 	if err == nil {
 		t.Fatal("GetCoverage with a stale-generation page_token succeeded, want an error")
 	}
@@ -504,26 +505,26 @@ func TestGetCoveragePageSizeIsClampedOnTheWire(t *testing.T) {
 	}
 
 	srv := startedServer(t, dir)
-	client := uiv1connect.NewUIServiceClient(http.DefaultClient, srv.URL())
+	client := uiv1connect.NewUIServiceClient(connect.NewClient(connecthttp.NewTransport(http.DefaultClient, srv.URL(), connecthttp.WithReadMaxBytes(0))))
 	ctx := context.Background()
 
-	resp, err := client.GetCoverage(ctx, connect.NewRequest(&uiv1.GetCoverageRequest{PageSize: 5000}))
+	resp, err := client.GetCoverage(ctx, &uiv1.GetCoverageRequest{PageSize: 5000})
 	if err != nil {
 		t.Fatalf("GetCoverage (oversized): %v", err)
 	}
-	if len(resp.Msg.GetRows()) != 1000 {
-		t.Errorf("rows = %d, want exactly 1000", len(resp.Msg.GetRows()))
+	if len(resp.GetRows()) != 1000 {
+		t.Errorf("rows = %d, want exactly 1000", len(resp.GetRows()))
 	}
-	if resp.Msg.GetNextPageToken() == "" {
+	if resp.GetNextPageToken() == "" {
 		t.Error("NextPageToken is empty, want non-empty (1101 exclusions > 1000)")
 	}
 
-	resp0, err := client.GetCoverage(ctx, connect.NewRequest(&uiv1.GetCoverageRequest{PageSize: 0}))
+	resp0, err := client.GetCoverage(ctx, &uiv1.GetCoverageRequest{PageSize: 0})
 	if err != nil {
 		t.Fatalf("GetCoverage (zero): %v", err)
 	}
-	if len(resp0.Msg.GetRows()) != 200 {
-		t.Errorf("rows = %d, want exactly 200", len(resp0.Msg.GetRows()))
+	if len(resp0.GetRows()) != 200 {
+		t.Errorf("rows = %d, want exactly 200", len(resp0.GetRows()))
 	}
 }
 
@@ -548,35 +549,35 @@ func fmtPaddedNameForUI(i int) string {
 func TestGetCoverageReasonFilterOnTheWire(t *testing.T) {
 	dir := copyCoverageFixtureForUI(t)
 	srv := startedServer(t, dir)
-	client := uiv1connect.NewUIServiceClient(http.DefaultClient, srv.URL())
+	client := uiv1connect.NewUIServiceClient(connect.NewClient(connecthttp.NewTransport(http.DefaultClient, srv.URL(), connecthttp.WithReadMaxBytes(0))))
 	ctx := context.Background()
 
-	filtered, err := client.GetCoverage(ctx, connect.NewRequest(&uiv1.GetCoverageRequest{Reason: uiv1.ExclusionReason_EXCLUSION_REASON_UNSUPPORTED_EXTENSION}))
+	filtered, err := client.GetCoverage(ctx, &uiv1.GetCoverageRequest{Reason: uiv1.ExclusionReason_EXCLUSION_REASON_UNSUPPORTED_EXTENSION})
 	if err != nil {
 		t.Fatalf("GetCoverage (filtered): %v", err)
 	}
-	got := pathsOfRows(filtered.Msg.GetRows())
+	got := pathsOfRows(filtered.GetRows())
 	if !reflect.DeepEqual(sortedStrings(got), []string{"go.mod", "notes.md"}) {
 		t.Fatalf("filtered rows = %v, want exactly [go.mod notes.md]", got)
 	}
-	for _, r := range filtered.Msg.GetRows() {
+	for _, r := range filtered.GetRows() {
 		if r.GetKind() != uiv1.CoverageRowKind_COVERAGE_ROW_KIND_EXCLUDED {
 			t.Errorf("row %+v Kind = %v, want COVERAGE_ROW_KIND_EXCLUDED", r, r.GetKind())
 		}
 	}
 
-	unfiltered, err := client.GetCoverage(ctx, connect.NewRequest(&uiv1.GetCoverageRequest{PageSize: 1000}))
+	unfiltered, err := client.GetCoverage(ctx, &uiv1.GetCoverageRequest{PageSize: 1000})
 	if err != nil {
 		t.Fatalf("GetCoverage (unfiltered): %v", err)
 	}
 	var brokenRow *uiv1.CoverageRow
-	for _, r := range unfiltered.Msg.GetRows() {
+	for _, r := range unfiltered.GetRows() {
 		if r.GetPath() == "broken.py" {
 			brokenRow = r
 		}
 	}
 	if brokenRow == nil {
-		t.Fatalf("unfiltered rows = %v, want a broken.py row", pathsOfRows(unfiltered.Msg.GetRows()))
+		t.Fatalf("unfiltered rows = %v, want a broken.py row", pathsOfRows(unfiltered.GetRows()))
 	}
 	if brokenRow.GetKind() != uiv1.CoverageRowKind_COVERAGE_ROW_KIND_EXTRACTION_FAILED {
 		t.Errorf("broken.py Kind = %v, want COVERAGE_ROW_KIND_EXTRACTION_FAILED", brokenRow.GetKind())
@@ -639,14 +640,14 @@ func TestGetCoverageAndGetHealthOnOldGraphAreKnownFalse(t *testing.T) {
 	}
 
 	srv := startedServer(t, dir)
-	client := uiv1connect.NewUIServiceClient(http.DefaultClient, srv.URL())
+	client := uiv1connect.NewUIServiceClient(connect.NewClient(connecthttp.NewTransport(http.DefaultClient, srv.URL(), connecthttp.WithReadMaxBytes(0))))
 	ctx := context.Background()
 
-	healthResp, err := client.GetHealth(ctx, connect.NewRequest(&uiv1.GetHealthRequest{}))
+	healthResp, err := client.GetHealth(ctx, &uiv1.GetHealthRequest{})
 	if err != nil {
 		t.Fatalf("GetHealth: %v", err)
 	}
-	cov := healthResp.Msg.GetCoverage()
+	cov := healthResp.GetCoverage()
 	if cov.GetKnown() {
 		t.Fatal("GetHealth coverage.known = true, want false")
 	}
@@ -657,17 +658,17 @@ func TestGetCoverageAndGetHealthOnOldGraphAreKnownFalse(t *testing.T) {
 		t.Errorf("excluded_by_reason = %v, want empty", cov.GetExcludedByReason())
 	}
 
-	covResp, err := client.GetCoverage(ctx, connect.NewRequest(&uiv1.GetCoverageRequest{}))
+	covResp, err := client.GetCoverage(ctx, &uiv1.GetCoverageRequest{})
 	if err != nil {
 		t.Fatalf("GetCoverage: %v", err)
 	}
-	if covResp.Msg.GetKnown() {
+	if covResp.GetKnown() {
 		t.Fatal("GetCoverage known = true, want false")
 	}
-	if len(covResp.Msg.GetRows()) != 0 {
-		t.Errorf("Rows = %+v, want empty", covResp.Msg.GetRows())
+	if len(covResp.GetRows()) != 0 {
+		t.Errorf("Rows = %+v, want empty", covResp.GetRows())
 	}
-	if covResp.Msg.GetNextPageToken() != "" {
-		t.Errorf("NextPageToken = %q, want empty", covResp.Msg.GetNextPageToken())
+	if covResp.GetNextPageToken() != "" {
+		t.Errorf("NextPageToken = %q, want empty", covResp.GetNextPageToken())
 	}
 }
