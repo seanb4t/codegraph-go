@@ -25,7 +25,7 @@ import (
 	"strings"
 	"testing"
 
-	yaml "go.yaml.in/yaml/v3"
+	yaml "go.yaml.in/yaml/v4"
 )
 
 // --- fixture paths and pins (D-03, D-07, T-05-SC) ---------------------------

@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	yaml "go.yaml.in/yaml/v3"
+	yaml "go.yaml.in/yaml/v4"
 )
 
 // releaseWorkflowPath is the on-disk path (relative to this package) to the

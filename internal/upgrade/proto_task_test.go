@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	yaml "go.yaml.in/yaml/v3"
+	yaml "go.yaml.in/yaml/v4"
 )
 
 // --- BLD-04: proto:gen / proto:drift Taskfile shape guards ----------------

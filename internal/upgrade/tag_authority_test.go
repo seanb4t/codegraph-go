@@ -4,7 +4,7 @@ import (
 	"os"
 	"testing"
 
-	yaml "go.yaml.in/yaml/v3"
+	yaml "go.yaml.in/yaml/v4"
 )
 
 // D-06R: the changie release workflow's App-token step (release-tag.yml job

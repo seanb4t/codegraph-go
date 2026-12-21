@@ -11,7 +11,7 @@ import (
 	"testing"
 	"text/template"
 
-	yaml "go.yaml.in/yaml/v3"
+	yaml "go.yaml.in/yaml/v4"
 )
 
 // goreleaserConfigPath is the on-disk path (relative to this package) to

@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	yaml "go.yaml.in/yaml/v3"
+	yaml "go.yaml.in/yaml/v4"
 )
 
 // bench_workflow_shape_test.go is the publish-job-scoped D-06 verifier
