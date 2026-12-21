@@ -19,7 +19,7 @@ import (
 	"strconv"
 	"testing"
 
-	yaml "go.yaml.in/yaml/v3"
+	yaml "go.yaml.in/yaml/v4"
 )
 
 // golangciConfigPath is .golangci.yml's on-disk path relative to this

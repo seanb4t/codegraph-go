@@ -12,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	yaml "go.yaml.in/yaml/v3"
+	yaml "go.yaml.in/yaml/v4"
 )
 
 // --- fixture paths ---------------------------------------------------------
@@ -1790,7 +1790,7 @@ type gatekeeperTaskYAML struct {
 }
 
 // gatekeeperTaskfileRoot mirrors just the tasks: map of Taskfile.yml, decoded
-// with the REAL YAML decoder (go.yaml.in/yaml/v3) — never a line scanner.
+// with the REAL YAML decoder (go.yaml.in/yaml/v4) — never a line scanner.
 // Taskfile.yml's preconditions: entries are an ordinary YAML list-of-maps;
 // a real decoder handles that shape unambiguously, the same way
 // parseGoreleaserCrossPairs above decodes .goreleaser.yaml's builds: entries
