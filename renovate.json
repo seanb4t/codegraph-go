@@ -32,6 +32,13 @@
         "goreleaser/goreleaser"
       ],
       "allowedVersions": "<2.19.0"
+    },
+    {
+      "description": "Digest 722a65a of tree-sitter-swift and later ship no src/parser.c, so the cgo build has no parser. Disable updates until upstream commits the generated parser again, or until this repo decides to generate it.",
+      "matchPackageNames": [
+        "github.com/alex-pinkus/tree-sitter-swift"
+      ],
+      "enabled": false
     }
   ]
 }
