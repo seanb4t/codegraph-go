@@ -160,16 +160,16 @@ Do NOT hand-edit this file.
 - **License:** Apache-2.0
 - **Tracked files:** 284
 - **Edges by kind:**
-  - calls: 516
-  - contains: 1742
+  - calls: 545
+  - contains: 1796
   - extends: 17
   - implements: 2
   - imports: 0
   - instantiates: 35
   - overrides: 15
   - references: 3
-  - returns: 7
-  - type_of: 17
+  - returns: 18
+  - type_of: 18
 - **Files by language:**
   - csharp: 216
 ### tiangolo/fastapi (a1fa70d4)

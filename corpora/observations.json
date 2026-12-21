@@ -355,18 +355,18 @@
       "trackedFiles": 284,
       "status": {
         "backend": "pebble",
-        "edgeCount": 2354,
+        "edgeCount": 2449,
         "edgesByKind": {
-          "calls": 516,
-          "contains": 1742,
+          "calls": 545,
+          "contains": 1796,
           "extends": 17,
           "implements": 2,
           "imports": 0,
           "instantiates": 35,
           "overrides": 15,
           "references": 3,
-          "returns": 7,
-          "type_of": 17
+          "returns": 18,
+          "type_of": 18
         },
         "fileCount": 216,
         "filesByLanguage": {
@@ -384,13 +384,13 @@
         "languages": [
           "csharp"
         ],
-        "nodeCount": 1957,
+        "nodeCount": 2011,
         "nodesByKind": {
           "file": 216,
-          "interface": 15,
-          "method": 1400,
-          "overload_set": 84,
-          "struct": 242
+          "interface": 16,
+          "method": 1446,
+          "overload_set": 92,
+          "struct": 241
         },
         "pendingChanges": {
           "added": 0,
