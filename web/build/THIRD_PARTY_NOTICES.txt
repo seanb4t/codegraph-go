@@ -338,7 +338,7 @@ SOFTWARE.
 ----------------------------------------
 
 Name: bits-ui
-Version: 2.24.1
+Version: 2.24.3
 License: MIT
 Source: github:huntabyte/bits-ui
 
@@ -870,7 +870,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ----------------------------------------
 
 Name: svelte
-Version: 5.61.1
+Version: 5.63.0
 License: MIT
 Source: git+https://github.com/sveltejs/svelte.git
 
