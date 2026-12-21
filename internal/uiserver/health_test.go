@@ -8,7 +8,8 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
+	"connectrpc.com/connect/v2/connecthttp"
 
 	"github.com/seanb4t/codegraph-go/internal/graphstore/locktest"
 	"github.com/seanb4t/codegraph-go/internal/query"
@@ -64,9 +65,9 @@ func TestGetHealthProjectsStatusResult(t *testing.T) {
 	indexGofixture(t, dir)
 
 	srv := startedServer(t, dir)
-	client := uiv1connect.NewUIServiceClient(http.DefaultClient, srv.URL())
+	client := uiv1connect.NewUIServiceClient(connect.NewClient(connecthttp.NewTransport(http.DefaultClient, srv.URL(), connecthttp.WithReadMaxBytes(0))))
 
-	resp, err := client.GetHealth(context.Background(), connect.NewRequest(&uiv1.GetHealthRequest{}))
+	resp, err := client.GetHealth(context.Background(), &uiv1.GetHealthRequest{})
 	if err != nil {
 		t.Fatalf("GetHealth: %v", err)
 	}
@@ -81,7 +82,7 @@ func TestGetHealthProjectsStatusResult(t *testing.T) {
 		t.Fatalf("eng.Status (independent verification path): %v", err)
 	}
 
-	got := resp.Msg
+	got := resp
 
 	if got.GetInitialized() != want.Initialized {
 		t.Errorf("initialized = %v, want %v", got.GetInitialized(), want.Initialized)
@@ -212,14 +213,14 @@ func TestGetHealthWorktreeMismatchPopulated(t *testing.T) {
 	wt, main := uiserverWorktreeMismatchFixture(t)
 
 	srv := startedServer(t, wt)
-	client := uiv1connect.NewUIServiceClient(http.DefaultClient, srv.URL())
+	client := uiv1connect.NewUIServiceClient(connect.NewClient(connecthttp.NewTransport(http.DefaultClient, srv.URL(), connecthttp.WithReadMaxBytes(0))))
 
-	resp, err := client.GetHealth(context.Background(), connect.NewRequest(&uiv1.GetHealthRequest{}))
+	resp, err := client.GetHealth(context.Background(), &uiv1.GetHealthRequest{})
 	if err != nil {
 		t.Fatalf("GetHealth: %v", err)
 	}
 
-	mismatch := resp.Msg.GetWorktreeMismatch()
+	mismatch := resp.GetWorktreeMismatch()
 	if mismatch == nil {
 		t.Fatal("worktree_mismatch = nil, want a populated mismatch (worktree queries the main checkout's index)")
 	}
@@ -248,14 +249,14 @@ func TestGetHealthWorktreeMismatchNilInTree(t *testing.T) {
 	dir, _ := newGitIndexedFixture(t)
 
 	srv := startedServer(t, dir)
-	client := uiv1connect.NewUIServiceClient(http.DefaultClient, srv.URL())
+	client := uiv1connect.NewUIServiceClient(connect.NewClient(connecthttp.NewTransport(http.DefaultClient, srv.URL(), connecthttp.WithReadMaxBytes(0))))
 
-	resp, err := client.GetHealth(context.Background(), connect.NewRequest(&uiv1.GetHealthRequest{}))
+	resp, err := client.GetHealth(context.Background(), &uiv1.GetHealthRequest{})
 	if err != nil {
 		t.Fatalf("GetHealth: %v", err)
 	}
 
-	if mismatch := resp.Msg.GetWorktreeMismatch(); mismatch != nil {
+	if mismatch := resp.GetWorktreeMismatch(); mismatch != nil {
 		t.Fatalf("worktree_mismatch = %+v, want nil for an in-tree Engine", mismatch)
 	}
 }
@@ -271,13 +272,13 @@ func TestGetHealthCommitShaValidated(t *testing.T) {
 	overwriteCommitSHA(t, dir, "../../attacker/attacker-repo/blob/main")
 
 	srv := startedServer(t, dir)
-	client := uiv1connect.NewUIServiceClient(http.DefaultClient, srv.URL())
+	client := uiv1connect.NewUIServiceClient(connect.NewClient(connecthttp.NewTransport(http.DefaultClient, srv.URL(), connecthttp.WithReadMaxBytes(0))))
 
-	resp, err := client.GetHealth(context.Background(), connect.NewRequest(&uiv1.GetHealthRequest{}))
+	resp, err := client.GetHealth(context.Background(), &uiv1.GetHealthRequest{})
 	if err != nil {
 		t.Fatalf("GetHealth: %v", err)
 	}
-	if got := resp.Msg.GetCommitSha(); got != "" {
+	if got := resp.GetCommitSha(); got != "" {
 		t.Fatalf("commit_sha = %q, want empty — a malformed stored commit_sha must never leave this server", got)
 	}
 }
@@ -291,7 +292,7 @@ func TestGetHealthOpensEngineExactlyOnce(t *testing.T) {
 	dir := copyGofixture(t)
 	indexGofixture(t, dir)
 	srv := startedServer(t, dir)
-	client := uiv1connect.NewUIServiceClient(http.DefaultClient, srv.URL())
+	client := uiv1connect.NewUIServiceClient(connect.NewClient(connecthttp.NewTransport(http.DefaultClient, srv.URL(), connecthttp.WithReadMaxBytes(0))))
 
 	orig := openEngine
 	t.Cleanup(func() { openEngine = orig })
@@ -301,7 +302,7 @@ func TestGetHealthOpensEngineExactlyOnce(t *testing.T) {
 		return orig(start)
 	}
 
-	if _, err := client.GetHealth(context.Background(), connect.NewRequest(&uiv1.GetHealthRequest{})); err != nil {
+	if _, err := client.GetHealth(context.Background(), &uiv1.GetHealthRequest{}); err != nil {
 		t.Fatalf("GetHealth: %v", err)
 	}
 	if got := atomic.LoadInt64(&opens); got != 1 {
@@ -323,9 +324,9 @@ func TestGetHealthDoesNotDegrade(t *testing.T) {
 	locktest.HoldStoreLock(t, storeDir)
 
 	srv := startedServer(t, dir)
-	client := uiv1connect.NewUIServiceClient(http.DefaultClient, srv.URL())
+	client := uiv1connect.NewUIServiceClient(connect.NewClient(connecthttp.NewTransport(http.DefaultClient, srv.URL(), connecthttp.WithReadMaxBytes(0))))
 
-	_, err := client.GetHealth(context.Background(), connect.NewRequest(&uiv1.GetHealthRequest{}))
+	_, err := client.GetHealth(context.Background(), &uiv1.GetHealthRequest{})
 	if err == nil {
 		t.Fatal("GetHealth while the store is locked past the retry budget succeeded, want an error (GetHealth must not degrade-and-answer)")
 	}

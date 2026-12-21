@@ -12,7 +12,8 @@ import (
 	"syscall"
 	"testing"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
+	"connectrpc.com/connect/v2/connecthttp"
 
 	uiv1 "github.com/seanb4t/codegraph-go/internal/uiproto/uiv1"
 	"github.com/seanb4t/codegraph-go/internal/uiproto/uiv1/uiv1connect"
@@ -90,7 +91,7 @@ func TestGetNodeDetailPathConfinementAtRPCBoundary(t *testing.T) {
 	indexGofixture(t, dir)
 
 	srv := startedServer(t, dir)
-	client := uiv1connect.NewUIServiceClient(http.DefaultClient, srv.URL())
+	client := uiv1connect.NewUIServiceClient(connect.NewClient(connecthttp.NewTransport(http.DefaultClient, srv.URL(), connecthttp.WithReadMaxBytes(0))))
 
 	t.Run("in-repo control", func(t *testing.T) {
 		const relPath = "main.go"
@@ -100,14 +101,14 @@ func TestGetNodeDetailPathConfinementAtRPCBoundary(t *testing.T) {
 			t.Fatalf("independent os.ReadFile(%q): %v", relPath, err)
 		}
 
-		resp, err := client.GetNodeDetail(context.Background(), connect.NewRequest(&uiv1.GetNodeDetailRequest{File: relPath}))
+		resp, err := client.GetNodeDetail(context.Background(), &uiv1.GetNodeDetailRequest{File: relPath})
 		if err != nil {
 			t.Fatalf("GetNodeDetail(file=%q): %v", relPath, err)
 		}
-		if got := resp.Msg.GetMode(); got != uiv1.NodeDetailMode_NODE_DETAIL_MODE_FILE {
+		if got := resp.GetMode(); got != uiv1.NodeDetailMode_NODE_DETAIL_MODE_FILE {
 			t.Fatalf("GetNodeDetail(file=%q) mode = %v, want NODE_DETAIL_MODE_FILE", relPath, got)
 		}
-		src := resp.Msg.GetSource()
+		src := resp.GetSource()
 		if src == nil || len(src.GetContent()) == 0 {
 			t.Fatalf("GetNodeDetail(file=%q): source is nil or has no content, want the real file bytes", relPath)
 		}
@@ -132,7 +133,7 @@ func TestGetNodeDetailPathConfinementAtRPCBoundary(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			_, err := client.GetNodeDetail(context.Background(), connect.NewRequest(&uiv1.GetNodeDetailRequest{File: c.file}))
+			_, err := client.GetNodeDetail(context.Background(), &uiv1.GetNodeDetailRequest{File: c.file})
 			if err == nil {
 				t.Fatalf("GetNodeDetail(file=%q) succeeded, want a refusal", c.file)
 			}
@@ -154,7 +155,7 @@ func TestGetNodeDetailPathConfinementAtRPCBoundary(t *testing.T) {
 		if !ok {
 			return // setupSymlinkEscape already called t.Skipf or t.Fatalf
 		}
-		_, err := client.GetNodeDetail(context.Background(), connect.NewRequest(&uiv1.GetNodeDetailRequest{File: relPath}))
+		_, err := client.GetNodeDetail(context.Background(), &uiv1.GetNodeDetailRequest{File: relPath})
 		if err == nil {
 			t.Fatalf("GetNodeDetail(file=%q) succeeded, want a refusal", relPath)
 		}
@@ -188,12 +189,12 @@ func TestGetNodeDetailConfinementRefusalDoesNotLeakHostPath(t *testing.T) {
 	indexGofixture(t, dir)
 
 	srv := startedServer(t, dir)
-	client := uiv1connect.NewUIServiceClient(http.DefaultClient, srv.URL())
+	client := uiv1connect.NewUIServiceClient(connect.NewClient(connecthttp.NewTransport(http.DefaultClient, srv.URL(), connecthttp.WithReadMaxBytes(0))))
 
 	assertNoHostLeak := func(t *testing.T, file string) {
 		t.Helper()
 
-		_, err := client.GetNodeDetail(context.Background(), connect.NewRequest(&uiv1.GetNodeDetailRequest{File: file}))
+		_, err := client.GetNodeDetail(context.Background(), &uiv1.GetNodeDetailRequest{File: file})
 		if err == nil {
 			t.Fatalf("GetNodeDetail(file=%q) succeeded, want a refusal", file)
 		}

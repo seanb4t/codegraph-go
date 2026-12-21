@@ -21,7 +21,7 @@ import (
 	"net/url"
 	"strings"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 
 	"github.com/seanb4t/codegraph-go/internal/gitmeta"
 	"github.com/seanb4t/codegraph-go/internal/query"
@@ -83,7 +83,7 @@ const (
 // to mapEngineError exactly as before. This branch reclassifies the
 // PRESENTATION of one already-refused case; it does not add a second
 // confinement decision.
-func (s *uiService) GetPermalink(ctx context.Context, req *connect.Request[uiv1.GetPermalinkRequest]) (*connect.Response[uiv1.GetPermalinkResponse], error) {
+func (s *uiService) GetPermalink(ctx context.Context, req *uiv1.GetPermalinkRequest) (*uiv1.GetPermalinkResponse, error) {
 	// IN-10: line/end_line are never passed to the Engine at all (they
 	// only ever reach buildGitHubBlobURL, below), so unlike every other
 	// numeric field on this service (limit, depth, max_files) there is no
@@ -98,15 +98,15 @@ func (s *uiService) GetPermalink(ctx context.Context, req *connect.Request[uiv1.
 	// the risk of (withEngine's own mapEngineError would otherwise
 	// re-wrap an already-built *connect.Error into an opaque
 	// CodeInternal).
-	if line := req.Msg.Line; line != nil && *line < 1 {
-		return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("line %d must be >= 1", *line))
+	if line := req.Line; line != nil && *line < 1 {
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "line %d must be >= 1", *line)
 	}
-	if endLine := req.Msg.EndLine; endLine != nil {
-		if req.Msg.Line == nil {
-			return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("end_line requires line to be set"))
+	if endLine := req.EndLine; endLine != nil {
+		if req.Line == nil {
+			return nil, connect.NewError(connect.CodeInvalidArgument, "end_line requires line to be set")
 		}
-		if *endLine < *req.Msg.Line {
-			return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("end_line %d must be >= line %d", *endLine, *req.Msg.Line))
+		if *endLine < *req.Line {
+			return nil, connect.Errorf(connect.CodeInvalidArgument, "end_line %d must be >= line %d", *endLine, *req.Line)
 		}
 	}
 
@@ -134,13 +134,13 @@ func (s *uiService) GetPermalink(ctx context.Context, req *connect.Request[uiv1.
 	// TestGetPermalinkRefusesSinceDeletedFile already exercises.
 	var classifiedErr *connect.Error
 	err := withEngine(ctx, s.repoPath, func(eng *query.Engine) error {
-		path := req.Msg.GetPath()
+		path := req.GetPath()
 		if verr := eng.ValidateRepoRelativePath(path); verr != nil {
 			if errors.Is(verr, fs.ErrNotExist) {
-				classifiedErr = connect.NewError(connect.CodeInvalidArgument, fmt.Errorf(
+				classifiedErr = connect.Errorf(connect.CodeInvalidArgument,
 					"path %q does not exist in the working tree — it may have existed at the indexed commit and been deleted or renamed since; re-index or check the commit history",
 					path,
-				))
+				)
 				return nil
 			}
 			return verr
@@ -189,7 +189,7 @@ func (s *uiService) GetPermalink(ctx context.Context, req *connect.Request[uiv1.
 			return nil
 		}
 
-		blobURL := buildGitHubBlobURL(remote.Owner, remote.Repo, sha, path, req.Msg.Line, req.Msg.EndLine)
+		blobURL := buildGitHubBlobURL(remote.Owner, remote.Repo, sha, path, req.Line, req.EndLine)
 		resp = remotePresenceResponse(blobURL, gitmeta.CommitOnRemoteTrackingBranch(ctx, s.repoPath, sha))
 		return nil
 	})
@@ -199,7 +199,7 @@ func (s *uiService) GetPermalink(ctx context.Context, req *connect.Request[uiv1.
 	if classifiedErr != nil {
 		return nil, classifiedErr
 	}
-	return connect.NewResponse(resp), nil
+	return resp, nil
 }
 
 // remotePresenceResponse maps one gitmeta.RemotePresence value plus the

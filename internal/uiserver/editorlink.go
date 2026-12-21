@@ -33,7 +33,7 @@ import (
 	"strconv"
 	"strings"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 
 	"github.com/seanb4t/codegraph-go/internal/query"
 	uiv1 "github.com/seanb4t/codegraph-go/internal/uiproto/uiv1"
@@ -361,12 +361,12 @@ func editorLinkAnswer(opts EditorLinkOptions, override *string, abs string, line
 // reclassification below (errors.Is(verr, fs.ErrNotExist)) mirrors
 // GetPermalink's own since-deleted-file handling, built from the
 // caller's own repo-relative path — never the absolute host path.
-func (s *uiService) GetEditorLink(ctx context.Context, req *connect.Request[uiv1.GetEditorLinkRequest]) (*connect.Response[uiv1.GetEditorLinkResponse], error) {
-	if line := req.Msg.Line; line != nil && *line < 1 {
-		return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("line %d must be >= 1", *line))
+func (s *uiService) GetEditorLink(ctx context.Context, req *uiv1.GetEditorLinkRequest) (*uiv1.GetEditorLinkResponse, error) {
+	if line := req.Line; line != nil && *line < 1 {
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "line %d must be >= 1", *line)
 	}
-	if col := req.Msg.Col; col != nil && *col < 1 {
-		return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("col %d must be >= 1", *col))
+	if col := req.Col; col != nil && *col < 1 {
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "col %d must be >= 1", *col)
 	}
 
 	var resp *uiv1.GetEditorLinkResponse
@@ -376,13 +376,13 @@ func (s *uiService) GetEditorLink(ctx context.Context, req *connect.Request[uiv1
 	// *connect.Error rather than the broader `error`).
 	var classifiedErr *connect.Error
 	err := withEngine(ctx, s.repoPath, func(eng *query.Engine) error {
-		path := req.Msg.GetPath()
+		path := req.GetPath()
 		if verr := eng.ValidateRepoRelativePath(path); verr != nil {
 			if errors.Is(verr, fs.ErrNotExist) {
-				classifiedErr = connect.NewError(connect.CodeInvalidArgument, fmt.Errorf(
+				classifiedErr = connect.Errorf(connect.CodeInvalidArgument,
 					"path %q does not exist in the working tree — it may have existed at the indexed commit and been deleted or renamed since; re-index or check the commit history",
 					path,
-				))
+				)
 				return nil
 			}
 			return verr
@@ -398,15 +398,15 @@ func (s *uiService) GetEditorLink(ctx context.Context, req *connect.Request[uiv1
 		abs := filepath.Join(root, filepath.Clean(path))
 
 		line := int32(1)
-		if req.Msg.Line != nil {
-			line = *req.Msg.Line
+		if req.Line != nil {
+			line = *req.Line
 		}
 		col := int32(1)
-		if req.Msg.Col != nil {
-			col = *req.Msg.Col
+		if req.Col != nil {
+			col = *req.Col
 		}
 
-		resp = editorLinkAnswer(s.editorLink, req.Msg.Template, abs, line, col)
+		resp = editorLinkAnswer(s.editorLink, req.Template, abs, line, col)
 		return nil
 	})
 	if err != nil {
@@ -415,5 +415,5 @@ func (s *uiService) GetEditorLink(ctx context.Context, req *connect.Request[uiv1
 	if classifiedErr != nil {
 		return nil, classifiedErr
 	}
-	return connect.NewResponse(resp), nil
+	return resp, nil
 }

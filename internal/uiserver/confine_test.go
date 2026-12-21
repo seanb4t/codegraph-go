@@ -9,7 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
+	"connectrpc.com/connect/v2/connecthttp"
 
 	uiv1 "github.com/seanb4t/codegraph-go/internal/uiproto/uiv1"
 	"github.com/seanb4t/codegraph-go/internal/uiproto/uiv1/uiv1connect"
@@ -28,9 +29,9 @@ func linkIndexOutside(t *testing.T) (dir, outside string) {
 func TestGetStatusReportsIndexOutsideRoot(t *testing.T) {
 	dir, outside := linkIndexOutside(t)
 	srv := startedServer(t, dir)
-	client := uiv1connect.NewUIServiceClient(http.DefaultClient, srv.URL())
+	client := uiv1connect.NewUIServiceClient(connect.NewClient(connecthttp.NewTransport(http.DefaultClient, srv.URL(), connecthttp.WithReadMaxBytes(0))))
 
-	_, err := client.GetStatus(context.Background(), connect.NewRequest(&uiv1.GetStatusRequest{}))
+	_, err := client.GetStatus(context.Background(), &uiv1.GetStatusRequest{})
 	if code := connect.CodeOf(err); code != connect.CodeFailedPrecondition {
 		t.Fatalf("GetStatus code = %v (err %v), want CodeFailedPrecondition", code, err)
 	}
@@ -52,9 +53,9 @@ func TestGetStatusReportsAStoreThatIsTheRepositoryRoot(t *testing.T) {
 		t.Fatal(err)
 	}
 	srv := startedServer(t, dir)
-	client := uiv1connect.NewUIServiceClient(http.DefaultClient, srv.URL())
+	client := uiv1connect.NewUIServiceClient(connect.NewClient(connecthttp.NewTransport(http.DefaultClient, srv.URL(), connecthttp.WithReadMaxBytes(0))))
 
-	_, err := client.GetStatus(context.Background(), connect.NewRequest(&uiv1.GetStatusRequest{}))
+	_, err := client.GetStatus(context.Background(), &uiv1.GetStatusRequest{})
 	if code := connect.CodeOf(err); code != connect.CodeFailedPrecondition {
 		t.Fatalf("GetStatus code = %v (err %v), want CodeFailedPrecondition", code, err)
 	}
@@ -92,9 +93,9 @@ func linkInsideStore(t *testing.T) (dir, outside string) {
 func TestGetStatusReportsSymlinkInIndex(t *testing.T) {
 	dir, outside := linkInsideStore(t)
 	srv := startedServer(t, dir)
-	client := uiv1connect.NewUIServiceClient(http.DefaultClient, srv.URL())
+	client := uiv1connect.NewUIServiceClient(connect.NewClient(connecthttp.NewTransport(http.DefaultClient, srv.URL(), connecthttp.WithReadMaxBytes(0))))
 
-	_, err := client.GetStatus(context.Background(), connect.NewRequest(&uiv1.GetStatusRequest{}))
+	_, err := client.GetStatus(context.Background(), &uiv1.GetStatusRequest{})
 	if code := connect.CodeOf(err); code != connect.CodeFailedPrecondition {
 		t.Fatalf("GetStatus code = %v (err %v), want CodeFailedPrecondition", code, err)
 	}

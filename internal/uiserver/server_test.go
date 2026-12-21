@@ -13,7 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
+	"connectrpc.com/connect/v2/connecthttp"
 
 	"github.com/seanb4t/codegraph-go/internal/graphstore/locktest"
 	"github.com/seanb4t/codegraph-go/internal/indexer"
@@ -209,12 +210,12 @@ func TestUIServerServesGetStatusEndToEnd(t *testing.T) {
 	go func() { _ = srv.Serve(ctx) }()
 	waitForConnectable(t, strings.TrimPrefix(srv.URL(), "http://"))
 
-	client := uiv1connect.NewUIServiceClient(http.DefaultClient, srv.URL())
-	resp, err := client.GetStatus(context.Background(), connect.NewRequest(&uiv1.GetStatusRequest{}))
+	client := uiv1connect.NewUIServiceClient(connect.NewClient(connecthttp.NewTransport(http.DefaultClient, srv.URL(), connecthttp.WithReadMaxBytes(0))))
+	resp, err := client.GetStatus(context.Background(), &uiv1.GetStatusRequest{})
 	if err != nil {
 		t.Fatalf("GetStatus: %v", err)
 	}
-	if !resp.Msg.GetInitialized() {
+	if !resp.GetInitialized() {
 		t.Fatal("GetStatus: initialized = false, want true")
 	}
 
@@ -227,8 +228,8 @@ func TestUIServerServesGetStatusEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatalf("eng.Status: %v", err)
 	}
-	if resp.Msg.GetNodeCount() != want.NodeCount {
-		t.Fatalf("GetStatus node_count = %d, want %d (independently reported by Engine.Status for the same fixture)", resp.Msg.GetNodeCount(), want.NodeCount)
+	if resp.GetNodeCount() != want.NodeCount {
+		t.Fatalf("GetStatus node_count = %d, want %d (independently reported by Engine.Status for the same fixture)", resp.GetNodeCount(), want.NodeCount)
 	}
 }
 
@@ -290,8 +291,8 @@ func TestUIServerRejectsForeignHostEndToEnd(t *testing.T) {
 	// assumption is wrong, would otherwise pass the rejection assertion
 	// below for the wrong reason.
 	okTransport := &capturingTransport{rt: http.DefaultTransport}
-	okClient := uiv1connect.NewUIServiceClient(&http.Client{Transport: okTransport}, srv.URL())
-	if _, err := okClient.GetStatus(context.Background(), connect.NewRequest(&uiv1.GetStatusRequest{})); err != nil {
+	okClient := uiv1connect.NewUIServiceClient(connect.NewClient(connecthttp.NewTransport(&http.Client{Transport: okTransport}, srv.URL(), connecthttp.WithReadMaxBytes(0))))
+	if _, err := okClient.GetStatus(context.Background(), &uiv1.GetStatusRequest{}); err != nil {
 		t.Fatalf("baseline same-origin GetStatus failed: %v", err)
 	}
 	if !bodyLooksLikeAConnectEnvelope(okTransport.lastContentType) {
@@ -302,8 +303,8 @@ func TestUIServerRejectsForeignHostEndToEnd(t *testing.T) {
 	// response body carries NO serialized Connect envelope — both
 	// halves required.
 	badTransport := &capturingTransport{rt: http.DefaultTransport, hostOverride: "evil.com"}
-	badClient := uiv1connect.NewUIServiceClient(&http.Client{Transport: badTransport}, srv.URL())
-	if _, err := badClient.GetStatus(context.Background(), connect.NewRequest(&uiv1.GetStatusRequest{})); err == nil {
+	badClient := uiv1connect.NewUIServiceClient(connect.NewClient(connecthttp.NewTransport(&http.Client{Transport: badTransport}, srv.URL(), connecthttp.WithReadMaxBytes(0))))
+	if _, err := badClient.GetStatus(context.Background(), &uiv1.GetStatusRequest{}); err == nil {
 		t.Fatal("GetStatus with Host: evil.com succeeded, want an error")
 	}
 	if badTransport.lastStatus != http.StatusForbidden {
@@ -326,9 +327,9 @@ func TestUIServerHoldsNoStoreHandleBetweenCalls(t *testing.T) {
 	go func() { _ = srv.Serve(ctx) }()
 	waitForConnectable(t, strings.TrimPrefix(srv.URL(), "http://"))
 
-	client := uiv1connect.NewUIServiceClient(http.DefaultClient, srv.URL())
+	client := uiv1connect.NewUIServiceClient(connect.NewClient(connecthttp.NewTransport(http.DefaultClient, srv.URL(), connecthttp.WithReadMaxBytes(0))))
 	for i := 0; i < 2; i++ {
-		if _, err := client.GetStatus(context.Background(), connect.NewRequest(&uiv1.GetStatusRequest{})); err != nil {
+		if _, err := client.GetStatus(context.Background(), &uiv1.GetStatusRequest{}); err != nil {
 			t.Fatalf("GetStatus call %d: %v", i+1, err)
 		}
 	}

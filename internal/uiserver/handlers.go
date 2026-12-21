@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 
 	"github.com/seanb4t/codegraph-go/internal/gitmeta"
 	"github.com/seanb4t/codegraph-go/internal/graphstore"
@@ -75,9 +75,9 @@ func withEngine(ctx context.Context, repoPath string, fn func(*query.Engine) err
 // "something broke" for a browser tab that was merely closed.
 func mapContextError(err error) error {
 	if errors.Is(err, context.DeadlineExceeded) {
-		return connect.NewError(connect.CodeDeadlineExceeded, err)
+		return connect.NewError(connect.CodeDeadlineExceeded, err.Error()).WithCause(err)
 	}
-	return connect.NewError(connect.CodeCanceled, err)
+	return connect.NewError(connect.CodeCanceled, err.Error()).WithCause(err)
 }
 
 // mapEngineError is withEngine's single error-translation site. It
@@ -121,22 +121,22 @@ func mapEngineError(err error) error {
 	}
 	switch {
 	case errors.Is(err, query.ErrNotFound), errors.Is(err, graphstore.ErrNotFound):
-		return connect.NewError(connect.CodeNotFound, err)
+		return connect.NewError(connect.CodeNotFound, err.Error()).WithCause(err)
 	case errors.Is(err, query.ErrInvalidArgument):
-		return connect.NewError(connect.CodeInvalidArgument, err)
+		return connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	case errors.Is(err, query.ErrAborted):
-		return connect.NewError(connect.CodeAborted, err)
+		return connect.NewError(connect.CodeAborted, err.Error()).WithCause(err)
 	case errors.Is(err, graphstore.ErrStoreLocked):
 		return errIndexingInProgress()
 	case errors.As(err, new(*indexdir.RootStoreError)):
 		writeDiagLine("%v", err)
-		return connect.NewError(connect.CodeFailedPrecondition, indexRootStoreError{})
+		return connect.NewError(connect.CodeFailedPrecondition, indexRootStoreError{}.Error())
 	case errors.Is(err, indexdir.ErrOutsideRoot):
 		writeDiagLine("%v", err)
-		return connect.NewError(connect.CodeFailedPrecondition, indexOutsideRootError{})
+		return connect.NewError(connect.CodeFailedPrecondition, indexOutsideRootError{}.Error())
 	case errors.Is(err, nofollow.ErrSymlink):
 		writeDiagLine("%v", err)
-		return connect.NewError(connect.CodeFailedPrecondition, symlinkInIndexError{})
+		return connect.NewError(connect.CodeFailedPrecondition, symlinkInIndexError{}.Error())
 	default:
 		// WR-01: everything reaching this arm is by definition an error
 		// this package could NOT classify, so nothing is known about
@@ -156,7 +156,7 @@ func mapEngineError(err error) error {
 		// arm is scrubbed — the operator still gets the full error, on
 		// the server's diagnostic stream where it belongs.
 		writeDiagLine("internal error: %v", err)
-		return connect.NewError(connect.CodeInternal, errInternal)
+		return connect.NewError(connect.CodeInternal, errInternal.Error()).WithCause(errInternal)
 	}
 }
 
@@ -343,14 +343,14 @@ func nodeToProto(n *schema.Node) *uiv1.Node {
 // "the index is busy" is itself a health answer — this is the one place
 // the partial-availability pattern genuinely applies (D-16); every other
 // handler has no partial data to return on a failed open.
-func (s *uiService) GetStatus(ctx context.Context, _ *connect.Request[uiv1.GetStatusRequest]) (*connect.Response[uiv1.GetStatusResponse], error) {
+func (s *uiService) GetStatus(ctx context.Context, _ *uiv1.GetStatusRequest) (*uiv1.GetStatusResponse, error) {
 	eng, closer, openErr := openEngine(s.repoPath)
 	if openErr != nil {
 		resp, degradeErr := degradedStatus(s.repoPath, openErr)
 		if degradeErr != nil {
 			return nil, mapEngineError(degradeErr)
 		}
-		return connect.NewResponse(resp), nil
+		return resp, nil
 	}
 	defer closer.Close()
 
@@ -378,7 +378,7 @@ func (s *uiService) GetStatus(ctx context.Context, _ *connect.Request[uiv1.GetSt
 	if ok && !schema.IsCommitSHA(commitSHA) {
 		commitSHA = ""
 	}
-	return connect.NewResponse(statusToProto(result, commitSHA)), nil
+	return statusToProto(result, commitSHA), nil
 }
 
 // Search answers internal/query.Engine.Search's Location matches over
@@ -386,10 +386,10 @@ func (s *uiService) GetStatus(ctx context.Context, _ *connect.Request[uiv1.GetSt
 // Engine, whose own validateLimit/MaxLimit already bound them for every
 // caller (a second copy at this layer would be a driftable duplicate of
 // the same rule).
-func (s *uiService) Search(ctx context.Context, req *connect.Request[uiv1.SearchRequest]) (*connect.Response[uiv1.SearchResponse], error) {
+func (s *uiService) Search(ctx context.Context, req *uiv1.SearchRequest) (*uiv1.SearchResponse, error) {
 	var resp *uiv1.SearchResponse
 	err := withEngine(ctx, s.repoPath, func(eng *query.Engine) error {
-		locs, err := eng.Search(req.Msg.GetTerm(), req.Msg.GetKind(), int(req.Msg.GetLimit()))
+		locs, err := eng.Search(req.GetTerm(), req.GetKind(), int(req.GetLimit()))
 		if err != nil {
 			return err
 		}
@@ -399,7 +399,7 @@ func (s *uiService) Search(ctx context.Context, req *connect.Request[uiv1.Search
 	if err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(resp), nil
+	return resp, nil
 }
 
 // fileEntryToProto maps internal/query.FileEntry onto uiv1.FileEntry
@@ -468,15 +468,15 @@ func fileTreeToProto(nodes []*query.FileTreeNode) []*uiv1.FileTreeNode {
 // pattern/filter/dir/depth/format pass straight through: Engine.Files'
 // own validateFilesDepth and format rejection already bound them for
 // every caller.
-func (s *uiService) Files(ctx context.Context, req *connect.Request[uiv1.FilesRequest]) (*connect.Response[uiv1.FilesResponse], error) {
+func (s *uiService) Files(ctx context.Context, req *uiv1.FilesRequest) (*uiv1.FilesResponse, error) {
 	var resp *uiv1.FilesResponse
 	err := withEngine(ctx, s.repoPath, func(eng *query.Engine) error {
 		result, err := eng.Files(query.FilesOptions{
-			Pattern: req.Msg.GetPattern(),
-			Filter:  req.Msg.GetFilter(),
-			Dir:     req.Msg.GetDir(),
-			Depth:   int(req.Msg.GetDepth()),
-			Format:  req.Msg.GetFormat(),
+			Pattern: req.GetPattern(),
+			Filter:  req.GetFilter(),
+			Dir:     req.GetDir(),
+			Depth:   int(req.GetDepth()),
+			Format:  req.GetFormat(),
 		})
 		if err != nil {
 			return err
@@ -491,7 +491,7 @@ func (s *uiService) Files(ctx context.Context, req *connect.Request[uiv1.FilesRe
 	if err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(resp), nil
+	return resp, nil
 }
 
 // Callers answers internal/query.Engine.Callers over the wire: symbol
@@ -499,10 +499,10 @@ func (s *uiService) Files(ctx context.Context, req *connect.Request[uiv1.FilesRe
 // bound limit for every caller, and an unknown symbol surfaces as
 // connect.CodeNotFound (mapEngineError classifying query.ErrNotFound),
 // never CodeInternal.
-func (s *uiService) Callers(ctx context.Context, req *connect.Request[uiv1.CallersRequest]) (*connect.Response[uiv1.CallersResponse], error) {
+func (s *uiService) Callers(ctx context.Context, req *uiv1.CallersRequest) (*uiv1.CallersResponse, error) {
 	var resp *uiv1.CallersResponse
 	err := withEngine(ctx, s.repoPath, func(eng *query.Engine) error {
-		result, err := eng.Callers(req.Msg.GetSymbol(), int(req.Msg.GetLimit()))
+		result, err := eng.Callers(req.GetSymbol(), int(req.GetLimit()))
 		if err != nil {
 			return err
 		}
@@ -515,15 +515,15 @@ func (s *uiService) Callers(ctx context.Context, req *connect.Request[uiv1.Calle
 	if err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(resp), nil
+	return resp, nil
 }
 
 // Callees answers internal/query.Engine.Callees over the wire, the same
 // discipline as Callers.
-func (s *uiService) Callees(ctx context.Context, req *connect.Request[uiv1.CalleesRequest]) (*connect.Response[uiv1.CalleesResponse], error) {
+func (s *uiService) Callees(ctx context.Context, req *uiv1.CalleesRequest) (*uiv1.CalleesResponse, error) {
 	var resp *uiv1.CalleesResponse
 	err := withEngine(ctx, s.repoPath, func(eng *query.Engine) error {
-		result, err := eng.Callees(req.Msg.GetSymbol(), int(req.Msg.GetLimit()))
+		result, err := eng.Callees(req.GetSymbol(), int(req.GetLimit()))
 		if err != nil {
 			return err
 		}
@@ -536,7 +536,7 @@ func (s *uiService) Callees(ctx context.Context, req *connect.Request[uiv1.Calle
 	if err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(resp), nil
+	return resp, nil
 }
 
 // Impact answers internal/query.Engine.Impact over the wire: depth
@@ -544,10 +544,10 @@ func (s *uiService) Callees(ctx context.Context, req *connect.Request[uiv1.Calle
 // clamp it for every caller, and ImpactResponse.depth echoes back the
 // Engine's OWN clamped value (ImpactResult.Depth), never the caller's
 // raw request value, so a client can tell what depth was actually used.
-func (s *uiService) Impact(ctx context.Context, req *connect.Request[uiv1.ImpactRequest]) (*connect.Response[uiv1.ImpactResponse], error) {
+func (s *uiService) Impact(ctx context.Context, req *uiv1.ImpactRequest) (*uiv1.ImpactResponse, error) {
 	var resp *uiv1.ImpactResponse
 	err := withEngine(ctx, s.repoPath, func(eng *query.Engine) error {
-		result, err := eng.Impact(req.Msg.GetSymbol(), int(req.Msg.GetDepth()))
+		result, err := eng.Impact(req.GetSymbol(), int(req.GetDepth()))
 		if err != nil {
 			return err
 		}
@@ -563,7 +563,7 @@ func (s *uiService) Impact(ctx context.Context, req *connect.Request[uiv1.Impact
 	if err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(resp), nil
+	return resp, nil
 }
 
 // Affected answers internal/query.Engine.Affected over the wire.
@@ -588,15 +588,15 @@ func (s *uiService) Impact(ctx context.Context, req *connect.Request[uiv1.Impact
 // costs a length comparison rather than an Engine open plus the
 // reverse-adjacency/implements/contains index builds Affected performs
 // per request.
-func (s *uiService) Affected(ctx context.Context, req *connect.Request[uiv1.AffectedRequest]) (*connect.Response[uiv1.AffectedResponse], error) {
-	files := req.Msg.GetFiles()
+func (s *uiService) Affected(ctx context.Context, req *uiv1.AffectedRequest) (*uiv1.AffectedResponse, error) {
+	files := req.GetFiles()
 	if err := query.ValidateAffectedFiles(len(files)); err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 
 	var resp *uiv1.AffectedResponse
 	err := withEngine(ctx, s.repoPath, func(eng *query.Engine) error {
-		result, err := eng.Affected(files, int(req.Msg.GetDepth()))
+		result, err := eng.Affected(files, int(req.GetDepth()))
 		if err != nil {
 			return err
 		}
@@ -609,7 +609,7 @@ func (s *uiService) Affected(ctx context.Context, req *connect.Request[uiv1.Affe
 	if err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(resp), nil
+	return resp, nil
 }
 
 // nodesToProto maps a slice of *schema.Node onto their uiv1.Node wire
@@ -795,15 +795,15 @@ func nodeDetailToProto(eng *query.Engine, d query.NodeDetail) (*uiv1.GetNodeDeta
 // the nil/explicit-zero distinction NODE-03's line-narrowing depends on.
 // See uiv1.GetNodeDetailResponse's doc comment for which fields each
 // mode populates.
-func (s *uiService) GetNodeDetail(ctx context.Context, req *connect.Request[uiv1.GetNodeDetailRequest]) (*connect.Response[uiv1.GetNodeDetailResponse], error) {
+func (s *uiService) GetNodeDetail(ctx context.Context, req *uiv1.GetNodeDetailRequest) (*uiv1.GetNodeDetailResponse, error) {
 	var resp *uiv1.GetNodeDetailResponse
 	err := withEngine(ctx, s.repoPath, func(eng *query.Engine) error {
 		var line *int
-		if req.Msg.Line != nil {
-			l := int(req.Msg.GetLine())
+		if req.Line != nil {
+			l := int(req.GetLine())
 			line = &l
 		}
-		d, err := eng.NodeDetail(req.Msg.GetSymbol(), req.Msg.GetFile(), line)
+		d, err := eng.NodeDetail(req.GetSymbol(), req.GetFile(), line)
 		if err != nil {
 			return err
 		}
@@ -817,7 +817,7 @@ func (s *uiService) GetNodeDetail(ctx context.Context, req *connect.Request[uiv1
 	if err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(resp), nil
+	return resp, nil
 }
 
 // exploreGroupToProto maps one internal/query.ExploreFileGroup onto its
@@ -918,10 +918,10 @@ func exploreResultToProto(r query.ExploreResult) *uiv1.ExploreResponse {
 // never an error: ExploreResult models the empty case explicitly for
 // exactly this reason, and turning it into connect.CodeNotFound would
 // make an ordinary "no results" indistinguishable from a missing symbol.
-func (s *uiService) Explore(ctx context.Context, req *connect.Request[uiv1.ExploreRequest]) (*connect.Response[uiv1.ExploreResponse], error) {
+func (s *uiService) Explore(ctx context.Context, req *uiv1.ExploreRequest) (*uiv1.ExploreResponse, error) {
 	var resp *uiv1.ExploreResponse
 	err := withEngine(ctx, s.repoPath, func(eng *query.Engine) error {
-		result, err := eng.ExploreDetail(req.Msg.GetQuery(), int(req.Msg.GetMaxFiles()))
+		result, err := eng.ExploreDetail(req.GetQuery(), int(req.GetMaxFiles()))
 		if err != nil {
 			return err
 		}
@@ -931,7 +931,7 @@ func (s *uiService) Explore(ctx context.Context, req *connect.Request[uiv1.Explo
 	if err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(resp), nil
+	return resp, nil
 }
 
 // healthToProto maps internal/query.StatusResult onto
@@ -1010,7 +1010,7 @@ func worktreeMismatchToProto(m *gitmeta.Mismatch) *uiv1.WorktreeMismatch {
 // populates WorktreeMismatch via Engine.WorktreeMismatch's once-per-Engine
 // latch (status.go:359), so a second explicit detection call would
 // re-pay nothing and add a second code path (D-02).
-func (s *uiService) GetHealth(ctx context.Context, _ *connect.Request[uiv1.GetHealthRequest]) (*connect.Response[uiv1.GetHealthResponse], error) {
+func (s *uiService) GetHealth(ctx context.Context, _ *uiv1.GetHealthRequest) (*uiv1.GetHealthResponse, error) {
 	var resp *uiv1.GetHealthResponse
 	err := withEngine(ctx, s.repoPath, func(eng *query.Engine) error {
 		result, err := eng.Status(ctx)
@@ -1043,7 +1043,7 @@ func (s *uiService) GetHealth(ctx context.Context, _ *connect.Request[uiv1.GetHe
 	if err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(resp), nil
+	return resp, nil
 }
 
 // fileGraphToProto maps internal/query.FileGraphResult onto
@@ -1114,7 +1114,7 @@ func fileGraphEdgeToProto(e query.FileGraphEdge) *uiv1.FileGraphEdge {
 // is deliberately ignored (05-02 Task 1 checkpoint): it is declared for
 // a future milestone and ignored by this version's handler, exactly as
 // GetHealthRequest.path already is.
-func (s *uiService) FileGraph(ctx context.Context, _ *connect.Request[uiv1.FileGraphRequest]) (*connect.Response[uiv1.FileGraphResponse], error) {
+func (s *uiService) FileGraph(ctx context.Context, _ *uiv1.FileGraphRequest) (*uiv1.FileGraphResponse, error) {
 	var resp *uiv1.FileGraphResponse
 	err := withEngine(ctx, s.repoPath, func(eng *query.Engine) error {
 		result, err := eng.FileGraph()
@@ -1127,7 +1127,7 @@ func (s *uiService) FileGraph(ctx context.Context, _ *connect.Request[uiv1.FileG
 	if err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(resp), nil
+	return resp, nil
 }
 
 // fileSymbolsToProto maps internal/query.FileSymbolsResult onto
@@ -1161,10 +1161,10 @@ func fileSymbolsToProto(result query.FileSymbolsResult) *uiv1.FileSymbolsRespons
 // withEngine's shared mapEngineError translation assigns the
 // invalid-argument Connect code (query.ErrInvalidArgument ->
 // connect.CodeInvalidArgument) — no second mapping is added here (SRV-05).
-func (s *uiService) FileSymbols(ctx context.Context, req *connect.Request[uiv1.FileSymbolsRequest]) (*connect.Response[uiv1.FileSymbolsResponse], error) {
+func (s *uiService) FileSymbols(ctx context.Context, req *uiv1.FileSymbolsRequest) (*uiv1.FileSymbolsResponse, error) {
 	var resp *uiv1.FileSymbolsResponse
 	err := withEngine(ctx, s.repoPath, func(eng *query.Engine) error {
-		result, err := eng.FileSymbols(req.Msg.GetPath())
+		result, err := eng.FileSymbols(req.GetPath())
 		if err != nil {
 			return err
 		}
@@ -1174,5 +1174,5 @@ func (s *uiService) FileSymbols(ctx context.Context, req *connect.Request[uiv1.F
 	if err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(resp), nil
+	return resp, nil
 }

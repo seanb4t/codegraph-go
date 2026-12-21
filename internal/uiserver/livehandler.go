@@ -3,9 +3,8 @@ package uiserver
 import (
 	"context"
 
-	"connectrpc.com/connect"
-
 	uiv1 "github.com/seanb4t/codegraph-go/internal/uiproto/uiv1"
+	"github.com/seanb4t/codegraph-go/internal/uiproto/uiv1/uiv1connect"
 )
 
 // watchGraphSender is the minimal interface WatchGraph's send loop needs
@@ -48,7 +47,7 @@ type watchGraphSender interface {
 // Resumption is entirely a client-side concern (live-store.ts's
 // epoch-scoped admission gate) — this mirrors the equally deliberate
 // doc comments already present on the TypeScript side.
-func (s *uiService) WatchGraph(ctx context.Context, _ *connect.Request[uiv1.WatchGraphRequest], stream *connect.ServerStream[uiv1.WatchGraphEvent]) error {
+func (s *uiService) WatchGraph(ctx context.Context, _ *uiv1.WatchGraphRequest, stream uiv1connect.UIServiceWatchGraphServerStream) error {
 	ch, unsubscribe := s.publisher.Subscribe(ctx)
 	defer unsubscribe()
 

@@ -10,7 +10,8 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
+	"connectrpc.com/connect/v2/connecthttp"
 	"google.golang.org/protobuf/proto"
 
 	"github.com/seanb4t/codegraph-go/internal/graphstore"
@@ -33,9 +34,9 @@ func TestFileSymbolsReturnsSymbolsInEngineOrder(t *testing.T) {
 	indexGofixture(t, dir)
 
 	srv := startedServer(t, dir)
-	client := uiv1connect.NewUIServiceClient(http.DefaultClient, srv.URL())
+	client := uiv1connect.NewUIServiceClient(connect.NewClient(connecthttp.NewTransport(http.DefaultClient, srv.URL(), connecthttp.WithReadMaxBytes(0))))
 
-	resp, err := client.FileSymbols(context.Background(), connect.NewRequest(&uiv1.FileSymbolsRequest{Path: "pkga/pkga.go"}))
+	resp, err := client.FileSymbols(context.Background(), &uiv1.FileSymbolsRequest{Path: "pkga/pkga.go"})
 	if err != nil {
 		t.Fatalf("FileSymbols: %v", err)
 	}
@@ -53,17 +54,17 @@ func TestFileSymbolsReturnsSymbolsInEngineOrder(t *testing.T) {
 	if len(want.Symbols) == 0 {
 		t.Fatal("test fixture assumption broken: eng.FileSymbols's Symbols is empty")
 	}
-	if int(resp.Msg.GetTotalCount()) != int(want.Total) {
-		t.Errorf("total_count = %d, want %d", resp.Msg.GetTotalCount(), want.Total)
+	if int(resp.GetTotalCount()) != int(want.Total) {
+		t.Errorf("total_count = %d, want %d", resp.GetTotalCount(), want.Total)
 	}
-	if resp.Msg.GetTruncated() != want.Truncated {
-		t.Errorf("truncated = %v, want %v", resp.Msg.GetTruncated(), want.Truncated)
+	if resp.GetTruncated() != want.Truncated {
+		t.Errorf("truncated = %v, want %v", resp.GetTruncated(), want.Truncated)
 	}
-	if len(resp.Msg.GetSymbols()) != len(want.Symbols) {
-		t.Fatalf("symbols has %d entries, want %d", len(resp.Msg.GetSymbols()), len(want.Symbols))
+	if len(resp.GetSymbols()) != len(want.Symbols) {
+		t.Fatalf("symbols has %d entries, want %d", len(resp.GetSymbols()), len(want.Symbols))
 	}
 	for i, ws := range want.Symbols {
-		gs := resp.Msg.GetSymbols()[i]
+		gs := resp.GetSymbols()[i]
 		if gs.GetId() != ws.Id {
 			t.Errorf("symbols[%d].id = %q, want %q", i, gs.GetId(), ws.Id)
 		}
@@ -89,9 +90,9 @@ func TestFileSymbolsRejectsPathEscapingRepoRoot(t *testing.T) {
 	indexGofixture(t, dir)
 
 	srv := startedServer(t, dir)
-	client := uiv1connect.NewUIServiceClient(http.DefaultClient, srv.URL())
+	client := uiv1connect.NewUIServiceClient(connect.NewClient(connecthttp.NewTransport(http.DefaultClient, srv.URL(), connecthttp.WithReadMaxBytes(0))))
 
-	_, err := client.FileSymbols(context.Background(), connect.NewRequest(&uiv1.FileSymbolsRequest{Path: "../../../../etc/passwd"}))
+	_, err := client.FileSymbols(context.Background(), &uiv1.FileSymbolsRequest{Path: "../../../../etc/passwd"})
 	if err == nil {
 		t.Fatal("FileSymbols(../../../../etc/passwd): got nil error, want CodeInvalidArgument")
 	}
@@ -107,9 +108,9 @@ func TestFileSymbolsRejectsAbsolutePath(t *testing.T) {
 	indexGofixture(t, dir)
 
 	srv := startedServer(t, dir)
-	client := uiv1connect.NewUIServiceClient(http.DefaultClient, srv.URL())
+	client := uiv1connect.NewUIServiceClient(connect.NewClient(connecthttp.NewTransport(http.DefaultClient, srv.URL(), connecthttp.WithReadMaxBytes(0))))
 
-	_, err := client.FileSymbols(context.Background(), connect.NewRequest(&uiv1.FileSymbolsRequest{Path: "/etc/passwd"}))
+	_, err := client.FileSymbols(context.Background(), &uiv1.FileSymbolsRequest{Path: "/etc/passwd"})
 	if err == nil {
 		t.Fatal("FileSymbols(/etc/passwd): got nil error, want CodeInvalidArgument")
 	}
@@ -128,27 +129,27 @@ func TestFileSymbolsUnknownPathReturnsEmptyNotError(t *testing.T) {
 	indexGofixture(t, dir)
 
 	srv := startedServer(t, dir)
-	client := uiv1connect.NewUIServiceClient(http.DefaultClient, srv.URL())
+	client := uiv1connect.NewUIServiceClient(connect.NewClient(connecthttp.NewTransport(http.DefaultClient, srv.URL(), connecthttp.WithReadMaxBytes(0))))
 
-	resp, err := client.FileSymbols(context.Background(), connect.NewRequest(&uiv1.FileSymbolsRequest{Path: "go.mod"}))
+	resp, err := client.FileSymbols(context.Background(), &uiv1.FileSymbolsRequest{Path: "go.mod"})
 	if err != nil {
 		t.Fatalf("FileSymbols(go.mod): %v", err)
 	}
-	if resp.Msg.GetTotalCount() != 0 {
-		t.Fatalf("FileSymbols(go.mod): total_count = %d, want 0", resp.Msg.GetTotalCount())
+	if resp.GetTotalCount() != 0 {
+		t.Fatalf("FileSymbols(go.mod): total_count = %d, want 0", resp.GetTotalCount())
 	}
-	if len(resp.Msg.GetSymbols()) != 0 {
-		t.Fatalf("FileSymbols(go.mod): len(symbols) = %d, want 0", len(resp.Msg.GetSymbols()))
+	if len(resp.GetSymbols()) != 0 {
+		t.Fatalf("FileSymbols(go.mod): len(symbols) = %d, want 0", len(resp.GetSymbols()))
 	}
-	if resp.Msg.GetTruncated() {
+	if resp.GetTruncated() {
 		t.Fatal("FileSymbols(go.mod): truncated = true, want false")
 	}
 
-	sibling, err := client.FileSymbols(context.Background(), connect.NewRequest(&uiv1.FileSymbolsRequest{Path: "pkga/pkga.go"}))
+	sibling, err := client.FileSymbols(context.Background(), &uiv1.FileSymbolsRequest{Path: "pkga/pkga.go"})
 	if err != nil {
 		t.Fatalf("FileSymbols(pkga/pkga.go): %v", err)
 	}
-	if sibling.Msg.GetTotalCount() == 0 {
+	if sibling.GetTotalCount() == 0 {
 		t.Fatal("FileSymbols(pkga/pkga.go): total_count = 0, want > 0 (sibling path must still return its symbols)")
 	}
 }
@@ -212,19 +213,19 @@ func TestFileSymbolsCappedResponseCarriesTruncationFlag(t *testing.T) {
 	dir := newFileSymbolsBigStore(t, query.MaxFileSymbols+500)
 
 	srv := startedServer(t, dir)
-	client := uiv1connect.NewUIServiceClient(http.DefaultClient, srv.URL())
+	client := uiv1connect.NewUIServiceClient(connect.NewClient(connecthttp.NewTransport(http.DefaultClient, srv.URL(), connecthttp.WithReadMaxBytes(0))))
 
-	resp, err := client.FileSymbols(context.Background(), connect.NewRequest(&uiv1.FileSymbolsRequest{Path: "big.go"}))
+	resp, err := client.FileSymbols(context.Background(), &uiv1.FileSymbolsRequest{Path: "big.go"})
 	if err != nil {
 		t.Fatalf("FileSymbols(big.go): %v", err)
 	}
-	if len(resp.Msg.GetSymbols()) != query.MaxFileSymbols {
-		t.Fatalf("FileSymbols(big.go): len(symbols) = %d, want exactly MaxFileSymbols (%d)", len(resp.Msg.GetSymbols()), query.MaxFileSymbols)
+	if len(resp.GetSymbols()) != query.MaxFileSymbols {
+		t.Fatalf("FileSymbols(big.go): len(symbols) = %d, want exactly MaxFileSymbols (%d)", len(resp.GetSymbols()), query.MaxFileSymbols)
 	}
-	if int(resp.Msg.GetTotalCount()) <= len(resp.Msg.GetSymbols()) {
-		t.Fatalf("FileSymbols(big.go): total_count = %d, want strictly greater than the returned length %d", resp.Msg.GetTotalCount(), len(resp.Msg.GetSymbols()))
+	if int(resp.GetTotalCount()) <= len(resp.GetSymbols()) {
+		t.Fatalf("FileSymbols(big.go): total_count = %d, want strictly greater than the returned length %d", resp.GetTotalCount(), len(resp.GetSymbols()))
 	}
-	if !resp.Msg.GetTruncated() {
+	if !resp.GetTruncated() {
 		t.Fatal("FileSymbols(big.go): truncated = false, want true")
 	}
 }
@@ -288,7 +289,7 @@ func TestFileSymbolsOpensEngineExactlyOnce(t *testing.T) {
 	dir := copyGofixture(t)
 	indexGofixture(t, dir)
 	srv := startedServer(t, dir)
-	client := uiv1connect.NewUIServiceClient(http.DefaultClient, srv.URL())
+	client := uiv1connect.NewUIServiceClient(connect.NewClient(connecthttp.NewTransport(http.DefaultClient, srv.URL(), connecthttp.WithReadMaxBytes(0))))
 
 	orig := openEngine
 	t.Cleanup(func() { openEngine = orig })
@@ -298,7 +299,7 @@ func TestFileSymbolsOpensEngineExactlyOnce(t *testing.T) {
 		return orig(start)
 	}
 
-	if _, err := client.FileSymbols(context.Background(), connect.NewRequest(&uiv1.FileSymbolsRequest{Path: "pkga/pkga.go"})); err != nil {
+	if _, err := client.FileSymbols(context.Background(), &uiv1.FileSymbolsRequest{Path: "pkga/pkga.go"}); err != nil {
 		t.Fatalf("FileSymbols: %v", err)
 	}
 	if got := atomic.LoadInt64(&opens); got != 1 {
@@ -320,9 +321,9 @@ func TestFileSymbolsDoesNotDegrade(t *testing.T) {
 	locktest.HoldStoreLock(t, storeDir)
 
 	srv := startedServer(t, dir)
-	client := uiv1connect.NewUIServiceClient(http.DefaultClient, srv.URL())
+	client := uiv1connect.NewUIServiceClient(connect.NewClient(connecthttp.NewTransport(http.DefaultClient, srv.URL(), connecthttp.WithReadMaxBytes(0))))
 
-	_, err := client.FileSymbols(context.Background(), connect.NewRequest(&uiv1.FileSymbolsRequest{Path: "pkga/pkga.go"}))
+	_, err := client.FileSymbols(context.Background(), &uiv1.FileSymbolsRequest{Path: "pkga/pkga.go"})
 	if err == nil {
 		t.Fatal("FileSymbols while the store is locked past the retry budget succeeded, want an error (FileSymbols must not degrade-and-answer)")
 	}

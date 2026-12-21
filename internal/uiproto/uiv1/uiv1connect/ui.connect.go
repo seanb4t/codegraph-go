@@ -40,79 +40,185 @@
 package uiv1connect
 
 import (
-	connect "connectrpc.com/connect"
+	connect "connectrpc.com/connect/v2"
 	context "context"
-	errors "errors"
 	uiv1 "github.com/seanb4t/codegraph-go/internal/uiproto/uiv1"
-	http "net/http"
-	strings "strings"
+	sync "sync"
 )
-
-// This is a compile-time assertion to ensure that this generated file and the connect package are
-// compatible. If you get a compiler error that this constant is not defined, this code was
-// generated with a version of connect newer than the one compiled into your binary. You can fix the
-// problem by either regenerating this code with an older version of connect or updating the connect
-// version compiled into your binary.
-const _ = connect.IsAtLeastVersion1_13_0
 
 const (
 	// UIServiceName is the fully-qualified name of the UIService service.
 	UIServiceName = "codegraph.ui.v1.UIService"
 )
 
-// These constants are the fully-qualified names of the RPCs defined in this package. They're
-// exposed at runtime as Spec.Procedure and as the final two segments of the HTTP route.
+// These constants are the procedure names of the RPCs defined in this package. They're exposed at
+// runtime as Spec.Procedure and as the final two segments of the HTTP route.
 //
 // Note that these are different from the fully-qualified method names used by
 // google.golang.org/protobuf/reflect/protoreflect. To convert from these constants to
 // reflection-formatted method names, remove the leading slash and convert the remaining slash to a
 // period.
 const (
-	// UIServiceGetStatusProcedure is the fully-qualified name of the UIService's GetStatus RPC.
+	// UIServiceGetStatusProcedure is the procedure name of the UIService's GetStatus RPC.
 	UIServiceGetStatusProcedure = "/codegraph.ui.v1.UIService/GetStatus"
-	// UIServiceSearchProcedure is the fully-qualified name of the UIService's Search RPC.
+	// UIServiceSearchProcedure is the procedure name of the UIService's Search RPC.
 	UIServiceSearchProcedure = "/codegraph.ui.v1.UIService/Search"
-	// UIServiceFilesProcedure is the fully-qualified name of the UIService's Files RPC.
+	// UIServiceFilesProcedure is the procedure name of the UIService's Files RPC.
 	UIServiceFilesProcedure = "/codegraph.ui.v1.UIService/Files"
-	// UIServiceCallersProcedure is the fully-qualified name of the UIService's Callers RPC.
+	// UIServiceCallersProcedure is the procedure name of the UIService's Callers RPC.
 	UIServiceCallersProcedure = "/codegraph.ui.v1.UIService/Callers"
-	// UIServiceCalleesProcedure is the fully-qualified name of the UIService's Callees RPC.
+	// UIServiceCalleesProcedure is the procedure name of the UIService's Callees RPC.
 	UIServiceCalleesProcedure = "/codegraph.ui.v1.UIService/Callees"
-	// UIServiceImpactProcedure is the fully-qualified name of the UIService's Impact RPC.
+	// UIServiceImpactProcedure is the procedure name of the UIService's Impact RPC.
 	UIServiceImpactProcedure = "/codegraph.ui.v1.UIService/Impact"
-	// UIServiceAffectedProcedure is the fully-qualified name of the UIService's Affected RPC.
+	// UIServiceAffectedProcedure is the procedure name of the UIService's Affected RPC.
 	UIServiceAffectedProcedure = "/codegraph.ui.v1.UIService/Affected"
-	// UIServiceGetNodeDetailProcedure is the fully-qualified name of the UIService's GetNodeDetail RPC.
+	// UIServiceGetNodeDetailProcedure is the procedure name of the UIService's GetNodeDetail RPC.
 	UIServiceGetNodeDetailProcedure = "/codegraph.ui.v1.UIService/GetNodeDetail"
-	// UIServiceExploreProcedure is the fully-qualified name of the UIService's Explore RPC.
+	// UIServiceExploreProcedure is the procedure name of the UIService's Explore RPC.
 	UIServiceExploreProcedure = "/codegraph.ui.v1.UIService/Explore"
-	// UIServiceGetPermalinkProcedure is the fully-qualified name of the UIService's GetPermalink RPC.
+	// UIServiceGetPermalinkProcedure is the procedure name of the UIService's GetPermalink RPC.
 	UIServiceGetPermalinkProcedure = "/codegraph.ui.v1.UIService/GetPermalink"
-	// UIServiceGetHealthProcedure is the fully-qualified name of the UIService's GetHealth RPC.
+	// UIServiceGetHealthProcedure is the procedure name of the UIService's GetHealth RPC.
 	UIServiceGetHealthProcedure = "/codegraph.ui.v1.UIService/GetHealth"
-	// UIServiceFileGraphProcedure is the fully-qualified name of the UIService's FileGraph RPC.
+	// UIServiceFileGraphProcedure is the procedure name of the UIService's FileGraph RPC.
 	UIServiceFileGraphProcedure = "/codegraph.ui.v1.UIService/FileGraph"
-	// UIServiceFileSymbolsProcedure is the fully-qualified name of the UIService's FileSymbols RPC.
+	// UIServiceFileSymbolsProcedure is the procedure name of the UIService's FileSymbols RPC.
 	UIServiceFileSymbolsProcedure = "/codegraph.ui.v1.UIService/FileSymbols"
-	// UIServiceWatchGraphProcedure is the fully-qualified name of the UIService's WatchGraph RPC.
+	// UIServiceWatchGraphProcedure is the procedure name of the UIService's WatchGraph RPC.
 	UIServiceWatchGraphProcedure = "/codegraph.ui.v1.UIService/WatchGraph"
-	// UIServiceGetEditorLinkProcedure is the fully-qualified name of the UIService's GetEditorLink RPC.
+	// UIServiceGetEditorLinkProcedure is the procedure name of the UIService's GetEditorLink RPC.
 	UIServiceGetEditorLinkProcedure = "/codegraph.ui.v1.UIService/GetEditorLink"
-	// UIServiceGetCoverageProcedure is the fully-qualified name of the UIService's GetCoverage RPC.
+	// UIServiceGetCoverageProcedure is the procedure name of the UIService's GetCoverage RPC.
 	UIServiceGetCoverageProcedure = "/codegraph.ui.v1.UIService/GetCoverage"
+)
+
+var (
+	uIServiceGetStatusSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     uiv1.File_internal_uiproto_uiv1_ui_proto.Services().ByName("UIService").Methods().ByName("GetStatus"),
+			Procedure:  UIServiceGetStatusProcedure,
+		}
+	})
+	uIServiceSearchSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     uiv1.File_internal_uiproto_uiv1_ui_proto.Services().ByName("UIService").Methods().ByName("Search"),
+			Procedure:  UIServiceSearchProcedure,
+		}
+	})
+	uIServiceFilesSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     uiv1.File_internal_uiproto_uiv1_ui_proto.Services().ByName("UIService").Methods().ByName("Files"),
+			Procedure:  UIServiceFilesProcedure,
+		}
+	})
+	uIServiceCallersSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     uiv1.File_internal_uiproto_uiv1_ui_proto.Services().ByName("UIService").Methods().ByName("Callers"),
+			Procedure:  UIServiceCallersProcedure,
+		}
+	})
+	uIServiceCalleesSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     uiv1.File_internal_uiproto_uiv1_ui_proto.Services().ByName("UIService").Methods().ByName("Callees"),
+			Procedure:  UIServiceCalleesProcedure,
+		}
+	})
+	uIServiceImpactSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     uiv1.File_internal_uiproto_uiv1_ui_proto.Services().ByName("UIService").Methods().ByName("Impact"),
+			Procedure:  UIServiceImpactProcedure,
+		}
+	})
+	uIServiceAffectedSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     uiv1.File_internal_uiproto_uiv1_ui_proto.Services().ByName("UIService").Methods().ByName("Affected"),
+			Procedure:  UIServiceAffectedProcedure,
+		}
+	})
+	uIServiceGetNodeDetailSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     uiv1.File_internal_uiproto_uiv1_ui_proto.Services().ByName("UIService").Methods().ByName("GetNodeDetail"),
+			Procedure:  UIServiceGetNodeDetailProcedure,
+		}
+	})
+	uIServiceExploreSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     uiv1.File_internal_uiproto_uiv1_ui_proto.Services().ByName("UIService").Methods().ByName("Explore"),
+			Procedure:  UIServiceExploreProcedure,
+		}
+	})
+	uIServiceGetPermalinkSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     uiv1.File_internal_uiproto_uiv1_ui_proto.Services().ByName("UIService").Methods().ByName("GetPermalink"),
+			Procedure:  UIServiceGetPermalinkProcedure,
+		}
+	})
+	uIServiceGetHealthSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     uiv1.File_internal_uiproto_uiv1_ui_proto.Services().ByName("UIService").Methods().ByName("GetHealth"),
+			Procedure:  UIServiceGetHealthProcedure,
+		}
+	})
+	uIServiceFileGraphSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     uiv1.File_internal_uiproto_uiv1_ui_proto.Services().ByName("UIService").Methods().ByName("FileGraph"),
+			Procedure:  UIServiceFileGraphProcedure,
+		}
+	})
+	uIServiceFileSymbolsSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     uiv1.File_internal_uiproto_uiv1_ui_proto.Services().ByName("UIService").Methods().ByName("FileSymbols"),
+			Procedure:  UIServiceFileSymbolsProcedure,
+		}
+	})
+	uIServiceWatchGraphSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeServer,
+			Schema:     uiv1.File_internal_uiproto_uiv1_ui_proto.Services().ByName("UIService").Methods().ByName("WatchGraph"),
+			Procedure:  UIServiceWatchGraphProcedure,
+		}
+	})
+	uIServiceGetEditorLinkSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     uiv1.File_internal_uiproto_uiv1_ui_proto.Services().ByName("UIService").Methods().ByName("GetEditorLink"),
+			Procedure:  UIServiceGetEditorLinkProcedure,
+		}
+	})
+	uIServiceGetCoverageSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     uiv1.File_internal_uiproto_uiv1_ui_proto.Services().ByName("UIService").Methods().ByName("GetCoverage"),
+			Procedure:  UIServiceGetCoverageProcedure,
+		}
+	})
 )
 
 // UIServiceClient is a client for the codegraph.ui.v1.UIService service.
 type UIServiceClient interface {
-	GetStatus(context.Context, *connect.Request[uiv1.GetStatusRequest]) (*connect.Response[uiv1.GetStatusResponse], error)
-	Search(context.Context, *connect.Request[uiv1.SearchRequest]) (*connect.Response[uiv1.SearchResponse], error)
-	Files(context.Context, *connect.Request[uiv1.FilesRequest]) (*connect.Response[uiv1.FilesResponse], error)
-	Callers(context.Context, *connect.Request[uiv1.CallersRequest]) (*connect.Response[uiv1.CallersResponse], error)
-	Callees(context.Context, *connect.Request[uiv1.CalleesRequest]) (*connect.Response[uiv1.CalleesResponse], error)
-	Impact(context.Context, *connect.Request[uiv1.ImpactRequest]) (*connect.Response[uiv1.ImpactResponse], error)
-	Affected(context.Context, *connect.Request[uiv1.AffectedRequest]) (*connect.Response[uiv1.AffectedResponse], error)
-	GetNodeDetail(context.Context, *connect.Request[uiv1.GetNodeDetailRequest]) (*connect.Response[uiv1.GetNodeDetailResponse], error)
-	Explore(context.Context, *connect.Request[uiv1.ExploreRequest]) (*connect.Response[uiv1.ExploreResponse], error)
+	GetStatus(context.Context, *uiv1.GetStatusRequest) (*uiv1.GetStatusResponse, error)
+	Search(context.Context, *uiv1.SearchRequest) (*uiv1.SearchResponse, error)
+	Files(context.Context, *uiv1.FilesRequest) (*uiv1.FilesResponse, error)
+	Callers(context.Context, *uiv1.CallersRequest) (*uiv1.CallersResponse, error)
+	Callees(context.Context, *uiv1.CalleesRequest) (*uiv1.CalleesResponse, error)
+	Impact(context.Context, *uiv1.ImpactRequest) (*uiv1.ImpactResponse, error)
+	Affected(context.Context, *uiv1.AffectedRequest) (*uiv1.AffectedResponse, error)
+	GetNodeDetail(context.Context, *uiv1.GetNodeDetailRequest) (*uiv1.GetNodeDetailResponse, error)
+	Explore(context.Context, *uiv1.ExploreRequest) (*uiv1.ExploreResponse, error)
 	// GetPermalink is plan 03-05's tenth rpc (D-06): it turns a repo-relative
 	// path and an optional line/end_line anchor into a GitHub blob URL
 	// pinned to the commit the index was built at. Read-only: it performs
@@ -120,7 +226,7 @@ type UIServiceClient interface {
 	// is confined by the SAME gate GetNodeDetailRequest.file uses
 	// ((*query.Engine).ValidateRepoRelativePath, SRV-05) — no second
 	// confinement implementation.
-	GetPermalink(context.Context, *connect.Request[uiv1.GetPermalinkRequest]) (*connect.Response[uiv1.GetPermalinkResponse], error)
+	GetPermalink(context.Context, *uiv1.GetPermalinkRequest) (*uiv1.GetPermalinkResponse, error)
 	// GetHealth is plan 04-03's eleventh rpc (D-01): it projects
 	// internal/query.StatusResult's richer per-language file counts,
 	// per-kind node/edge counts, pending-change tallies, index-health
@@ -133,7 +239,7 @@ type UIServiceClient interface {
 	// rpc's response shape, rather than GetStatusResponse, is D-02. Read-
 	// only and additive per D-02a — it performs no network operation and
 	// mutates nothing (SRV-03).
-	GetHealth(context.Context, *connect.Request[uiv1.GetHealthRequest]) (*connect.Response[uiv1.GetHealthResponse], error)
+	GetHealth(context.Context, *uiv1.GetHealthRequest) (*uiv1.GetHealthResponse, error)
 	// FileGraph is plan 05-02's twelfth rpc (ENG-03/GRF-02/GRF-04): it
 	// projects internal/query.Engine.FileGraph()'s file-granularity
 	// dependency rollup onto the wire for the /graph view — every file
@@ -147,7 +253,7 @@ type UIServiceClient interface {
 	// renderer GRF-01 selects — this is what protects GRF-05's swappable
 	// seam. Read-only and additive per D-02a — it performs no network
 	// operation and mutates nothing (SRV-03).
-	FileGraph(context.Context, *connect.Request[uiv1.FileGraphRequest]) (*connect.Response[uiv1.FileGraphResponse], error)
+	FileGraph(context.Context, *uiv1.FileGraphRequest) (*uiv1.FileGraphResponse, error)
 	// FileSymbols is plan 05-06's thirteenth rpc (GRF-03): it projects
 	// internal/query.Engine.FileSymbols's per-file symbol enumeration onto
 	// the wire — ordered, capped and counted. It exists SEPARATELY from
@@ -161,7 +267,7 @@ type UIServiceClient interface {
 	// SRV-05) — no second confinement implementation. Read-only and
 	// additive per D-02a — it performs no network operation and mutates
 	// nothing (SRV-03).
-	FileSymbols(context.Context, *connect.Request[uiv1.FileSymbolsRequest]) (*connect.Response[uiv1.FileSymbolsResponse], error)
+	FileSymbols(context.Context, *uiv1.FileSymbolsRequest) (*uiv1.FileSymbolsResponse, error)
 	// WatchGraph is this service's fourteenth rpc (RPC-04): the service's
 	// FIRST streaming method. It is a server-streaming rpc that pushes one
 	// WatchGraphEvent every time the store's authoritative change signal
@@ -174,7 +280,7 @@ type UIServiceClient interface {
 	// name was chosen and verified CLEAN against the live mutatingVerbs
 	// fixture before being written here — WatchIndex, IndexEvents,
 	// StreamIndex and LiveUpdates were all rejected by that same fixture.
-	WatchGraph(context.Context, *connect.Request[uiv1.WatchGraphRequest]) (*connect.ServerStreamForClient[uiv1.WatchGraphEvent], error)
+	WatchGraph(context.Context, *uiv1.WatchGraphRequest) (UIServiceWatchGraphClientStream, error)
 	// GetEditorLink is plan 09-01's fifteenth rpc (D-05): it turns a
 	// repo-relative path plus an optional line/col into an editor URI
 	// built from a {path}/{line}/{col} template. It is a NEW rpc rather
@@ -188,7 +294,7 @@ type UIServiceClient interface {
 	// (*query.Engine).ValidateRepoRelativePath gate GetNodeDetail,
 	// GetPermalink and FileSymbols already use (SRV-05) — no second
 	// confinement implementation.
-	GetEditorLink(context.Context, *connect.Request[uiv1.GetEditorLinkRequest]) (*connect.Response[uiv1.GetEditorLinkResponse], error)
+	GetEditorLink(context.Context, *uiv1.GetEditorLinkRequest) (*uiv1.GetEditorLinkResponse, error)
 	// GetCoverage is plan 10-01's sixteenth rpc (Phase 10 HLT-05/HLT-06,
 	// D-10): it pages the per-file coverage-gap row list (extraction
 	// failures and pre-extraction exclusions) that GetHealthResponse.coverage
@@ -198,230 +304,46 @@ type UIServiceClient interface {
 	// against the live mutatingVerbs fixture before being written here
 	// (no "Index", the exact trap GetIndexHealth/WatchIndex/IndexEvents/
 	// StreamIndex were each rejected for).
-	GetCoverage(context.Context, *connect.Request[uiv1.GetCoverageRequest]) (*connect.Response[uiv1.GetCoverageResponse], error)
+	GetCoverage(context.Context, *uiv1.GetCoverageRequest) (*uiv1.GetCoverageResponse, error)
 }
 
-// NewUIServiceClient constructs a client for the codegraph.ui.v1.UIService service. By default, it
-// uses the Connect protocol with the binary Protobuf Codec, asks for gzipped responses, and sends
-// uncompressed requests. To use the gRPC or gRPC-Web protocols, supply the connect.WithGRPC() or
-// connect.WithGRPCWeb() options.
-//
-// The URL supplied here should be the base URL for the Connect or gRPC server (for example,
-// http://api.acme.com or https://acme.com/grpc).
-func NewUIServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...connect.ClientOption) UIServiceClient {
-	baseURL = strings.TrimRight(baseURL, "/")
-	uIServiceMethods := uiv1.File_internal_uiproto_uiv1_ui_proto.Services().ByName("UIService").Methods()
-	return &uIServiceClient{
-		getStatus: connect.NewClient[uiv1.GetStatusRequest, uiv1.GetStatusResponse](
-			httpClient,
-			baseURL+UIServiceGetStatusProcedure,
-			connect.WithSchema(uIServiceMethods.ByName("GetStatus")),
-			connect.WithClientOptions(opts...),
-		),
-		search: connect.NewClient[uiv1.SearchRequest, uiv1.SearchResponse](
-			httpClient,
-			baseURL+UIServiceSearchProcedure,
-			connect.WithSchema(uIServiceMethods.ByName("Search")),
-			connect.WithClientOptions(opts...),
-		),
-		files: connect.NewClient[uiv1.FilesRequest, uiv1.FilesResponse](
-			httpClient,
-			baseURL+UIServiceFilesProcedure,
-			connect.WithSchema(uIServiceMethods.ByName("Files")),
-			connect.WithClientOptions(opts...),
-		),
-		callers: connect.NewClient[uiv1.CallersRequest, uiv1.CallersResponse](
-			httpClient,
-			baseURL+UIServiceCallersProcedure,
-			connect.WithSchema(uIServiceMethods.ByName("Callers")),
-			connect.WithClientOptions(opts...),
-		),
-		callees: connect.NewClient[uiv1.CalleesRequest, uiv1.CalleesResponse](
-			httpClient,
-			baseURL+UIServiceCalleesProcedure,
-			connect.WithSchema(uIServiceMethods.ByName("Callees")),
-			connect.WithClientOptions(opts...),
-		),
-		impact: connect.NewClient[uiv1.ImpactRequest, uiv1.ImpactResponse](
-			httpClient,
-			baseURL+UIServiceImpactProcedure,
-			connect.WithSchema(uIServiceMethods.ByName("Impact")),
-			connect.WithClientOptions(opts...),
-		),
-		affected: connect.NewClient[uiv1.AffectedRequest, uiv1.AffectedResponse](
-			httpClient,
-			baseURL+UIServiceAffectedProcedure,
-			connect.WithSchema(uIServiceMethods.ByName("Affected")),
-			connect.WithClientOptions(opts...),
-		),
-		getNodeDetail: connect.NewClient[uiv1.GetNodeDetailRequest, uiv1.GetNodeDetailResponse](
-			httpClient,
-			baseURL+UIServiceGetNodeDetailProcedure,
-			connect.WithSchema(uIServiceMethods.ByName("GetNodeDetail")),
-			connect.WithClientOptions(opts...),
-		),
-		explore: connect.NewClient[uiv1.ExploreRequest, uiv1.ExploreResponse](
-			httpClient,
-			baseURL+UIServiceExploreProcedure,
-			connect.WithSchema(uIServiceMethods.ByName("Explore")),
-			connect.WithClientOptions(opts...),
-		),
-		getPermalink: connect.NewClient[uiv1.GetPermalinkRequest, uiv1.GetPermalinkResponse](
-			httpClient,
-			baseURL+UIServiceGetPermalinkProcedure,
-			connect.WithSchema(uIServiceMethods.ByName("GetPermalink")),
-			connect.WithClientOptions(opts...),
-		),
-		getHealth: connect.NewClient[uiv1.GetHealthRequest, uiv1.GetHealthResponse](
-			httpClient,
-			baseURL+UIServiceGetHealthProcedure,
-			connect.WithSchema(uIServiceMethods.ByName("GetHealth")),
-			connect.WithClientOptions(opts...),
-		),
-		fileGraph: connect.NewClient[uiv1.FileGraphRequest, uiv1.FileGraphResponse](
-			httpClient,
-			baseURL+UIServiceFileGraphProcedure,
-			connect.WithSchema(uIServiceMethods.ByName("FileGraph")),
-			connect.WithClientOptions(opts...),
-		),
-		fileSymbols: connect.NewClient[uiv1.FileSymbolsRequest, uiv1.FileSymbolsResponse](
-			httpClient,
-			baseURL+UIServiceFileSymbolsProcedure,
-			connect.WithSchema(uIServiceMethods.ByName("FileSymbols")),
-			connect.WithClientOptions(opts...),
-		),
-		watchGraph: connect.NewClient[uiv1.WatchGraphRequest, uiv1.WatchGraphEvent](
-			httpClient,
-			baseURL+UIServiceWatchGraphProcedure,
-			connect.WithSchema(uIServiceMethods.ByName("WatchGraph")),
-			connect.WithClientOptions(opts...),
-		),
-		getEditorLink: connect.NewClient[uiv1.GetEditorLinkRequest, uiv1.GetEditorLinkResponse](
-			httpClient,
-			baseURL+UIServiceGetEditorLinkProcedure,
-			connect.WithSchema(uIServiceMethods.ByName("GetEditorLink")),
-			connect.WithClientOptions(opts...),
-		),
-		getCoverage: connect.NewClient[uiv1.GetCoverageRequest, uiv1.GetCoverageResponse](
-			httpClient,
-			baseURL+UIServiceGetCoverageProcedure,
-			connect.WithSchema(uIServiceMethods.ByName("GetCoverage")),
-			connect.WithClientOptions(opts...),
-		),
+// NewUIServiceClient constructs a client for the codegraph.ui.v1.UIService service. Multiple
+// service clients may share a single connect.Client.
+func NewUIServiceClient(client *connect.Client) UIServiceClient {
+	return &uIServiceClient{client: client}
+}
+
+// UIServiceWatchGraphClientStream is the client stream for the UIService's WatchGraph RPC.
+type UIServiceWatchGraphClientStream struct {
+	stream connect.ClientStream
+}
+
+// Receive returns the next response message from the server.
+func (s UIServiceWatchGraphClientStream) Receive() (*uiv1.WatchGraphEvent, error) {
+	var res uiv1.WatchGraphEvent
+	if err := s.stream.Receive(&res); err != nil {
+		return nil, err
 	}
+	return &res, nil
 }
 
-// uIServiceClient implements UIServiceClient.
-type uIServiceClient struct {
-	getStatus     *connect.Client[uiv1.GetStatusRequest, uiv1.GetStatusResponse]
-	search        *connect.Client[uiv1.SearchRequest, uiv1.SearchResponse]
-	files         *connect.Client[uiv1.FilesRequest, uiv1.FilesResponse]
-	callers       *connect.Client[uiv1.CallersRequest, uiv1.CallersResponse]
-	callees       *connect.Client[uiv1.CalleesRequest, uiv1.CalleesResponse]
-	impact        *connect.Client[uiv1.ImpactRequest, uiv1.ImpactResponse]
-	affected      *connect.Client[uiv1.AffectedRequest, uiv1.AffectedResponse]
-	getNodeDetail *connect.Client[uiv1.GetNodeDetailRequest, uiv1.GetNodeDetailResponse]
-	explore       *connect.Client[uiv1.ExploreRequest, uiv1.ExploreResponse]
-	getPermalink  *connect.Client[uiv1.GetPermalinkRequest, uiv1.GetPermalinkResponse]
-	getHealth     *connect.Client[uiv1.GetHealthRequest, uiv1.GetHealthResponse]
-	fileGraph     *connect.Client[uiv1.FileGraphRequest, uiv1.FileGraphResponse]
-	fileSymbols   *connect.Client[uiv1.FileSymbolsRequest, uiv1.FileSymbolsResponse]
-	watchGraph    *connect.Client[uiv1.WatchGraphRequest, uiv1.WatchGraphEvent]
-	getEditorLink *connect.Client[uiv1.GetEditorLinkRequest, uiv1.GetEditorLinkResponse]
-	getCoverage   *connect.Client[uiv1.GetCoverageRequest, uiv1.GetCoverageResponse]
-}
-
-// GetStatus calls codegraph.ui.v1.UIService.GetStatus.
-func (c *uIServiceClient) GetStatus(ctx context.Context, req *connect.Request[uiv1.GetStatusRequest]) (*connect.Response[uiv1.GetStatusResponse], error) {
-	return c.getStatus.CallUnary(ctx, req)
-}
-
-// Search calls codegraph.ui.v1.UIService.Search.
-func (c *uIServiceClient) Search(ctx context.Context, req *connect.Request[uiv1.SearchRequest]) (*connect.Response[uiv1.SearchResponse], error) {
-	return c.search.CallUnary(ctx, req)
-}
-
-// Files calls codegraph.ui.v1.UIService.Files.
-func (c *uIServiceClient) Files(ctx context.Context, req *connect.Request[uiv1.FilesRequest]) (*connect.Response[uiv1.FilesResponse], error) {
-	return c.files.CallUnary(ctx, req)
-}
-
-// Callers calls codegraph.ui.v1.UIService.Callers.
-func (c *uIServiceClient) Callers(ctx context.Context, req *connect.Request[uiv1.CallersRequest]) (*connect.Response[uiv1.CallersResponse], error) {
-	return c.callers.CallUnary(ctx, req)
-}
-
-// Callees calls codegraph.ui.v1.UIService.Callees.
-func (c *uIServiceClient) Callees(ctx context.Context, req *connect.Request[uiv1.CalleesRequest]) (*connect.Response[uiv1.CalleesResponse], error) {
-	return c.callees.CallUnary(ctx, req)
-}
-
-// Impact calls codegraph.ui.v1.UIService.Impact.
-func (c *uIServiceClient) Impact(ctx context.Context, req *connect.Request[uiv1.ImpactRequest]) (*connect.Response[uiv1.ImpactResponse], error) {
-	return c.impact.CallUnary(ctx, req)
-}
-
-// Affected calls codegraph.ui.v1.UIService.Affected.
-func (c *uIServiceClient) Affected(ctx context.Context, req *connect.Request[uiv1.AffectedRequest]) (*connect.Response[uiv1.AffectedResponse], error) {
-	return c.affected.CallUnary(ctx, req)
-}
-
-// GetNodeDetail calls codegraph.ui.v1.UIService.GetNodeDetail.
-func (c *uIServiceClient) GetNodeDetail(ctx context.Context, req *connect.Request[uiv1.GetNodeDetailRequest]) (*connect.Response[uiv1.GetNodeDetailResponse], error) {
-	return c.getNodeDetail.CallUnary(ctx, req)
-}
-
-// Explore calls codegraph.ui.v1.UIService.Explore.
-func (c *uIServiceClient) Explore(ctx context.Context, req *connect.Request[uiv1.ExploreRequest]) (*connect.Response[uiv1.ExploreResponse], error) {
-	return c.explore.CallUnary(ctx, req)
-}
-
-// GetPermalink calls codegraph.ui.v1.UIService.GetPermalink.
-func (c *uIServiceClient) GetPermalink(ctx context.Context, req *connect.Request[uiv1.GetPermalinkRequest]) (*connect.Response[uiv1.GetPermalinkResponse], error) {
-	return c.getPermalink.CallUnary(ctx, req)
-}
-
-// GetHealth calls codegraph.ui.v1.UIService.GetHealth.
-func (c *uIServiceClient) GetHealth(ctx context.Context, req *connect.Request[uiv1.GetHealthRequest]) (*connect.Response[uiv1.GetHealthResponse], error) {
-	return c.getHealth.CallUnary(ctx, req)
-}
-
-// FileGraph calls codegraph.ui.v1.UIService.FileGraph.
-func (c *uIServiceClient) FileGraph(ctx context.Context, req *connect.Request[uiv1.FileGraphRequest]) (*connect.Response[uiv1.FileGraphResponse], error) {
-	return c.fileGraph.CallUnary(ctx, req)
-}
-
-// FileSymbols calls codegraph.ui.v1.UIService.FileSymbols.
-func (c *uIServiceClient) FileSymbols(ctx context.Context, req *connect.Request[uiv1.FileSymbolsRequest]) (*connect.Response[uiv1.FileSymbolsResponse], error) {
-	return c.fileSymbols.CallUnary(ctx, req)
-}
-
-// WatchGraph calls codegraph.ui.v1.UIService.WatchGraph.
-func (c *uIServiceClient) WatchGraph(ctx context.Context, req *connect.Request[uiv1.WatchGraphRequest]) (*connect.ServerStreamForClient[uiv1.WatchGraphEvent], error) {
-	return c.watchGraph.CallServerStream(ctx, req)
-}
-
-// GetEditorLink calls codegraph.ui.v1.UIService.GetEditorLink.
-func (c *uIServiceClient) GetEditorLink(ctx context.Context, req *connect.Request[uiv1.GetEditorLinkRequest]) (*connect.Response[uiv1.GetEditorLinkResponse], error) {
-	return c.getEditorLink.CallUnary(ctx, req)
-}
-
-// GetCoverage calls codegraph.ui.v1.UIService.GetCoverage.
-func (c *uIServiceClient) GetCoverage(ctx context.Context, req *connect.Request[uiv1.GetCoverageRequest]) (*connect.Response[uiv1.GetCoverageResponse], error) {
-	return c.getCoverage.CallUnary(ctx, req)
+// Close releases the stream's resources. It is idempotent and is typically deferred to clean up a
+// stream abandoned before io.EOF.
+func (s UIServiceWatchGraphClientStream) Close() error {
+	return s.stream.Close()
 }
 
 // UIServiceHandler is an implementation of the codegraph.ui.v1.UIService service.
 type UIServiceHandler interface {
-	GetStatus(context.Context, *connect.Request[uiv1.GetStatusRequest]) (*connect.Response[uiv1.GetStatusResponse], error)
-	Search(context.Context, *connect.Request[uiv1.SearchRequest]) (*connect.Response[uiv1.SearchResponse], error)
-	Files(context.Context, *connect.Request[uiv1.FilesRequest]) (*connect.Response[uiv1.FilesResponse], error)
-	Callers(context.Context, *connect.Request[uiv1.CallersRequest]) (*connect.Response[uiv1.CallersResponse], error)
-	Callees(context.Context, *connect.Request[uiv1.CalleesRequest]) (*connect.Response[uiv1.CalleesResponse], error)
-	Impact(context.Context, *connect.Request[uiv1.ImpactRequest]) (*connect.Response[uiv1.ImpactResponse], error)
-	Affected(context.Context, *connect.Request[uiv1.AffectedRequest]) (*connect.Response[uiv1.AffectedResponse], error)
-	GetNodeDetail(context.Context, *connect.Request[uiv1.GetNodeDetailRequest]) (*connect.Response[uiv1.GetNodeDetailResponse], error)
-	Explore(context.Context, *connect.Request[uiv1.ExploreRequest]) (*connect.Response[uiv1.ExploreResponse], error)
+	GetStatus(context.Context, *uiv1.GetStatusRequest) (*uiv1.GetStatusResponse, error)
+	Search(context.Context, *uiv1.SearchRequest) (*uiv1.SearchResponse, error)
+	Files(context.Context, *uiv1.FilesRequest) (*uiv1.FilesResponse, error)
+	Callers(context.Context, *uiv1.CallersRequest) (*uiv1.CallersResponse, error)
+	Callees(context.Context, *uiv1.CalleesRequest) (*uiv1.CalleesResponse, error)
+	Impact(context.Context, *uiv1.ImpactRequest) (*uiv1.ImpactResponse, error)
+	Affected(context.Context, *uiv1.AffectedRequest) (*uiv1.AffectedResponse, error)
+	GetNodeDetail(context.Context, *uiv1.GetNodeDetailRequest) (*uiv1.GetNodeDetailResponse, error)
+	Explore(context.Context, *uiv1.ExploreRequest) (*uiv1.ExploreResponse, error)
 	// GetPermalink is plan 03-05's tenth rpc (D-06): it turns a repo-relative
 	// path and an optional line/end_line anchor into a GitHub blob URL
 	// pinned to the commit the index was built at. Read-only: it performs
@@ -429,7 +351,7 @@ type UIServiceHandler interface {
 	// is confined by the SAME gate GetNodeDetailRequest.file uses
 	// ((*query.Engine).ValidateRepoRelativePath, SRV-05) — no second
 	// confinement implementation.
-	GetPermalink(context.Context, *connect.Request[uiv1.GetPermalinkRequest]) (*connect.Response[uiv1.GetPermalinkResponse], error)
+	GetPermalink(context.Context, *uiv1.GetPermalinkRequest) (*uiv1.GetPermalinkResponse, error)
 	// GetHealth is plan 04-03's eleventh rpc (D-01): it projects
 	// internal/query.StatusResult's richer per-language file counts,
 	// per-kind node/edge counts, pending-change tallies, index-health
@@ -442,7 +364,7 @@ type UIServiceHandler interface {
 	// rpc's response shape, rather than GetStatusResponse, is D-02. Read-
 	// only and additive per D-02a — it performs no network operation and
 	// mutates nothing (SRV-03).
-	GetHealth(context.Context, *connect.Request[uiv1.GetHealthRequest]) (*connect.Response[uiv1.GetHealthResponse], error)
+	GetHealth(context.Context, *uiv1.GetHealthRequest) (*uiv1.GetHealthResponse, error)
 	// FileGraph is plan 05-02's twelfth rpc (ENG-03/GRF-02/GRF-04): it
 	// projects internal/query.Engine.FileGraph()'s file-granularity
 	// dependency rollup onto the wire for the /graph view — every file
@@ -456,7 +378,7 @@ type UIServiceHandler interface {
 	// renderer GRF-01 selects — this is what protects GRF-05's swappable
 	// seam. Read-only and additive per D-02a — it performs no network
 	// operation and mutates nothing (SRV-03).
-	FileGraph(context.Context, *connect.Request[uiv1.FileGraphRequest]) (*connect.Response[uiv1.FileGraphResponse], error)
+	FileGraph(context.Context, *uiv1.FileGraphRequest) (*uiv1.FileGraphResponse, error)
 	// FileSymbols is plan 05-06's thirteenth rpc (GRF-03): it projects
 	// internal/query.Engine.FileSymbols's per-file symbol enumeration onto
 	// the wire — ordered, capped and counted. It exists SEPARATELY from
@@ -470,7 +392,7 @@ type UIServiceHandler interface {
 	// SRV-05) — no second confinement implementation. Read-only and
 	// additive per D-02a — it performs no network operation and mutates
 	// nothing (SRV-03).
-	FileSymbols(context.Context, *connect.Request[uiv1.FileSymbolsRequest]) (*connect.Response[uiv1.FileSymbolsResponse], error)
+	FileSymbols(context.Context, *uiv1.FileSymbolsRequest) (*uiv1.FileSymbolsResponse, error)
 	// WatchGraph is this service's fourteenth rpc (RPC-04): the service's
 	// FIRST streaming method. It is a server-streaming rpc that pushes one
 	// WatchGraphEvent every time the store's authoritative change signal
@@ -483,7 +405,7 @@ type UIServiceHandler interface {
 	// name was chosen and verified CLEAN against the live mutatingVerbs
 	// fixture before being written here — WatchIndex, IndexEvents,
 	// StreamIndex and LiveUpdates were all rejected by that same fixture.
-	WatchGraph(context.Context, *connect.Request[uiv1.WatchGraphRequest], *connect.ServerStream[uiv1.WatchGraphEvent]) error
+	WatchGraph(context.Context, *uiv1.WatchGraphRequest, UIServiceWatchGraphServerStream) error
 	// GetEditorLink is plan 09-01's fifteenth rpc (D-05): it turns a
 	// repo-relative path plus an optional line/col into an editor URI
 	// built from a {path}/{line}/{col} template. It is a NEW rpc rather
@@ -497,7 +419,7 @@ type UIServiceHandler interface {
 	// (*query.Engine).ValidateRepoRelativePath gate GetNodeDetail,
 	// GetPermalink and FileSymbols already use (SRV-05) — no second
 	// confinement implementation.
-	GetEditorLink(context.Context, *connect.Request[uiv1.GetEditorLinkRequest]) (*connect.Response[uiv1.GetEditorLinkResponse], error)
+	GetEditorLink(context.Context, *uiv1.GetEditorLinkRequest) (*uiv1.GetEditorLinkResponse, error)
 	// GetCoverage is plan 10-01's sixteenth rpc (Phase 10 HLT-05/HLT-06,
 	// D-10): it pages the per-file coverage-gap row list (extraction
 	// failures and pre-extraction exclusions) that GetHealthResponse.coverage
@@ -507,215 +429,432 @@ type UIServiceHandler interface {
 	// against the live mutatingVerbs fixture before being written here
 	// (no "Index", the exact trap GetIndexHealth/WatchIndex/IndexEvents/
 	// StreamIndex were each rejected for).
-	GetCoverage(context.Context, *connect.Request[uiv1.GetCoverageRequest]) (*connect.Response[uiv1.GetCoverageResponse], error)
+	GetCoverage(context.Context, *uiv1.GetCoverageRequest) (*uiv1.GetCoverageResponse, error)
 }
 
-// NewUIServiceHandler builds an HTTP handler from the service implementation. It returns the path
-// on which to mount the handler and the handler itself.
-//
-// By default, handlers support the Connect, gRPC, and gRPC-Web protocols with the binary Protobuf
-// and JSON codecs. They also support gzip compression.
-func NewUIServiceHandler(svc UIServiceHandler, opts ...connect.HandlerOption) (string, http.Handler) {
-	uIServiceMethods := uiv1.File_internal_uiproto_uiv1_ui_proto.Services().ByName("UIService").Methods()
-	uIServiceGetStatusHandler := connect.NewUnaryHandler(
-		UIServiceGetStatusProcedure,
-		svc.GetStatus,
-		connect.WithSchema(uIServiceMethods.ByName("GetStatus")),
-		connect.WithHandlerOptions(opts...),
+// RegisterUIServiceHandler registers svc as the codegraph.ui.v1.UIService implementation on server.
+func RegisterUIServiceHandler(server *connect.Server, svc UIServiceHandler) {
+	adapter := uIServiceHandler{svc: svc}
+	server.Register(
+		connect.Method{Spec: uIServiceGetStatusSpec(), Handler: adapter.getStatus},
+		connect.Method{Spec: uIServiceSearchSpec(), Handler: adapter.search},
+		connect.Method{Spec: uIServiceFilesSpec(), Handler: adapter.files},
+		connect.Method{Spec: uIServiceCallersSpec(), Handler: adapter.callers},
+		connect.Method{Spec: uIServiceCalleesSpec(), Handler: adapter.callees},
+		connect.Method{Spec: uIServiceImpactSpec(), Handler: adapter.impact},
+		connect.Method{Spec: uIServiceAffectedSpec(), Handler: adapter.affected},
+		connect.Method{Spec: uIServiceGetNodeDetailSpec(), Handler: adapter.getNodeDetail},
+		connect.Method{Spec: uIServiceExploreSpec(), Handler: adapter.explore},
+		connect.Method{Spec: uIServiceGetPermalinkSpec(), Handler: adapter.getPermalink},
+		connect.Method{Spec: uIServiceGetHealthSpec(), Handler: adapter.getHealth},
+		connect.Method{Spec: uIServiceFileGraphSpec(), Handler: adapter.fileGraph},
+		connect.Method{Spec: uIServiceFileSymbolsSpec(), Handler: adapter.fileSymbols},
+		connect.Method{Spec: uIServiceWatchGraphSpec(), Handler: adapter.watchGraph},
+		connect.Method{Spec: uIServiceGetEditorLinkSpec(), Handler: adapter.getEditorLink},
+		connect.Method{Spec: uIServiceGetCoverageSpec(), Handler: adapter.getCoverage},
 	)
-	uIServiceSearchHandler := connect.NewUnaryHandler(
-		UIServiceSearchProcedure,
-		svc.Search,
-		connect.WithSchema(uIServiceMethods.ByName("Search")),
-		connect.WithHandlerOptions(opts...),
-	)
-	uIServiceFilesHandler := connect.NewUnaryHandler(
-		UIServiceFilesProcedure,
-		svc.Files,
-		connect.WithSchema(uIServiceMethods.ByName("Files")),
-		connect.WithHandlerOptions(opts...),
-	)
-	uIServiceCallersHandler := connect.NewUnaryHandler(
-		UIServiceCallersProcedure,
-		svc.Callers,
-		connect.WithSchema(uIServiceMethods.ByName("Callers")),
-		connect.WithHandlerOptions(opts...),
-	)
-	uIServiceCalleesHandler := connect.NewUnaryHandler(
-		UIServiceCalleesProcedure,
-		svc.Callees,
-		connect.WithSchema(uIServiceMethods.ByName("Callees")),
-		connect.WithHandlerOptions(opts...),
-	)
-	uIServiceImpactHandler := connect.NewUnaryHandler(
-		UIServiceImpactProcedure,
-		svc.Impact,
-		connect.WithSchema(uIServiceMethods.ByName("Impact")),
-		connect.WithHandlerOptions(opts...),
-	)
-	uIServiceAffectedHandler := connect.NewUnaryHandler(
-		UIServiceAffectedProcedure,
-		svc.Affected,
-		connect.WithSchema(uIServiceMethods.ByName("Affected")),
-		connect.WithHandlerOptions(opts...),
-	)
-	uIServiceGetNodeDetailHandler := connect.NewUnaryHandler(
-		UIServiceGetNodeDetailProcedure,
-		svc.GetNodeDetail,
-		connect.WithSchema(uIServiceMethods.ByName("GetNodeDetail")),
-		connect.WithHandlerOptions(opts...),
-	)
-	uIServiceExploreHandler := connect.NewUnaryHandler(
-		UIServiceExploreProcedure,
-		svc.Explore,
-		connect.WithSchema(uIServiceMethods.ByName("Explore")),
-		connect.WithHandlerOptions(opts...),
-	)
-	uIServiceGetPermalinkHandler := connect.NewUnaryHandler(
-		UIServiceGetPermalinkProcedure,
-		svc.GetPermalink,
-		connect.WithSchema(uIServiceMethods.ByName("GetPermalink")),
-		connect.WithHandlerOptions(opts...),
-	)
-	uIServiceGetHealthHandler := connect.NewUnaryHandler(
-		UIServiceGetHealthProcedure,
-		svc.GetHealth,
-		connect.WithSchema(uIServiceMethods.ByName("GetHealth")),
-		connect.WithHandlerOptions(opts...),
-	)
-	uIServiceFileGraphHandler := connect.NewUnaryHandler(
-		UIServiceFileGraphProcedure,
-		svc.FileGraph,
-		connect.WithSchema(uIServiceMethods.ByName("FileGraph")),
-		connect.WithHandlerOptions(opts...),
-	)
-	uIServiceFileSymbolsHandler := connect.NewUnaryHandler(
-		UIServiceFileSymbolsProcedure,
-		svc.FileSymbols,
-		connect.WithSchema(uIServiceMethods.ByName("FileSymbols")),
-		connect.WithHandlerOptions(opts...),
-	)
-	uIServiceWatchGraphHandler := connect.NewServerStreamHandler(
-		UIServiceWatchGraphProcedure,
-		svc.WatchGraph,
-		connect.WithSchema(uIServiceMethods.ByName("WatchGraph")),
-		connect.WithHandlerOptions(opts...),
-	)
-	uIServiceGetEditorLinkHandler := connect.NewUnaryHandler(
-		UIServiceGetEditorLinkProcedure,
-		svc.GetEditorLink,
-		connect.WithSchema(uIServiceMethods.ByName("GetEditorLink")),
-		connect.WithHandlerOptions(opts...),
-	)
-	uIServiceGetCoverageHandler := connect.NewUnaryHandler(
-		UIServiceGetCoverageProcedure,
-		svc.GetCoverage,
-		connect.WithSchema(uIServiceMethods.ByName("GetCoverage")),
-		connect.WithHandlerOptions(opts...),
-	)
-	return "/codegraph.ui.v1.UIService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case UIServiceGetStatusProcedure:
-			uIServiceGetStatusHandler.ServeHTTP(w, r)
-		case UIServiceSearchProcedure:
-			uIServiceSearchHandler.ServeHTTP(w, r)
-		case UIServiceFilesProcedure:
-			uIServiceFilesHandler.ServeHTTP(w, r)
-		case UIServiceCallersProcedure:
-			uIServiceCallersHandler.ServeHTTP(w, r)
-		case UIServiceCalleesProcedure:
-			uIServiceCalleesHandler.ServeHTTP(w, r)
-		case UIServiceImpactProcedure:
-			uIServiceImpactHandler.ServeHTTP(w, r)
-		case UIServiceAffectedProcedure:
-			uIServiceAffectedHandler.ServeHTTP(w, r)
-		case UIServiceGetNodeDetailProcedure:
-			uIServiceGetNodeDetailHandler.ServeHTTP(w, r)
-		case UIServiceExploreProcedure:
-			uIServiceExploreHandler.ServeHTTP(w, r)
-		case UIServiceGetPermalinkProcedure:
-			uIServiceGetPermalinkHandler.ServeHTTP(w, r)
-		case UIServiceGetHealthProcedure:
-			uIServiceGetHealthHandler.ServeHTTP(w, r)
-		case UIServiceFileGraphProcedure:
-			uIServiceFileGraphHandler.ServeHTTP(w, r)
-		case UIServiceFileSymbolsProcedure:
-			uIServiceFileSymbolsHandler.ServeHTTP(w, r)
-		case UIServiceWatchGraphProcedure:
-			uIServiceWatchGraphHandler.ServeHTTP(w, r)
-		case UIServiceGetEditorLinkProcedure:
-			uIServiceGetEditorLinkHandler.ServeHTTP(w, r)
-		case UIServiceGetCoverageProcedure:
-			uIServiceGetCoverageHandler.ServeHTTP(w, r)
-		default:
-			http.NotFound(w, r)
-		}
-	})
+}
+
+// UIServiceWatchGraphServerStream is the server stream for the UIService's WatchGraph RPC.
+type UIServiceWatchGraphServerStream struct {
+	stream connect.ServerStream
+}
+
+// SendHeaders flushes the response headers without a message. The first Send does this implicitly.
+func (s UIServiceWatchGraphServerStream) SendHeaders() error {
+	return s.stream.SendHeaders()
+}
+
+// Send sends a response message to the client.
+func (s UIServiceWatchGraphServerStream) Send(res *uiv1.WatchGraphEvent) error {
+	return s.stream.Send(res)
 }
 
 // UnimplementedUIServiceHandler returns CodeUnimplemented from all methods.
 type UnimplementedUIServiceHandler struct{}
 
-func (UnimplementedUIServiceHandler) GetStatus(context.Context, *connect.Request[uiv1.GetStatusRequest]) (*connect.Response[uiv1.GetStatusResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("codegraph.ui.v1.UIService.GetStatus is not implemented"))
+func (UnimplementedUIServiceHandler) GetStatus(context.Context, *uiv1.GetStatusRequest) (*uiv1.GetStatusResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "codegraph.ui.v1.UIService.GetStatus is not implemented")
 }
 
-func (UnimplementedUIServiceHandler) Search(context.Context, *connect.Request[uiv1.SearchRequest]) (*connect.Response[uiv1.SearchResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("codegraph.ui.v1.UIService.Search is not implemented"))
+func (UnimplementedUIServiceHandler) Search(context.Context, *uiv1.SearchRequest) (*uiv1.SearchResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "codegraph.ui.v1.UIService.Search is not implemented")
 }
 
-func (UnimplementedUIServiceHandler) Files(context.Context, *connect.Request[uiv1.FilesRequest]) (*connect.Response[uiv1.FilesResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("codegraph.ui.v1.UIService.Files is not implemented"))
+func (UnimplementedUIServiceHandler) Files(context.Context, *uiv1.FilesRequest) (*uiv1.FilesResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "codegraph.ui.v1.UIService.Files is not implemented")
 }
 
-func (UnimplementedUIServiceHandler) Callers(context.Context, *connect.Request[uiv1.CallersRequest]) (*connect.Response[uiv1.CallersResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("codegraph.ui.v1.UIService.Callers is not implemented"))
+func (UnimplementedUIServiceHandler) Callers(context.Context, *uiv1.CallersRequest) (*uiv1.CallersResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "codegraph.ui.v1.UIService.Callers is not implemented")
 }
 
-func (UnimplementedUIServiceHandler) Callees(context.Context, *connect.Request[uiv1.CalleesRequest]) (*connect.Response[uiv1.CalleesResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("codegraph.ui.v1.UIService.Callees is not implemented"))
+func (UnimplementedUIServiceHandler) Callees(context.Context, *uiv1.CalleesRequest) (*uiv1.CalleesResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "codegraph.ui.v1.UIService.Callees is not implemented")
 }
 
-func (UnimplementedUIServiceHandler) Impact(context.Context, *connect.Request[uiv1.ImpactRequest]) (*connect.Response[uiv1.ImpactResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("codegraph.ui.v1.UIService.Impact is not implemented"))
+func (UnimplementedUIServiceHandler) Impact(context.Context, *uiv1.ImpactRequest) (*uiv1.ImpactResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "codegraph.ui.v1.UIService.Impact is not implemented")
 }
 
-func (UnimplementedUIServiceHandler) Affected(context.Context, *connect.Request[uiv1.AffectedRequest]) (*connect.Response[uiv1.AffectedResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("codegraph.ui.v1.UIService.Affected is not implemented"))
+func (UnimplementedUIServiceHandler) Affected(context.Context, *uiv1.AffectedRequest) (*uiv1.AffectedResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "codegraph.ui.v1.UIService.Affected is not implemented")
 }
 
-func (UnimplementedUIServiceHandler) GetNodeDetail(context.Context, *connect.Request[uiv1.GetNodeDetailRequest]) (*connect.Response[uiv1.GetNodeDetailResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("codegraph.ui.v1.UIService.GetNodeDetail is not implemented"))
+func (UnimplementedUIServiceHandler) GetNodeDetail(context.Context, *uiv1.GetNodeDetailRequest) (*uiv1.GetNodeDetailResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "codegraph.ui.v1.UIService.GetNodeDetail is not implemented")
 }
 
-func (UnimplementedUIServiceHandler) Explore(context.Context, *connect.Request[uiv1.ExploreRequest]) (*connect.Response[uiv1.ExploreResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("codegraph.ui.v1.UIService.Explore is not implemented"))
+func (UnimplementedUIServiceHandler) Explore(context.Context, *uiv1.ExploreRequest) (*uiv1.ExploreResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "codegraph.ui.v1.UIService.Explore is not implemented")
 }
 
-func (UnimplementedUIServiceHandler) GetPermalink(context.Context, *connect.Request[uiv1.GetPermalinkRequest]) (*connect.Response[uiv1.GetPermalinkResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("codegraph.ui.v1.UIService.GetPermalink is not implemented"))
+func (UnimplementedUIServiceHandler) GetPermalink(context.Context, *uiv1.GetPermalinkRequest) (*uiv1.GetPermalinkResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "codegraph.ui.v1.UIService.GetPermalink is not implemented")
 }
 
-func (UnimplementedUIServiceHandler) GetHealth(context.Context, *connect.Request[uiv1.GetHealthRequest]) (*connect.Response[uiv1.GetHealthResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("codegraph.ui.v1.UIService.GetHealth is not implemented"))
+func (UnimplementedUIServiceHandler) GetHealth(context.Context, *uiv1.GetHealthRequest) (*uiv1.GetHealthResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "codegraph.ui.v1.UIService.GetHealth is not implemented")
 }
 
-func (UnimplementedUIServiceHandler) FileGraph(context.Context, *connect.Request[uiv1.FileGraphRequest]) (*connect.Response[uiv1.FileGraphResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("codegraph.ui.v1.UIService.FileGraph is not implemented"))
+func (UnimplementedUIServiceHandler) FileGraph(context.Context, *uiv1.FileGraphRequest) (*uiv1.FileGraphResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "codegraph.ui.v1.UIService.FileGraph is not implemented")
 }
 
-func (UnimplementedUIServiceHandler) FileSymbols(context.Context, *connect.Request[uiv1.FileSymbolsRequest]) (*connect.Response[uiv1.FileSymbolsResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("codegraph.ui.v1.UIService.FileSymbols is not implemented"))
+func (UnimplementedUIServiceHandler) FileSymbols(context.Context, *uiv1.FileSymbolsRequest) (*uiv1.FileSymbolsResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "codegraph.ui.v1.UIService.FileSymbols is not implemented")
 }
 
-func (UnimplementedUIServiceHandler) WatchGraph(context.Context, *connect.Request[uiv1.WatchGraphRequest], *connect.ServerStream[uiv1.WatchGraphEvent]) error {
-	return connect.NewError(connect.CodeUnimplemented, errors.New("codegraph.ui.v1.UIService.WatchGraph is not implemented"))
+func (UnimplementedUIServiceHandler) WatchGraph(context.Context, *uiv1.WatchGraphRequest, UIServiceWatchGraphServerStream) error {
+	return connect.NewError(connect.CodeUnimplemented, "codegraph.ui.v1.UIService.WatchGraph is not implemented")
 }
 
-func (UnimplementedUIServiceHandler) GetEditorLink(context.Context, *connect.Request[uiv1.GetEditorLinkRequest]) (*connect.Response[uiv1.GetEditorLinkResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("codegraph.ui.v1.UIService.GetEditorLink is not implemented"))
+func (UnimplementedUIServiceHandler) GetEditorLink(context.Context, *uiv1.GetEditorLinkRequest) (*uiv1.GetEditorLinkResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "codegraph.ui.v1.UIService.GetEditorLink is not implemented")
 }
 
-func (UnimplementedUIServiceHandler) GetCoverage(context.Context, *connect.Request[uiv1.GetCoverageRequest]) (*connect.Response[uiv1.GetCoverageResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("codegraph.ui.v1.UIService.GetCoverage is not implemented"))
+func (UnimplementedUIServiceHandler) GetCoverage(context.Context, *uiv1.GetCoverageRequest) (*uiv1.GetCoverageResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "codegraph.ui.v1.UIService.GetCoverage is not implemented")
+}
+
+type uIServiceClient struct {
+	client *connect.Client
+}
+
+func (c *uIServiceClient) GetStatus(ctx context.Context, req *uiv1.GetStatusRequest) (*uiv1.GetStatusResponse, error) {
+	var res uiv1.GetStatusResponse
+	if err := c.client.CallUnary(ctx, uIServiceGetStatusSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *uIServiceClient) Search(ctx context.Context, req *uiv1.SearchRequest) (*uiv1.SearchResponse, error) {
+	var res uiv1.SearchResponse
+	if err := c.client.CallUnary(ctx, uIServiceSearchSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *uIServiceClient) Files(ctx context.Context, req *uiv1.FilesRequest) (*uiv1.FilesResponse, error) {
+	var res uiv1.FilesResponse
+	if err := c.client.CallUnary(ctx, uIServiceFilesSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *uIServiceClient) Callers(ctx context.Context, req *uiv1.CallersRequest) (*uiv1.CallersResponse, error) {
+	var res uiv1.CallersResponse
+	if err := c.client.CallUnary(ctx, uIServiceCallersSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *uIServiceClient) Callees(ctx context.Context, req *uiv1.CalleesRequest) (*uiv1.CalleesResponse, error) {
+	var res uiv1.CalleesResponse
+	if err := c.client.CallUnary(ctx, uIServiceCalleesSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *uIServiceClient) Impact(ctx context.Context, req *uiv1.ImpactRequest) (*uiv1.ImpactResponse, error) {
+	var res uiv1.ImpactResponse
+	if err := c.client.CallUnary(ctx, uIServiceImpactSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *uIServiceClient) Affected(ctx context.Context, req *uiv1.AffectedRequest) (*uiv1.AffectedResponse, error) {
+	var res uiv1.AffectedResponse
+	if err := c.client.CallUnary(ctx, uIServiceAffectedSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *uIServiceClient) GetNodeDetail(ctx context.Context, req *uiv1.GetNodeDetailRequest) (*uiv1.GetNodeDetailResponse, error) {
+	var res uiv1.GetNodeDetailResponse
+	if err := c.client.CallUnary(ctx, uIServiceGetNodeDetailSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *uIServiceClient) Explore(ctx context.Context, req *uiv1.ExploreRequest) (*uiv1.ExploreResponse, error) {
+	var res uiv1.ExploreResponse
+	if err := c.client.CallUnary(ctx, uIServiceExploreSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *uIServiceClient) GetPermalink(ctx context.Context, req *uiv1.GetPermalinkRequest) (*uiv1.GetPermalinkResponse, error) {
+	var res uiv1.GetPermalinkResponse
+	if err := c.client.CallUnary(ctx, uIServiceGetPermalinkSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *uIServiceClient) GetHealth(ctx context.Context, req *uiv1.GetHealthRequest) (*uiv1.GetHealthResponse, error) {
+	var res uiv1.GetHealthResponse
+	if err := c.client.CallUnary(ctx, uIServiceGetHealthSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *uIServiceClient) FileGraph(ctx context.Context, req *uiv1.FileGraphRequest) (*uiv1.FileGraphResponse, error) {
+	var res uiv1.FileGraphResponse
+	if err := c.client.CallUnary(ctx, uIServiceFileGraphSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *uIServiceClient) FileSymbols(ctx context.Context, req *uiv1.FileSymbolsRequest) (*uiv1.FileSymbolsResponse, error) {
+	var res uiv1.FileSymbolsResponse
+	if err := c.client.CallUnary(ctx, uIServiceFileSymbolsSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *uIServiceClient) WatchGraph(ctx context.Context, req *uiv1.WatchGraphRequest) (UIServiceWatchGraphClientStream, error) {
+	stream, err := c.client.CallServerStream(ctx, uIServiceWatchGraphSpec(), req)
+	if err != nil {
+		return UIServiceWatchGraphClientStream{}, err
+	}
+	return UIServiceWatchGraphClientStream{stream: stream}, nil
+}
+
+func (c *uIServiceClient) GetEditorLink(ctx context.Context, req *uiv1.GetEditorLinkRequest) (*uiv1.GetEditorLinkResponse, error) {
+	var res uiv1.GetEditorLinkResponse
+	if err := c.client.CallUnary(ctx, uIServiceGetEditorLinkSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *uIServiceClient) GetCoverage(ctx context.Context, req *uiv1.GetCoverageRequest) (*uiv1.GetCoverageResponse, error) {
+	var res uiv1.GetCoverageResponse
+	if err := c.client.CallUnary(ctx, uIServiceGetCoverageSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+type uIServiceHandler struct{ svc UIServiceHandler }
+
+func (h uIServiceHandler) getStatus(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req uiv1.GetStatusRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.GetStatus(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h uIServiceHandler) search(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req uiv1.SearchRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.Search(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h uIServiceHandler) files(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req uiv1.FilesRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.Files(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h uIServiceHandler) callers(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req uiv1.CallersRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.Callers(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h uIServiceHandler) callees(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req uiv1.CalleesRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.Callees(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h uIServiceHandler) impact(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req uiv1.ImpactRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.Impact(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h uIServiceHandler) affected(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req uiv1.AffectedRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.Affected(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h uIServiceHandler) getNodeDetail(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req uiv1.GetNodeDetailRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.GetNodeDetail(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h uIServiceHandler) explore(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req uiv1.ExploreRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.Explore(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h uIServiceHandler) getPermalink(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req uiv1.GetPermalinkRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.GetPermalink(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h uIServiceHandler) getHealth(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req uiv1.GetHealthRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.GetHealth(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h uIServiceHandler) fileGraph(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req uiv1.FileGraphRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.FileGraph(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h uIServiceHandler) fileSymbols(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req uiv1.FileSymbolsRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.FileSymbols(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h uIServiceHandler) watchGraph(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req uiv1.WatchGraphRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	return h.svc.WatchGraph(ctx, &req, UIServiceWatchGraphServerStream{stream: stream})
+}
+
+func (h uIServiceHandler) getEditorLink(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req uiv1.GetEditorLinkRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.GetEditorLink(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h uIServiceHandler) getCoverage(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req uiv1.GetCoverageRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.GetCoverage(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
 }

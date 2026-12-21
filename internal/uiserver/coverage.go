@@ -3,8 +3,6 @@ package uiserver
 import (
 	"context"
 
-	"connectrpc.com/connect"
-
 	"github.com/seanb4t/codegraph-go/internal/query"
 	"github.com/seanb4t/codegraph-go/internal/schema"
 	uiv1 "github.com/seanb4t/codegraph-go/internal/uiproto/uiv1"
@@ -74,13 +72,13 @@ func coveragePageToProto(p query.CoveragePage) *uiv1.GetCoverageResponse {
 // the shared mapEngineError translation, unwrapped from inside the
 // closure exactly as FileSymbols/GetNodeDetail/GetPermalink do it —
 // no second mapping is added here.
-func (s *uiService) GetCoverage(ctx context.Context, req *connect.Request[uiv1.GetCoverageRequest]) (*connect.Response[uiv1.GetCoverageResponse], error) {
+func (s *uiService) GetCoverage(ctx context.Context, req *uiv1.GetCoverageRequest) (*uiv1.GetCoverageResponse, error) {
 	var resp *uiv1.GetCoverageResponse
 	err := withEngine(ctx, s.repoPath, func(eng *query.Engine) error {
 		page, err := eng.CoverageRows(query.CoverageRowsOptions{
-			PageSize:  int(req.Msg.GetPageSize()),
-			PageToken: req.Msg.GetPageToken(),
-			Reason:    schema.ExclusionReason(req.Msg.GetReason()),
+			PageSize:  int(req.GetPageSize()),
+			PageToken: req.GetPageToken(),
+			Reason:    schema.ExclusionReason(req.GetReason()),
 		})
 		if err != nil {
 			return err
@@ -91,5 +89,5 @@ func (s *uiService) GetCoverage(ctx context.Context, req *connect.Request[uiv1.G
 	if err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(resp), nil
+	return resp, nil
 }
