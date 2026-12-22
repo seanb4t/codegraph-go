@@ -2,6 +2,11 @@
 
 **Measured on:** 2026-08-05
 
+> **Dated record.** This audit is not kept current. At the time of the audit
+> the server exposed only `codegraph_explore` unless `CODEGRAPH_MCP_TOOLS`
+> named more tools. The server now exposes all eight tools by default, and
+> `CODEGRAPH_MCP_TOOLS` narrows them.
+
 **Method:** proxying capture shim (`tools/mcpaudit`, D-09). For each roster
 client already installed on this machine, the client's own MCP configuration
 was rewritten, one client at a time, to invoke `tools/mcpaudit -real
