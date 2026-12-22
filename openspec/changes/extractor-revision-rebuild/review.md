@@ -68,7 +68,7 @@ None.
 
 | id | first | last | severity | scope | consequence | location | disposition | basis | fixed_after | override | judge | claim |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
-| R-1 | 1 | 1 | blocker | in-change | unmet-requirement | ["artifact",["review","spec-check"],"citation design.md `golang.org/x/mod/modfile` ## Reuse cites a path that does not exist; mark it (new) or (removed)"] |  |  |  |  |  | spec_check.py: citation design.md `golang.org/x/mod/modfile` ## Reuse cites a path that does not exist; mark it (new) or (removed) |
+| R-1 | 1 | 1 | blocker | in-change | unmet-requirement | ["artifact",["review","spec-check"],"citation design.md `golang.org/x/mod/modfile` ## Reuse cites a path that does not exist; mark it (new) or (removed)"] | fixed | 3f9208c891a429e9c8908dacaadb417408f03b4e | 1 |  |  | spec_check.py: citation design.md `golang.org/x/mod/modfile` ## Reuse cites a path that does not exist; mark it (new) or (removed) |
 
 ## Reviewed files
 
