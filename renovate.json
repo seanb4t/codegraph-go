@@ -3,13 +3,12 @@
   "extends": [
     "config:recommended"
   ],
-  "dependencyDashboardLabels": [
-    "dependency-dashboard"
-  ],
-  "prBodyNotes": [
-    "<!-- pr-issue-exempt: Renovate dependency update -->",
-    "<!-- pr-template-exempt: Renovate dependency update -->"
-  ],
+  "dependencyDashboard": {
+    "labels": [
+      "dependency-dashboard"
+    ]
+  },
+  "prHeader": "<!-- pr-issue-exempt: Renovate dependency update -->\n<!-- pr-template-exempt: Renovate dependency update -->",
   "packageRules": [
     {
       "description": "tree-sitter-c-sharp 0.25.0 stops parsing the #else branch of a conditional (it becomes opaque text), so the C# extractor loses the second declaration. Hold below 0.25.0 until the extractor reads conditional blocks the new way.",
