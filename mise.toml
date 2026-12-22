@@ -29,7 +29,7 @@ syft = "1.58.0"
 # The linux cross-compile C toolchain (`zig cc`); linux-cross-canary.yml proves this version.
 zig = "0.15.2"
 # hk.pkl imports the hk package at the same version.
-hk = "2.17.0"
+hk = "2.18.0"
 # `openspec update` writes the /opsx:* commands and openspec-* skills for the CLI version that
 # runs it. Run it after a bump and commit what it writes.
 "npm:@fission-ai/openspec" = "2.4.1"
