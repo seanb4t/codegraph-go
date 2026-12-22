@@ -4,7 +4,7 @@
 
 ### Requirement: A call through a field or a variable of another declaration resolves through its recorded type
 
-In Go, TypeScript, JavaScript and Java, the indexer SHALL use the recorded type of the declaration for these receivers of a call: a field of a value whose type is known, a variable of a module, a static field named through its class, and a chain of these. The declaration SHALL count in each file of the index. In Go, a variable of another package that the file imports SHALL count. A receiver whose field or variable the index does not hold SHALL stay unresolved.
+In Go, TypeScript, JavaScript and Java, the indexer SHALL use the recorded type of the declaration for these receivers of a call: a field of a value whose type is known, a variable of a module, a static field named through its class, and a chain of these. The declaration SHALL count in each file of the index. In Go, TypeScript and JavaScript, a variable of another module that the file imports SHALL count. A receiver whose field or variable the index does not hold SHALL stay unresolved.
 
 #### Scenario: A Go field of a struct that another file declares
 
@@ -51,10 +51,15 @@ In Go, TypeScript, JavaScript and Java, the indexer SHALL use the recorded type 
 - **WHEN** a Java class `Holder` declares `static Counter typed`, and a method of another class of the package calls `Holder.typed.bump(1)`
 - **THEN** the call's edge targets `Counter.bump(int)`
 
-#### Scenario: A field whose type the index does not hold
+#### Scenario: A TypeScript static field through its class
 
-- **WHEN** a Go struct declares a field `mu sync.Mutex`, and a function calls `d.mu.Lock()` on a parameter of that struct type
-- **THEN** the call stays unresolved
+- **WHEN** `holder.ts` exports `class Holder { static typed: Counter }`, and `use.ts` imports `Holder` and declares `function staticCall() { Holder.typed.bump(1) }`
+- **THEN** the call's edge targets `Counter.bump`
+
+#### Scenario: A TypeScript variable that the file imports
+
+- **WHEN** `vars.ts` exports `const typed: Counter = make()`, and `use.ts` imports `typed` and declares `function importedCall() { typed.bump(1) }`
+- **THEN** the call's edge targets `Counter.bump`
 
 #### Scenario: A value with no such field
 
@@ -66,6 +71,25 @@ In Go, TypeScript, JavaScript and Java, the indexer SHALL use the recorded type 
 - **WHEN** `a.go` declares `var pool = NewPool()`, and `b.go` of the same package calls `pool.Get()`
 - **THEN** the call stays unresolved
 
+### Requirement: A recorded type resolves only where its node says
+
+For the receiver of a call, the indexer SHALL look for the recorded type of a field or a variable only in the module that its node records. A type of the same name in the module of the calling file SHALL NOT count. A variable with more than one declaration in its module SHALL resolve as a read of that name resolves.
+
+#### Scenario: A library type beside a type of the same name
+
+- **WHEN** package `db` declares `type DB struct { mu sync.Mutex }`, package `tool` declares `type Mutex struct{}` with `func (m *Mutex) Lock()`, and a function of package `tool` calls `d.mu.Lock()` on a parameter `d *db.DB`
+- **THEN** the call stays unresolved, and no edge targets the `Lock` of package `tool`
+
+#### Scenario: A field whose type the index does not hold
+
+- **WHEN** a Go struct declares a field `mu sync.Mutex`, and a function calls `d.mu.Lock()` on a parameter of that struct type
+- **THEN** the call stays unresolved
+
+#### Scenario: A Go variable that two files declare
+
+- **WHEN** `counter_linux.go` and `counter_darwin.go` of one package each declare `var counter *Set`, and `use.go` of the package declares `func varCall() { counter.Inc(1) }`
+- **THEN** the call's edge targets `Set.Inc`
+
 ### Requirement: A field that a supertype supplies counts for a receiver
 
 For the receiver of a call, a field that an embedded Go struct promotes SHALL count as a field of the outer struct. In TypeScript, JavaScript and Java, a field that a superclass declares and that the subclass can reach SHALL count as a field of the subclass.
@@ -75,19 +99,48 @@ For the receiver of a call, a field that an embedded Go struct promotes SHALL co
 - **WHEN** `type Base struct { set *Set }` and `type DB struct { Base }` are declared in one file, and another file of the package calls `d.set.Inc(1)` on a parameter `d *DB`
 - **THEN** the call's edge targets `Set.Inc`
 
+#### Scenario: A chain that names the embedded Go struct
+
+- **WHEN** `type Base struct { set *Set }` and `type DB struct { Base }` are declared in one file, and another file of the package calls `d.Base.set.Inc(1)` on a parameter `d *DB`
+- **THEN** the call's edge targets `Set.Inc`
+
 #### Scenario: A Java field that a superclass declares
 
 - **WHEN** `Base.java` declares `class Base { protected Counter counter; }`, `Holder.java` declares `class Holder extends Base`, and a method of a third class calls `h.counter.bump(1)` on a parameter `Holder h`
 - **THEN** the call's edge targets `Counter.bump(int)`
 
+### Requirement: A local name hides a variable of the module
+
+For the receiver of a call, a name that the body of the function declares SHALL NOT resolve as a variable of the module or as a field. This SHALL hold for each local name. In Go, that includes a named result, the name of a type switch, a name that a `select` case receives and a local constant. In TypeScript and JavaScript, that includes each name of a destructuring pattern. In Java, that includes a pattern variable. A Go named result SHALL give its written type.
+
+#### Scenario: The name of a Go type switch
+
+- **WHEN** a Go package declares `var v *Set`, and a function of the package declares `func pick(x any) { switch v := x.(type) { case *Other: v.Inc(1) } }`
+- **THEN** no edge from that call targets `Set.Inc`
+
+#### Scenario: A Go named result
+
+- **WHEN** a Go package declares `var s *Set`, and a function of the package declares `func build() (s *Other) { s.Inc(1); return }`
+- **THEN** the call's edge targets `Other.Inc`
+
+#### Scenario: A TypeScript destructuring pattern
+
+- **WHEN** a TypeScript file declares `const typed: Counter = make()` and `function local(o) { const { typed } = o; typed.bump(1) }`
+- **THEN** no edge from that call targets `Counter.bump`
+
+#### Scenario: A Java pattern variable
+
+- **WHEN** a Java class `Base` declares `protected Counter c`, and a method of a subclass holds `if (o instanceof Other c) { c.bump(1); }`
+- **THEN** no edge from that call targets `Counter.bump(int)`
+
 ### Requirement: A field or a variable records its type as data
 
-In Go, TypeScript, JavaScript and Java, the node of a field and the node of a variable or a constant of a module SHALL record the type of the declaration as written. For a type that the declaring file imports, the node SHALL also record the module that the import names. The recorded type SHALL NOT change the id of the node.
+In Go, TypeScript, JavaScript and Java, the node of a field and the node of a variable or a constant of a module SHALL record the type of the declaration as written. The node SHALL also record the module where that type resolves: the module that the import names for a type that the declaring file imports, and the module of the declaring file for each other type. The recorded type SHALL NOT change the id of the node.
 
 #### Scenario: A Go field with a pointer type
 
-- **WHEN** a Go struct declares the field `set *Set`
-- **THEN** the node of the field records the type `*Set`
+- **WHEN** a Go file of the package `example.com/m/internal/db` declares a struct with the field `set *Set`
+- **THEN** the node of the field records the type `*Set` and the module `example.com/m/internal/db`
 
 #### Scenario: A Go field with a qualified type
 
@@ -116,7 +169,27 @@ A variable or a field with no written type SHALL record the type of its initiali
 #### Scenario: A Go variable with an initializer
 
 - **WHEN** a Go file declares `var counter = &Set{}`
-- **THEN** the node of `counter` records the type `&Set{}` gives, a pointer to `Set`
+- **THEN** the node of `counter` records the type `*Set`
+
+#### Scenario: A Go variable with `new`
+
+- **WHEN** a Go file declares `var counter = new(Set)`
+- **THEN** the node of `counter` records the type `*Set`
+
+#### Scenario: A Go variable with a composite literal
+
+- **WHEN** a Go file declares `var counter = Set{}`
+- **THEN** the node of `counter` records the type `Set`
+
+#### Scenario: A variable with a literal
+
+- **WHEN** a Go file declares `var limit = 10`
+- **THEN** the node of `limit` records no type
+
+#### Scenario: A TypeScript constant with a type assertion
+
+- **WHEN** a TypeScript file declares `const loose = make() as Counter`
+- **THEN** the node of `loose` records no type
 
 #### Scenario: A variable with a call as its initializer
 
@@ -149,12 +222,22 @@ The indexer SHALL write a field node for each named field of a Go struct type wi
 
 ### Requirement: A call through a field or a variable records a read of it
 
-For each field and each variable that the indexer finds for the receiver of a call through its recorded declaration, the indexer SHALL record a references edge from the caller to it. The edge SHALL NOT depend on the method of the call: a call whose method does not resolve SHALL keep the edges of its receiver. A field or a variable that the indexer does not find SHALL add no references edge.
+For each field and each variable that the receiver of a call names and that the indexer finds, the indexer SHALL record a references edge with the access role read from the caller to it. This SHALL hold for a declaration in the file of the call and for a declaration in another file. The edge SHALL NOT depend on the method of the call: a call whose method does not resolve SHALL keep the edges of its receiver. A field or a variable that the indexer does not find SHALL add no references edge.
 
 #### Scenario: A call through one field
 
 - **WHEN** `use.go` declares `func crossField(d *DB) { d.set.Inc(1) }` and the call resolves to `Set.Inc`
 - **THEN** a references edge goes from `crossField` to the field `DB.set`, and `codegraph references set` lists `crossField`
+
+#### Scenario: The field and the call in one file
+
+- **WHEN** one Go file declares `type DB struct { set *Set }` and `func sameFile(d *DB) { d.set.Inc(1) }`
+- **THEN** a references edge goes from `sameFile` to the field `DB.set`
+
+#### Scenario: A caller that also writes the field
+
+- **WHEN** one function holds `d.set = nil` and `d.set.Inc(1)`
+- **THEN** one references edge goes from the function to the field `DB.set`, with the access role `read_write`
 
 #### Scenario: A chain
 
@@ -229,3 +312,28 @@ After a sync, the call edges and the references edges that come from a receiver 
 
 - **WHEN** `use.go` calls `d.set.Inc(1)`, `types.go` declares `set *Set`, no file declares `Set`, a sync runs, a new file then declares `Set` with the method `Inc`, and a second sync runs
 - **THEN** the call's edge targets `Set.Inc`
+
+#### Scenario: A struct gains an embedded struct of another file
+
+- **WHEN** `use.go` calls `d.set.Inc(1)`, `base.go` declares `type Base struct { set *Set }`, `types.go` declares `type DB struct{}`, a sync runs, `types.go` then changes to `type DB struct { Base }`, and a second sync runs
+- **THEN** the call's edge targets `Set.Inc`
+
+#### Scenario: The type of a field drops the struct with the method
+
+- **WHEN** `use.go` calls `d.set.Inc(1)`, `types.go` declares the field `set *Set`, `set.go` declares `type Set struct { Base }`, `base.go` declares `Base` with the method `Inc`, `set.go` then removes `Base` from `Set`, and a sync runs
+- **THEN** the call has no edge
+
+#### Scenario: The type of a field gains the struct with the method
+
+- **WHEN** `use.go` calls `d.set.Inc(1)`, `types.go` declares the field `set *Set`, `set.go` declares `type Set struct{}`, `base.go` declares `Base` with the method `Inc`, a sync runs, `set.go` then changes to `type Set struct { Base }`, and a second sync runs
+- **THEN** the call's edge targets `Base.Inc`
+
+#### Scenario: A second declaration of a variable is added
+
+- **WHEN** `use.go` calls `counter.Inc(1)`, `a.go` declares `var counter *Set`, a sync runs, a new file `b.go` of the package then declares `var counter *Other`, and a second sync runs
+- **THEN** the call's edges are the edges that a fresh index of the tree gives
+
+#### Scenario: The declaration that a call used is removed
+
+- **WHEN** `use.go` calls `counter.Inc(1)`, `a.go` and `b.go` each declare `var counter *Set`, the file whose variable the call's references edge targets is then deleted, and a sync runs
+- **THEN** the call's edge targets `Set.Inc`, and the call's references edge targets the variable of the other file

@@ -10,13 +10,14 @@ A prototype of the Go part on pebble adds 784 call edges, about 5% of its call e
 
 ## What Changes
 
-- The node of a field and of a variable records its type: the type as written, and the module that the package qualifier of the type names in the declaring file.
+- The node of a field and of a variable records its type: the type as written, and the module where that type resolves.
 - A method call resolves through that type for three new receiver forms: a field of a typed value, a variable of a module or a static field of a class, and a chain of these, such as `d.mu.versions.incrementCompactions()`. The file that declares the field or the variable can be another file than the file with the call. This holds for Go, TypeScript, JavaScript and Java.
 - In Go, a call on an exported variable of another package, `pkg.Var.Method()`, resolves in the same way.
 - A variable with no written type takes the type of one of these initializers: a composite literal, the address of one, `new(T)` or a `new` expression.
 - In Go, a field of a struct type with no name gets a node. `codegraph search` then finds it, under a qualified name such as `DB.mu.versions`. The lookup also finds a field that an embedded struct promotes.
 - In TypeScript, JavaScript and Java, the lookup finds a field that a superclass declares.
-- A call that resolves through a field or a variable also records that its caller reads that field or variable. `codegraph references` on a field or a variable then lists these callers, which it does not list today.
+- A call whose receiver names a field or a variable also records that its caller reads that field or variable, in the file of the declaration and in each other file. `codegraph references` on a field or a variable then lists these callers, which it does not list today.
+- A local name of a function body always hides a variable of the module for the receiver of a call. In Go, a call on a named result resolves through its written type.
 - A sync gives the same call edges as a full index after the type of a field or a variable changes in another file, and after a file adds a field or a variable that a call waits on.
 - The first sync after the upgrade rebuilds each store one time, through the indexer revision of #492.
 
@@ -36,14 +37,14 @@ None.
 
 ### Modified Capabilities
 
-- `graph-index`: new requirements for the new receiver forms, the fields that a supertype supplies, the type that a field or variable node records, the type from an initializer, the node of a field of a Go struct with no name, the read that a call through a field records, and the equality of a sync and a full index for these calls. The requirement `A call through a variable resolves through its declared type` stays as it is.
+- `graph-index`: new requirements for the new receiver forms, the fields that a supertype supplies, the module where a recorded type resolves, the local names that hide a variable, the type that a field or variable node records, the type from an initializer, the node of a field of a Go struct with no name, the read that a call through a field records, and the equality of a sync and a full index for these calls. The requirement `A call through a variable resolves through its declared type` stays as it is.
 
 ## Impact
 
-- `internal/schema`: `Node` gets two fields, the type as written and the module of its qualifier. The change is additive.
+- `internal/schema`: `Node` gets two fields, the type as written and the module where it resolves. The change is additive.
 - `internal/indexer/goextract`, `internal/indexer/tsextract`, `internal/indexer/javaextract`: the type on field and variable nodes, the nodes of nested Go fields, the receiver forms that pass 2 fills, and the reads of the fields and variables of a receiver.
 - `internal/indexer/resolve`: the lookup of the type of a field or a variable, and the wait names of a lookup that fails.
-- `internal/indexer`: no change of the sync rules. The sync uses its rules for references edges and for wait names.
-- `internal/schema/extractor_revision_gen.go`: the indexer revision grows, so each store is rebuilt one time. The implementation depends on the implementation of #492.
+- `internal/indexer`: the owner facts of a sync also cover Go structs, and a sync follows the recorded type of a field or a variable to the files that read it. The other sync rules stay.
+- `internal/schema/extractor_revision_gen.go`: the indexer revision grows, so each store is rebuilt one time. The implementation depends on the implementation of #492 and on the fix of #476.
 - `docs/LANGUAGE-CAPABILITY-MATRIX.md`, `corpora/observations.json`: the new receiver forms and the new counts.
 - No new dependency.

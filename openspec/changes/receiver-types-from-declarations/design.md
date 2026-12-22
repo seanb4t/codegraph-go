@@ -30,9 +30,14 @@ A prototype of the Go part ran on cockroachdb/pebble v2.1.6. `explore.md` holds 
 
 `declared_type` is the type as written, with the pointer, slice and map marks. So a later change can type an element of a field. One exception: for a type that the declaring file imports under another local name, pass 1 writes the name that the module exports, as the TypeScript `receiver` does today for an import.
 
-`declared_type_module` is the module key that the imports of the declaring file give for the head type: for the package qualifier in Go (`manifest` in `*manifest.Set`), and for the type name in a language that imports a type by name. The head type of `[]*T`, `map[K]*T` and `*T` is `T`. With no such import, the field is empty, and the type resolves in the module of the declaring file.
+`declared_type_module` is the module key where the head type resolves. The head type of `[]*T`, `map[K]*T` and `*T` is `T`. For a head type with a package qualifier in Go (`manifest` in `*manifest.Set`), it is the module that the import names. The same holds for a head type that the declaring file imports by name in the other languages. For each other head type, it is the module key of the declaring file, the `ImportPath` of its file result. So a node with a `declared_type` always has a `declared_type_module`, and pass 2 needs no fact about the declaring file.
 
-Alternative: the type text only, resolved through the imports of the calling file. A field of a type from a third package then gets no edge for a caller that lacks the import (F19).
+Pass 2 looks for the head type in that module and in no other (D5). A built-in type such as `int`, and a type of a library such as `sync.Mutex`, are not in the index under that module. They give no type.
+
+Alternatives:
+
+- The type text only, resolved through the imports of the calling file. A field of a type from a third package then gets no edge for a caller that lacks the import (F19).
+- An empty module for a type with no import, resolved in the module of the declaring file. Pass 2 then needs the module of another file, which the symbol view does not give. A lookup that goes on to the module of the calling file gives a wrong edge for `mu sync.Mutex` beside a local type `Mutex`.
 
 ### D2: Where pass 1 reads the type
 
@@ -44,61 +49,105 @@ Alternative: the type text only, resolved through the imports of the calling fil
 | TypeScript, JavaScript | variable and constant (`emitDataNode`) | the type annotation of the declarator | a `new` expression |
 | Java | field (`emitField`) | the `type` child of the declaration | none: a Java field always has a written type |
 
-The initializer goes through the `exprType` of the extractor with an empty environment. Each result that is a deferred type gives no type. So a call as the initializer records nothing.
+Pass 1 tests the syntax kind of the initializer before it asks for a type. Only these kinds count:
+
+- Go: a `composite_literal`, a `unary_expression` with `&` on a composite literal, and a call of the built-in `new` with one type argument.
+- TypeScript and JavaScript: a `new_expression`.
+
+Each other kind records no type: a literal, a call, a type assertion, an `as` expression and a name.
+
+For a kind that counts, the type comes from the `exprType` of the extractor with an empty environment. `exprType` drops the pointer, so pass 1 adds it: `&Set{}` and `new(Set)` record `*Set`, and `Set{}` records `Set`.
+
+TypeScript reads the type of a declarator in `fieldsOf` and in `bodyEnv` today, and this change adds `emitField` and `emitDataNode`. One helper reads the annotation first and the initializer second, and each of the four calls it. Its parameter says which initializers count: each expression for an environment, and only the kinds above for a node.
 
 A destructuring declarator and a Go spec with more names than values record no type from the initializer.
 
 ### D3: Fields of a Go struct with no name
 
-`emitStructFields` calls itself for a field whose type is a `struct_type`, or a pointer to one. The owner of the inner fields is the node of the outer field, and the qualified name is `<outer qualified name>.<name>`. The outer field records no `declared_type`.
+`emitStructFields` calls itself for a field whose type is a `struct_type`, or a pointer to one. The test for that type is `namelessStructType`, which the fix of #476 adds for `structFieldsOf`. Both walks use it. The owner of the inner fields is the node of the outer field, and the qualified name is `<outer qualified name>.<name>`. The outer field records no `declared_type`.
 
 The lookup of D5 takes a field node with no type and with contained fields as the owner of the next step. It reads the contains edge. No node id goes into a text field, because `Finalize` rewrites ids only in the id fields (F16).
 
-The table `extractor.fields` and its keys for a struct with no name stay. They serve the same-file path, which needs no pass 2.
+The table `extractor.fields` and its keys for a struct with no name, which #476 adds, stay. They give the type of a receiver in the file of the struct, with no pass 2.
 
 ### D4: Two new deferred receiver forms
 
 `goextract/typeenv.go` gets two constructors beside `DeferredType`:
 
 - `DeferredMember(owner, name)`: the type of the field `name` of the type `owner`. `owner` is a type as written, or a deferred type of any form.
-- `DeferredVar(alias, name)`: the type of the variable `name` of the module that `alias` names in the file. An empty alias means the module of the file.
+- `DeferredVar(alias, name)`: the type that the name `name` gives in the module that `alias` names in the file. An empty alias means the module of the file. D5 reads the name as a type first and as a variable second.
 
-Both are texts with a prefix that no type can have, as `@call` is today. They are in a call reference between pass 1 and pass 2 only. The store never holds one. The exact text is for the implementation.
+Both are texts with a prefix that no type can have, as `@call` is today. They are in a call reference between pass 1 and pass 2 only. The store never holds one. The exact text is for the implementation. `isDeferred` knows both prefixes.
 
-Pass 1 writes them in these places:
+Pass 1 writes them as the type of a receiver in these places:
 
 | Language | Expression | Today | New |
 |---|---|---|---|
 | Go | `x.f` with `x` typed, and no entry for `f` in the fields table of this file | unknown | `DeferredMember(type of x, f)` |
 | Go | `pkg.V` with `pkg` an import alias | unknown | `DeferredVar(pkg, V)` |
 | Go | `v.f` with `v` in no environment and no import | unknown | `DeferredMember(DeferredVar("", v), f)` |
-| TypeScript, JavaScript | `x.f` with `x` not `this` | unknown alias | `DeferredMember(type of x, f)`. An object that is a name in no environment gives `DeferredVar` first |
+| TypeScript, JavaScript, Java | `x.f` with `x` typed and not `this` | unknown alias | `DeferredMember(type of x, f)` |
+| TypeScript, JavaScript, Java | `X.f` with `X` a name in no environment | unknown alias | `DeferredMember(DeferredVar(alias of X, X), f)`. The alias is the import that binds `X`, or empty |
 | TypeScript, JavaScript, Java | `this.f` with no typed field `f` in the class body | unknown alias | `DeferredMember(the enclosing type, f)` |
-| Java | `x.f` and `Holder.f` with the object not `this` | unknown alias | `DeferredMember(type of x, f)`, or `DeferredMember(Holder, f)` for a name in no environment |
 
-A path that has a type today keeps it. A field that the fields table of the file types never becomes a deferred form.
+A path that has a type today keeps it. A field that the fields table of the file types never becomes a deferred form as the type of a receiver.
 
 A bare receiver name in no environment stays as it is: pass 1 gives the name as a candidate type (`classifyReceiver`). D5 adds the fallback in pass 2.
 
+Only the receiver of a call gets the new forms:
+
+- `callArgs` writes an argument of a new form as unknown, as today. So no call changes its overload (I2).
+- `receiver` gives the result of today to `captureSelector`, `captureMemberAccess` and `captureFieldAccess`. So a read or a write of a field through such a receiver gives the edges of today, and `isUnknownReceiverWrite` still sees an unknown receiver there.
+
+Each call reference also gets the receiver path of D6.
+
+The fallback of D5 and the row for `v.f` read a name in no environment as a name of the module. So each local name must be in the environment of its body. Today some are not. This change records them:
+
+| Language | Local name | Recorded type |
+|---|---|---|
+| Go | a named result | its written type, as for a parameter |
+| Go | the name of a type switch, a name that a `select` case receives, a local constant | none |
+| TypeScript, JavaScript | each name of a destructuring pattern in a declarator, in a parameter, in a `for` loop and in a `catch` clause | none |
+| Java | a pattern variable of `instanceof` and of `switch` | none |
+
+A local name with no type gives an unknown receiver, as a local with no known type does today. So it never reaches the fallback.
+
 ### D5: The fill in pass 2
 
-`resolveCall` fills a deferred receiver before it looks for the method. One function replaces the direct call of `fillDeferred` there. It returns the type text, the module where the type resolves first, and the ids of the field and variable nodes that it read.
+`resolveCall` fills a deferred receiver before it looks for the method. One function replaces the direct call of `fillDeferred` there. It returns the type text, the module where that type resolves, and the ids of the field and variable nodes that it read.
 
 - A `@call` form goes to `fillDeferred` as today.
-- A variable form looks for a variable or a constant: in the file by lexical scope (`sameFile`), then in the module of the file, or in the module of the alias. Exactly one candidate gives its `declared_type`. No candidate, or more than one, gives no type.
-- A member form fills its owner first. It finds the owner type with `findType`, with the module of the step before. It takes the field of that name from the members of the owner. With no such member, Go walks the embedded structs with `WalkSupertypes`, and TypeScript, JavaScript and Java use `ownMembers`, which walks the superclasses and leaves out a private field. A field node with no type and with contained fields is the owner of the next step (D3).
+- A variable form looks for a type of that name first, with `findType` as a bare receiver does today. In the module of an alias, it looks for the name that the module exports. A type that it finds is the result, so `Holder.typed` reads `typed` as a member of the class `Holder`. With no type, it looks for a variable or a constant by the rule of `resolveRef` for a read of the name: in the file by lexical scope (`sameFile`), then among the candidates of the module of the file, or of the alias. With more than one candidate it takes the choice of `resolveRef`: `lastDefinition`, then `symbols.Pick`. The node that it chooses gives its `declared_type` and its `declared_type_module`.
+- A member form fills its owner first. It takes the field of that name from the members of the owner type. With no such member, it walks the supertypes: the embedded structs in Go, and the superclasses in TypeScript, JavaScript and Java, without a private field. A field node with no type and with contained fields is the owner of the next step (D3).
+- In Go, a member step can name a struct that the owner embeds, as in `d.Base.set`. An embedded struct has no field node. With no field of that name, a struct of that name among the embedded structs of the owner is the type of the step, and the step reads no node.
 
-The fallback for a bare receiver: `findType` runs first, as today. When it finds no type and the receiver has no qualifier, pass 2 looks for a variable of that name as a variable form does. In Java, it then looks for a field of the enclosing type and of its superclasses. A type always wins, so each call that resolves today resolves to the same target.
+The walk of the supertypes is the walk of `membersOf` with another filter. One helper holds the walk and takes the filter, callable members or fields, and both callers use it.
+
+Where a type resolves depends on its source:
+
+- A type that the calling file writes, such as the type of a parameter, resolves with `findType`, as today.
+- A type that comes from a field or a variable node resolves with `typeIn` in the `declared_type_module` of that node, and in no other module. The steps of `findType` that go on to the imports and to the module of the calling file do not run for it. This holds for the owner of the next member step and for the lookup of the method.
+
+The fallback for a bare receiver: `findType` runs first, as today. When it finds no type, pass 2 looks for a variable of that name as a variable form does. For a receiver that an import binds, that is a variable of the exported name in the imported module. In Java, it then looks for a field of the enclosing type and of its superclasses. A type always wins, so each call that resolves today resolves to the same target.
 
 A chain has no length limit. Each step is one lookup in the member index.
 
 Pass 2 resolves each file with its own resolver, in parallel. The fill reads only the symbol view, which holds the nodes of every file. It does not read the call targets of another file (F17).
 
-### D6: Each node that the fill reads gives a references edge
+### D6: The receiver path gives the references edges
 
-For each field and variable node that the fill of D5 read, pass 2 writes one references edge from the caller to the node. It writes the edge also for a call whose method lookup then fails. The edge belongs to the file of the caller, as its call edges do. Two calls of one caller through one field give one edge.
+Each call reference gets a second text beside the type of its receiver: the receiver path. It is the receiver expression as member forms and variable forms. Pass 1 writes it also where a table of the file gives the type: the fields table in Go, and the fields of the class for `this.f` in TypeScript, JavaScript and Java. A receiver with no field and no variable in it has an empty path.
 
-The sync needs the edge with a failed method lookup. Take a call `d.set.Inc(1)` with a field `set *Set`, where `Set` has no method `Inc`. The file with the field then changes the type to `*Other`, which has `Inc`. No name is new, so only the edge to the field brings the calling file into the sync.
+Pass 2 fills the path of each call with the function of D5, also for a call whose receiver type pass 1 knows. The type of such a call still comes from pass 1 (I2). For each field and variable node that the fill read, pass 2 writes one references edge from the caller to the node. The edge carries the access role read, `MetaAccess` with `AccessRead`, as the edges of `throughBindings` and of `dataRefMetadata` do. `CollapseEdges` then merges it with a write of the same field by the same caller, and two calls of one caller through one field give one edge. The edge belongs to the file of the caller, as its call edges do.
+
+So one writer gives the edge for a call in the file of the field and for a call in another file.
+
+Pass 2 writes the edge also for a call whose method lookup then fails. The sync needs it. Take a call `d.set.Inc(1)` with a field `set *Set`, where `Set` has no method `Inc`. The file with the field then changes the type to `*Other`, which has `Inc`. No name is new, so only the edge to the field brings the calling file into the sync.
+
+A sync follows the edge in two ways:
+
+- When the file of the field or of the variable changes, each node id of that file is gone for the sync, and each file with a references edge to one is extracted again.
+- When a file adds or removes another declaration of the name in the module, the candidate set of the name changes. `filesResolvingToChangedSets` then brings in each file with an edge into that set. This covers a package variable that two files declare.
 
 The extractors do not change their collection of reads. They still skip the callee of a call. A read of a field in the callee comes from pass 2 only, where the field is known.
 
@@ -109,18 +158,24 @@ A step that finds no node gives the call a wait name with a module, through the 
 | Missing | Wait name | Module |
 |---|---|---|
 | the variable | the name of the variable | the module of the file, or of the alias |
-| the owner type of a member | the name of the type | the module where `findType` looked last |
+| the owner type of a member, written in the calling file | the name of the type | the module where `findType` looked last |
+| the type that a field or a variable node records | the name of the type | the `declared_type_module` of the node |
 | the field | the name of the field | the module of the owner type |
 
-A changed file that declares a node of that name in that module under a new id wakes the waiting file in a sync (`newNames`, F21). A field node counts there. The file is then extracted again, and the next missing name of the chain becomes its wait name.
+A changed file that declares a node of that name in that module under a new id wakes the waiting file in a sync (`newNames`, F21). A field node and a type node count there. The file is then extracted again, and the next missing name of the chain becomes its wait name.
 
-A field node with a recorded type whose type is not in the index is no failed fill. The method lookup then waits on the method name, as each call does today.
+A type that a node records and that the index holds, with no method of the name, is no failed fill. The method lookup then waits on the method name in the module of the type, as each call does today.
 
-### D8: Go structs get owner facts
+### D8: The owner facts cover Go and follow the recorded types
 
-`ownerFacts` in `internal/indexer/sync_owners.go` counts a file only for the languages of `InheritsMembers`. This change also counts Go: the struct types of a file, the structs that they embed as their supertypes, and the fields. `ownerDependents` then brings in each reader of a field of an affected type. A Go file that removes an embedded struct changes its owner facts, and the callers that read a promoted field through it are extracted again.
+The owner facts of a file are its types, their supertypes and their fields. Three places build or read them only for the languages of `InheritsMembers`: `ownerFacts` and `storedOwnerFacts` in `internal/indexer/sync_owners.go`, and the `types` map of the store index in `internal/indexer/sync_storeindex.go`. This change adds Go to all three: the struct types of a file, the structs that they embed as their supertypes, and their fields. The condition is a second function beside `InheritsMembers`. `InheritsMembers` itself stays as it is, because it also decides how a data reference resolves.
 
-`InheritsMembers` itself stays as it is, because it also decides how a data reference resolves. The new condition is a second function beside it.
+`ownerDependents` takes each path whose owner facts differ. Its affected types are the types and the supertypes of that path before and after the change, and their stored ancestors. Today it brings in two sets of files: the files with a references edge to a field of an affected type, and the files that wait on the name of a field of the changed path. This change adds two sets:
+
+- The files that wait on the name of a stored field of an affected type. Take a struct that gains an embedded struct, where another file declares that struct and its fields and does not change. The caller waits on the name of the field, and no node with that name is new.
+- The files with a references edge to a stored field or variable whose `declared_type` names an affected type, or a stored subtype of one. Take a call `d.set.Inc(1)` with `set *Set`, where `Inc` comes from a struct `Base` that `Set` embeds. `Set` then drops `Base`. The caller has edges to `DB.set` and to `Base.Inc` only, and neither file changes. The recorded type of `DB.set` names `Set`, so the caller is extracted again.
+
+The store index gets two maps for the second set: from the head type name of a recorded type to the ids of the data nodes that record it, and from a type to its stored subtypes. A match is by name, so it can bring in a file that does not need it. That costs one more extraction and changes no edge.
 
 ### D9: The rebuild uses the indexer revision
 
@@ -132,15 +187,17 @@ No renderer and no MCP tool prints the two new fields. `codegraph export` writes
 
 ## Risks / Trade-offs
 
-- [A sync and a full index differ for one of the new forms] → D6, D7 and D8 use the three existing rules of the sync. `TestSyncEqualsFreshIndex` gets the new forms in its generator, and `TestReceiverDeclarationSyncEquivalence` has one case for each sync scenario of the spec.
-- [The index grows] → The prototype adds about 3% nodes and about 5% size on pebble without the references edges. The edges of D6 are at most one for each fill that succeeds, about 12% of pebble's edges at the upper bound. Task 6.2 measures the corpora with them before the merge.
-- [A wrong edge from a name that two things share] → The fill takes a field only from the owner type that it found, and a variable only with one candidate. A type wins over a variable.
-- [More files in a Go sync] → D8 brings in the readers of the fields of a struct whose owner facts change. A file is extracted again only for a real change of the struct, of its embeds or of its fields.
+- [A sync and a full index differ for one of the new forms] → D6, D7 and D8 use the existing rules of the sync and add two sets to `ownerDependents`. `TestSyncEqualsFreshIndex` gets the new forms in its generator, and `TestReceiverDeclarationSyncEquivalence` has one case for each sync scenario of the spec.
+- [The index grows] → The prototype adds about 3% nodes and about 5% size on pebble without the references edges. D6 adds at most one edge for each pair of a caller and a field or variable in one of its receivers. That includes a call in the file of the field, which the prototype does not count. Task 6.2 measures the corpora with the edges before the merge.
+- [A full index takes longer] → Pass 2 fills the receiver path of each call with a field or a variable in its receiver. Each step is one lookup in the member index. Task 6.2 compares the time of a full index of each corpus.
+- [A wrong edge from a name that two things share] → The fill takes a field only from the owner type that it found, and it looks for a recorded type only in the recorded module (D5). A local name hides a variable of the module (D4). A type wins over a variable. A variable with more than one declaration follows the choice that a read of the name makes today.
+- [More files in a sync] → D8 brings in the readers of the fields of a type whose owner facts change, and the readers of a field or variable that records such a type. The match is by name, so a sync can extract a file again with no need. The edges stay correct.
+- [The fix of #476 is not on `main`] → D3 and D4 build on its walk. Task 1.1 stops the implementation without it.
 - [TypeScript and Java have no prototype] → Pass 2 is common, and the nodes exist. Each language has a fixture of one file and of two files in the tests of task group 4.
 
 ## Migration Plan
 
-1. The implementation of #492 merges first.
+1. The fix of #476 and the implementation of #492 merge first.
 2. This change merges with a raised indexer revision.
 3. The first sync of each store after the upgrade rebuilds the store. No user step.
 
@@ -151,7 +208,9 @@ A rollback is a revert of the pull request. The revert raises the revision again
 | Requirement | Decisions | Tests |
 |---|---|---|
 | A call through a field or a variable of another declaration resolves through its recorded type | D4, D5 | `TestGoReceiverThroughDeclarations`, `TestTSReceiverThroughDeclarations`, `TestJavaReceiverThroughDeclarations`, `TestFillReceiver` |
+| A recorded type resolves only where its node says | D1, D5 | `TestFillReceiver`, `TestGoReceiverThroughDeclarations` |
 | A field that a supertype supplies counts for a receiver | D5 | `TestGoReceiverThroughDeclarations`, `TestJavaReceiverThroughDeclarations`, `TestFillReceiver` |
+| A local name hides a variable of the module | D4 | `TestGoReceiverThroughDeclarations`, `TestTSReceiverThroughDeclarations`, `TestJavaReceiverThroughDeclarations` |
 | A field or a variable records its type as data | D1, D2 | `TestDeclaredTypeOnDataNodes` |
 | A variable with no written type records the type of its initializer | D2 | `TestDeclaredTypeOnDataNodes` |
 | A field of a Go struct with no name has a node | D3 | `TestGoNestedFieldNodes` |
@@ -161,20 +220,26 @@ A rollback is a revert of the pull request. The revert raises the revision again
 ## Reuse
 
 - The deferred type of a call and its fill: `DeferredType` in `internal/indexer/goextract/typeenv.go`, `fillDeferred` in `internal/indexer/resolve/resolver.go`. The two new forms follow it.
-- `findType`, `sameFile`, `ownMembers` and `WalkSupertypes` for each lookup step. No new index.
+- The fix of #476: `namelessStructType` and the walk of `structFieldsOf` into a struct with no name, in `internal/indexer/goextract/gotypeenv.go`. D3 uses the same test for `emitStructFields`.
+- `findType` for a type that the calling file writes, and `typeIn` for a type that a node records. No new index in pass 2.
+- The rule of `resolveRef` for a variable: `sameFile`, the candidates of the module, `lastDefinition` and `symbols.Pick`.
+- The walk of the supertypes in `membersOf`, as one helper with a filter. `WalkSupertypes` and `ownMembers` stay behind it.
 - The member index from contains edges (`AddMember` in `internal/indexer/symbols/builder.go`) for the nested fields of D3.
-- `waitOn`, `newNames` and `filesWaitingOn` for D7, and `ownerDependents` for D8.
+- `CollapseEdges` in `internal/indexer/resolve/collapse.go` merges the read of D6 with a write of the same field.
+- `waitOn`, `newNames` and `filesWaitingOn` for D7. `ownerDependents`, the store index and `filesResolvingToChangedSets` for D6 and D8.
 - The dependent rule for references edges in `Sync` for D6.
-- `exprType` of each extractor for the initializer of D2.
+- `exprType` of each extractor for the initializer of D2, and `annotationType` for an annotation.
 - The fixture style of `internal/indexer/gogeneric_test.go` and the sync cases of `internal/indexer/datasync_inherit_test.go`.
 
 ## Invariants
 
-- I1: A sync leaves the same nodes and edges as a fresh index of the same tree. Enforced: `internal/indexer/resolve/resolver.go`, `internal/indexer/sync_owners.go`. Test: `TestReceiverDeclarationSyncEquivalence`.
-- I2: Each call that resolves without this change resolves to the same target with it. Enforced: `internal/indexer/resolve/resolver.go`. Test: `TestFillReceiver`.
+- I1: A sync leaves the same nodes and edges as a fresh index of the same tree. Enforced: `internal/indexer/resolve/resolver.go`, `internal/indexer/sync_owners.go`, `internal/indexer/sync_storeindex.go`. Test: `TestReceiverDeclarationSyncEquivalence`.
+- I2: Each call that resolves without this change resolves to the same target with it. The one exception is a call on a local name that D4 adds to an environment. Enforced: `internal/indexer/resolve/resolver.go`. Test: `TestFillReceiver`.
 - I3: The recorded type of a node is a type as written or empty. It is never a node id and never a deferred form. Enforced: `internal/indexer/goextract/goextract.go`, `internal/indexer/tsextract/data.go`, `internal/indexer/javaextract/data.go`. Test: `TestDeclaredTypeOnDataNodes`.
 - I4: The recorded type of a node is not part of its id. Enforced: `internal/indexer/nodeid/allocator.go`. Test: `TestDeclaredTypeOnDataNodes`.
 - I5: A fill of a member form or of a variable form reads only nodes of the symbol view. It never reads a result of the resolver of another file. Enforced: `internal/indexer/resolve/resolver.go`. Test: `TestFillReceiver`.
+- I6: A node with a recorded type has a recorded module. Enforced: `internal/indexer/goextract/goextract.go`, `internal/indexer/tsextract/data.go`, `internal/indexer/javaextract/data.go`. Test: `TestDeclaredTypeOnDataNodes`.
+- I7: Only the receiver of a call carries one of the two new forms. The type of an argument and the receiver of a data reference are the same as without this change. Enforced: `internal/indexer/goextract/typeenv.go`, `internal/indexer/tsextract/typeenv.go`, `internal/indexer/javaextract/typeenv.go`. Test: `TestNewFormsStayOnReceivers`.
 
 ## Not covered
 
@@ -183,3 +248,5 @@ A rollback is a revert of the pull request. The revert raises the revision again
 - A field of an interface constant declaration in Java.
 - A generic field type whose method depends on the type argument.
 - A variable that a function body shadows with a local of no known type: the local wins, and the call stays unresolved, as today.
+- A receiver whose type the calling file writes, such as a parameter. This change adds no sync rule for it.
+- A read or a write of a field through a field of another file, such as `d.set.count = 1`. Its edges stay as they are today.
