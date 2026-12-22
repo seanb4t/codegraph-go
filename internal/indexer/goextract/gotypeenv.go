@@ -1,6 +1,21 @@
 package goextract
 
-import tree_sitter "github.com/tree-sitter/go-tree-sitter"
+import (
+	"strings"
+
+	tree_sitter "github.com/tree-sitter/go-tree-sitter"
+)
+
+// structName returns the name of the struct type that the Go type text
+// typ names, the key of extractor.fields: no pointer mark and no type
+// arguments, so Gen for *Gen[T].
+func structName(typ string) string {
+	name := TypeName(typ)
+	if i := strings.IndexByte(name, '['); i > 0 {
+		name = name[:i]
+	}
+	return name
+}
 
 // structFieldsOf returns the environment of a struct_type's fields, so a
 // method body can type `s.field` through its receiver.
@@ -149,7 +164,7 @@ func (ex *extractor) exprType(env *TypeEnv, n *tree_sitter.Node) string {
 		operand, field := n.ChildByFieldName("operand"), n.ChildByFieldName("field")
 		if operand != nil && field != nil && operand.Kind() == "identifier" {
 			if typ, _ := env.LookupAt(operand.Utf8Text(ex.src), uint32(operand.StartByte())); typ != "" {
-				if fields := ex.fields[TypeName(typ)]; fields != nil {
+				if fields := ex.fields[structName(typ)]; fields != nil {
 					t, _ := fields.Lookup(field.Utf8Text(ex.src))
 					return t
 				}

@@ -192,7 +192,9 @@ func (rs *resolver) fillDeferred(file, typ string) (filled, module string, ok bo
 }
 
 // baseTypeName reduces a type name to the name a type node has: no type
-// arguments, no array brackets, no package qualifier.
+// arguments, no array brackets, no package qualifier. Type arguments are
+// in angle brackets, or in square brackets after the name, as in the Go
+// type Gen[int].
 func baseTypeName(typ string) string {
 	t := goextract.TypeName(typ)
 	if i := strings.IndexAny(t, "<("); i > 0 {
@@ -201,6 +203,9 @@ func baseTypeName(typ string) string {
 	t = strings.TrimPrefix(t, "[]")
 	for strings.HasSuffix(t, "[]") {
 		t = strings.TrimSuffix(t, "[]")
+	}
+	if i := strings.IndexByte(t, '['); i > 0 {
+		t = t[:i]
 	}
 	if i := strings.LastIndexAny(t, ".:"); i >= 0 {
 		t = t[i+1:]

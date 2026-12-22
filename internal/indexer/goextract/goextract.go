@@ -762,7 +762,8 @@ func (ex *extractor) emitMethod(decl *tree_sitter.Node) {
 // receiverTypeName extracts a method_declaration's receiver type name,
 // unwrapping a pointer_type first so both value and pointer receivers
 // resolve to the same underlying type (RESEARCH §Method Receiver
-// Extraction).
+// Extraction). The receiver of a method of a generic type names the type
+// with its type parameters, as Gen[T]: the name is Gen.
 func receiverTypeName(method *tree_sitter.Node, src []byte) (string, bool) {
 	receiver := method.ChildByFieldName("receiver")
 	if receiver == nil {
@@ -791,7 +792,10 @@ func receiverTypeName(method *tree_sitter.Node, src []byte) (string, bool) {
 		}
 		typeNode = typeNode.NamedChild(0)
 	}
-	if typeNode.Kind() != "type_identifier" {
+	if typeNode.Kind() == "generic_type" {
+		typeNode = typeNode.ChildByFieldName("type")
+	}
+	if typeNode == nil || typeNode.Kind() != "type_identifier" {
 		return "", false
 	}
 	return typeNode.Utf8Text(src), true
