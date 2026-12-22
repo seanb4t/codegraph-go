@@ -99,9 +99,11 @@ type stagedUnit struct {
 // live store until the exchange.
 //
 // With opts.refuseNewerStore, run returns a *StoreNewerError for a store
-// whose revision is higher than the revision of this binary. It reads that
+// whose revision is higher than the revision of this binary, and the error
+// of the read for a store whose metadata it cannot read. It reads that
 // revision under the writer lock. Sync sets the option. Run does not, so a
-// full index of an older binary replaces the store of a newer one.
+// full index of an older binary replaces the store of a newer one, and a
+// full index replaces a store that cannot be read.
 func run(ctx context.Context, repoRoot, storeDir string, opts Options) (stats Stats, err error) {
 	start := time.Now()
 	defer func() { stats.Duration = time.Since(start) }()
@@ -142,11 +144,12 @@ func run(ctx context.Context, repoRoot, storeDir string, opts Options) (stats St
 	}
 	defer writerLock.Close()
 
-	// The three outcomes of the read of the prior coverage generation. A
-	// held store fails the run. A store that was never indexed gives
-	// generation 0. Any other error also gives generation 0, and the run
-	// goes on with the error in its stats, because a full index is the
-	// way to repair a store that cannot be read.
+	// The outcomes of the read of the prior coverage generation. A held
+	// store fails the run. A store that was never indexed gives
+	// generation 0. Any other error fails a run with
+	// opts.refuseNewerStore. Without that option it also gives generation
+	// 0, and the run goes on with the error in its stats, because a full
+	// index is the way to repair a store that cannot be read.
 	var priorGeneration int64
 	switch meta, metaErr := readStoreMeta(storeDir); {
 	case metaErr == nil:
@@ -159,6 +162,9 @@ func run(ctx context.Context, repoRoot, storeDir string, opts Options) (stats St
 	case errors.Is(metaErr, graphstore.ErrStoreLocked), errors.Is(metaErr, nofollow.ErrSymlink), errors.Is(metaErr, graphstore.ErrNotStore):
 		return stats, metaErr
 	case errors.Is(metaErr, graphstore.ErrNotFound):
+	case opts.refuseNewerStore:
+		// The revision of a store that cannot be read is unknown.
+		return stats, metaErr
 	default:
 		stats.PriorGenerationErr = metaErr
 	}
