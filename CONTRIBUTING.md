@@ -106,11 +106,20 @@ Every command CI runs is defined exactly once, as a `task` target — see
   first `task test`, run `task corpora:fetch`. It clones the repositories
   that `corpora/manifest.json` pins into a directory outside the repository,
   and the golden leg fails without them.
-- Four sets of generated files have a drift check in CI. After you change
+- Some generated files have a drift check in CI. After you change
   their source, regenerate them and commit the result: `task docs:cli`
   writes `docs/CLI-REFERENCE.md`, `task proto:gen` writes the protobuf
-  code, `task web:build` writes `web/build/`, and `task licenses:notices`
-  writes `THIRD_PARTY_NOTICES.txt`.
+  code, `task web:build` writes `web/build/`, `task licenses:notices`
+  writes `THIRD_PARTY_NOTICES.txt`, and `task indexer:revision` writes
+  `internal/schema/extractor_revision_gen.go`.
+- `internal/schema/extractor_revision_gen.go` records the revision of the
+  indexer. A sync rebuilds an index that an older revision wrote. After you
+  change a Go source file under `internal/indexer`, or the version of a
+  tree-sitter module in `go.mod`, run `task indexer:revision` and commit
+  the file. CI fails without it. A change of comments or of spacing does
+  not count. If a merge of `main` gives a conflict in the file, take the
+  side of `main`, then run the task again. After you revert a change of the
+  indexer, run the task again too: the revision goes up, and never down.
 - The cross-toolchain checks are deliberately separate targets, not part of
   `task test`: `task check:reproducibility:arm64` needs `zig`. It fails with
   an install instruction rather than skipping, so a green run means the same

@@ -135,6 +135,10 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # A pull request checks out its merge commit. The depth of 2 also
+          # fetches the base commit, which the indexer revision drift guard
+          # reads.
+          fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 1 }}
 
       - name: Set up tools
         uses: ./.github/actions/setup-tools
@@ -185,6 +189,16 @@ jobs:
       # generates from the live Cobra tree.
       - name: CLI reference drift guard (DOCS-05)
         run: task docs:cli:drift
+
+      # internal/schema/extractor_revision_gen.go still matches the indexer
+      # sources and the tree-sitter module versions, and its revision is not
+      # below the base. On a pull request the base is the first parent of
+      # the merge commit. The guard prints the number of files and modules
+      # that it hashed, and fails when either is 0.
+      - name: Indexer revision drift guard
+        env:
+          REVISION_BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || 'origin/main' }}
+        run: task indexer:revision:drift
 
       # The committed THIRD_PARTY_NOTICES.txt still matches the Go modules
       # in go.mod and the packages in web/build/, and go-licenses finds a
