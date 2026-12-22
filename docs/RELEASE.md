@@ -7,11 +7,20 @@ command below only references artifacts `.github/workflows/release.yml`
 actually publishes — if a command here doesn't work against a real release,
 that is a bug in this doc (or the workflow), please report it.
 
+> **Evidence files.** This document cites `02-EVIDENCE.md` and
+> `03-EVIDENCE.md` by name. Both are in the planning archive at the
+> `planning-archive-v0.15.0` tag:
+> [`02-EVIDENCE.md`](https://github.com/seanb4t/codegraph-go/blob/planning-archive-v0.15.0/.planning/milestones/v0.5.0-phases/02-apple-signing-notarization/02-EVIDENCE.md)
+> (Apple signing and notarization) and
+> [`03-EVIDENCE.md`](https://github.com/seanb4t/codegraph-go/blob/planning-archive-v0.15.0/.planning/milestones/v0.5.0-phases/03-homebrew-tap-cask/03-EVIDENCE.md)
+> (Homebrew tap and cask). The plan, phase and requirement IDs in this
+> document, such as "plan 03-05" or `SIGN-02`, resolve in the same archive.
+
 > **Status note:** tagged releases exist now and these commands are live,
 > not aspirational. `v0.5.1` and every release since publish real assets
 > and are verifiable today via §1a (cosign), §1b (provenance) and §1c
-> (SBOM) — all three run clean against them. §1d (Gatekeeper) now applies
-> starting with **`v0.7.0`**, the latest release as of this writing and the
+> (SBOM) — all three run clean against them. §1d (Gatekeeper) applies
+> to **`v0.7.0`** and to every later release. `v0.7.0` was the
 > first to go through real Apple notarization — confirmed with a GREEN
 > `spctl -a -vv -t install` verdict on both darwin architectures, plus an
 > independent, unproxied confirmation on the maintainer's own Mac via a
@@ -21,7 +30,7 @@ that is a bug in this doc (or the workflow), please report it.
 > baseline for that gate (`02-EVIDENCE.md`) and must not be deleted or
 > replaced (`docs/RELEASE-PROCEDURES.md` §7.1). See §1d's applicability
 > table for exactly which releases each section covers.
-> `codegraph upgrade` runs the equivalent of §1a automatically, in-process,
+> `codegraph upgrade` runs a stricter form of §1a automatically, in-process,
 > before ever swapping the installed binary.
 
 ## 1. Verifying a release
@@ -39,6 +48,9 @@ Every tagged release (`v[0-9]*`) publishes, per platform
 - a per-binary SPDX SBOM: `<binary>.spdx.json`
 - one shared checksums file: `codegraph_<tag>_checksums.txt`, covering all
   8 of the above payloads (4 raw binaries + 4 `.zip` archives)
+- one license notices file: `codegraph_<tag>_THIRD_PARTY_NOTICES.txt`. The
+  oldest releases do not have it. The checksums file does not list it, and
+  it has no signature and no attestation of its own.
 - GitHub build-provenance attestation over those same 8 payloads, published
   through GitHub's Attestations API (`actions/attest-build-provenance`) —
   not a downloadable release asset, unlike everything else in this list
@@ -51,9 +63,9 @@ All four verification steps below use only these published assets.
 
 ### a) Verify the cosign keyless signature (per-binary)
 
-This is the same check `codegraph upgrade` performs in-process before it
-ever swaps the installed binary (`internal/upgrade/verify.go`). Download the
-binary and its `.sigstore.json` bundle for your platform, then:
+`codegraph upgrade` performs a stricter form of this check in-process before
+it ever swaps the installed binary (`internal/upgrade/verify.go`). Download
+the binary and its `.sigstore.json` bundle for your platform, then:
 
 ```sh
 cosign verify-blob \
@@ -64,8 +76,8 @@ cosign verify-blob \
   codegraph_<tag>_<goos>_<goarch>
 ```
 
-This asserts two things, matching exactly what `internal/upgrade/verify.go`
-enforces:
+This asserts two things. `internal/upgrade/verify.go` enforces both, and
+one more that follows the list:
 
 - **Issuer:** the certificate was minted by GitHub Actions' Sigstore
   public-good OIDC issuer (`https://token.actions.githubusercontent.com`),
@@ -76,6 +88,13 @@ enforces:
   workflow*, running because of *a version tag push*, not any other
   workflow or trigger in this repository (a pull-request-triggered CI run,
   for example, would never satisfy this pattern).
+
+The command above accepts a signature that the release workflow made at any
+version tag. `codegraph upgrade` does not. Its
+`releaseIdentityPatternForTag` ends the pattern with the one tag that it
+asked for, so it rejects a binary that was signed for a different version.
+To do the same by hand, end the pattern with the tag that you downloaded, in
+place of the part that matches any version tag.
 
 A signature from any other issuer, any other workflow file, or any
 non-tag trigger will fail this check — as it should. The release pipeline
@@ -228,7 +247,7 @@ Gatekeeper, and the guarantee below only applies to some of them:
 
 | Releases | What they published | Which sections apply |
 |---|---|---|
-| Every release through the last one published before Apple notarization lands (as of this writing: at least `v0.5.1` and `v0.6.0`) | Signed-or-adhoc darwin binaries, cosign bundles, SBOMs, build provenance — **not** Apple-notarized | §a, §b, §c only. §d does not apply: the Gatekeeper install-time assessment below rejects these darwin binaries by design (exit 3) — this is `v0.5.1`'s own recorded SIGN-03 RED baseline, `02-EVIDENCE.md` |
+| The releases published before Apple notarization: `v0.5.1` and `v0.6.0` | Signed-or-adhoc darwin binaries, cosign bundles, SBOMs, build provenance — **not** Apple-notarized | §a, §b, §c only. §d does not apply: the Gatekeeper install-time assessment below rejects these darwin binaries by design (exit 3) — this is `v0.5.1`'s own recorded SIGN-03 RED baseline, `02-EVIDENCE.md` |
 | The first notarized release — **`v0.7.0`**, confirmed GREEN on both darwin architectures (`02-EVIDENCE.md` § "SIGN-02 — GREEN Gatekeeper verdict on the published release") | The same artifacts, plus real Apple notarization of the darwin binaries | §a, §b, §c, §d all apply |
 | Every release after the first notarized one | Same as above | §a, §b, §c, §d all apply |
 
@@ -404,7 +423,8 @@ the multi-language parsing story, made explicit rather than hidden behind a
 single monolithic "parser" dependency.
 
 Beyond the grammars, a short, deliberately chosen list of direct requires is
-the actual supply-chain surface worth auditing individually: the storage
+the actual supply-chain surface worth auditing individually. `go.mod` is the
+authority, and this list names the main ones: the storage
 engine (`cockroachdb/pebble/v2`), the MCP server
 (`modelcontextprotocol/go-sdk`), the CLI framework (`spf13/cobra`), the file
 watchers (`fsnotify/fsnotify` on Linux, `fsnotify/fsevents` on macOS), the release-verification client
@@ -412,6 +432,10 @@ watchers (`fsnotify/fsnotify` on Linux, `fsnotify/fsevents` on macOS), the relea
 (`tailscale/hujson`), the protobuf runtime (`google.golang.org/protobuf`),
 the community-detection library (`gonum.org/v1/gonum`), the TUI stack
 (`charm.land/bubbletea/v2`, `charm.land/bubbles/v2`, `charm.land/lipgloss/v2`),
+the RPC layer of the graph UI (`connectrpc.com/connect/v2`), a `.gitignore`
+matcher (`go-git/go-git/v5`), a glob matcher (`bmatcuk/doublestar/v4`), a
+browser opener for `codegraph ui` (`pkg/browser`), terminal color detection
+(`charmbracelet/colorprofile`),
 a goroutine-leak test harness (`go.uber.org/goleak`), and a handful of
 `golang.org/x/*` toolchain packages.
 
@@ -438,9 +462,9 @@ Builds are made reproducible via:
 
 - `-trimpath` (strips local filesystem paths from the binary)
 - `-ldflags "-buildid="` (clears the non-deterministic Go build ID)
-- `SOURCE_DATE_EPOCH` pinned to the release commit's own commit date (not
-  build wall-clock time), used to compute the `-X ...Date=` ldflag
-  deterministically
+- the release commit's own commit date (not build wall-clock time), which
+  GoReleaser supplies as `{{ .CommitDate }}` for the `-X ...Date=` ldflag and
+  as `{{ .CommitTimestamp }}` for `mod_timestamp`
 - pinned versions of Go, GoReleaser and `zig`, in `mise.toml`, with a
   checksum for each download in `mise.lock`. `zig cc` is a deterministic C
   compiler driver. A system clang or gcc can change its patch version
@@ -455,7 +479,8 @@ explicitly rather than hiding cross-target drift behind one green check:**
   binaries' SHA-256 digests differ.
 - **All other targets (`linux/arm64`, both `darwin` arches) are
   best-effort and reported, not blocking.** CGo cross-linked artifacts
-  (via `zig cc`, or via native `macos-latest`/Xcode toolchain for darwin)
+  (via `zig cc`, or via the native Xcode toolchain of the Namespace macOS
+  runner for darwin)
   are inherently harder to guarantee bit-identical across toolchain
   versions and host environments than a native `linux/amd64` build. Today
   only the `linux/arm64` leg has an automated double-build check (also in
@@ -486,25 +511,42 @@ explicitly rather than hiding cross-target drift behind one green check:**
 
 ### Reproducing a build locally
 
-To reproduce the `linux/amd64` build yourself against a specific release
-commit:
+The release builds the `linux/amd64` binary with the Go and zig versions
+that `mise.toml` pins, and with `zig cc -target x86_64-linux-gnu` as the C
+compiler (`.goreleaser.yaml`). To build the same way against a specific
+release tag, run `mise install` in the checkout, and then:
 
 ```sh
-git checkout <tag>
+TAG=<tag>
+git checkout "${TAG}"
 COMMIT=$(git rev-parse HEAD)
-EPOCH=$(git log -1 --format=%ct)
-DATE=$(date -u -d "@${EPOCH}" +%Y-%m-%dT%H:%M:%SZ)
-CGO_ENABLED=1 GOOS=linux GOARCH=amd64 go build -trimpath \
+DATE=$(TZ=UTC git log -1 --format=%cd --date=format-local:%Y-%m-%dT%H:%M:%SZ)
+export ZIG_LOCAL_CACHE_DIR="${TMPDIR:-/tmp}/zig/local"
+export ZIG_GLOBAL_CACHE_DIR="${TMPDIR:-/tmp}/zig/global"
+CGO_ENABLED=1 GOOS=linux GOARCH=amd64 \
+  CC="zig cc -target x86_64-linux-gnu" CXX="zig c++ -target x86_64-linux-gnu" \
+  go build -trimpath \
   -ldflags "-s -w -buildid= -X github.com/seanb4t/codegraph-go/internal/version.Version=${TAG} -X github.com/seanb4t/codegraph-go/internal/version.Commit=${COMMIT} -X github.com/seanb4t/codegraph-go/internal/version.Date=${DATE}" \
   -o codegraph_local ./cmd/codegraph
-sha256sum codegraph_local
+shasum -a 256 codegraph_local
+go version -m codegraph_local
 ```
 
-Compare the resulting SHA-256 against the released
-`codegraph_<tag>_linux_amd64`'s own digest in `codegraph_<tag>_checksums.txt`
-(after verifying that file per §1b above). A match proves the published
-`linux/amd64` binary was built exactly from the source at that tag, with no
-undisclosed modification.
+Compare the result with the released `codegraph_<tag>_linux_amd64`. Its
+digest is in `codegraph_<tag>_checksums.txt`. That file has no attestation of
+its own (§1b), so verify the binary itself per §1a or §1b before you trust
+its digest.
+
+The hash matches only on a host that uses the same paths as the release
+runner. The binary holds two absolute paths of the build host: the checkout
+directory, and the directory where mise installs zig. `-trimpath` removes the
+Go source paths but not these. A rebuild of a release in other directories
+gave the same `go version -m` build settings as the published binary, and a
+different hash. The blocking CI check passes because it builds twice in the
+same directories. Until the build removes those paths, compare the
+`go version -m` output of the two binaries: equal settings show the same
+source revision, Go version and build flags, but they do not prove equal
+bytes.
 
 ## 4. Installing via Homebrew (macOS)
 
@@ -527,9 +569,10 @@ a committed completion file.
 **What the install does on your behalf.** The post-install hook that
 generates man pages does more than generate them — it is the cask's install
 gate (BREW-05). It runs the installed binary and refuses to complete the
-install (rolling back everything already staged) if either: the binary
-cannot produce more than one man page, or the binary reports a version that
-does not match the cask's own declared version. This is why a corrupted or
+install (rolling back everything already staged) in any of three cases: the
+binary cannot produce more than one man page, none of the man pages is fresh
+after the run, or the binary reports a version that does not match the
+cask's own declared version. This is why a corrupted or
 mismatched download fails loudly at `brew install` time, for you, rather
 than silently succeeding and failing quietly the first time you actually run
 `codegraph`. See `03-EVIDENCE.md` (this milestone's Phase 3 plan 4) for both
@@ -655,14 +698,20 @@ longer on disk.
 > dropped claim, closed on the next natural release. See `03-EVIDENCE.md`
 > "Scope reduction, recorded plainly" and ROADMAP criterion 1's 2026-08-10
 > amendment.
+>
+> **Update.** The tap-push update path now runs at every release:
+> `Casks/codegraph.rb` in `seanb4t/homebrew-tap` gets one "Brew cask update"
+> commit for each release. This document records no run of
+> `brew upgrade codegraph` against a regenerated cask.
 
 ## `codegraph upgrade` as the automated consumer
 
-`codegraph upgrade` performs the equivalent of §1a above automatically,
+`codegraph upgrade` performs a stricter form of §1a above automatically,
 in-process (never shelling out to a `cosign` binary), before ever replacing
 the currently-installed binary. It fetches `<asset>` and
 `<asset>.sigstore.json` for the running platform, verifies the bundle
-against the exact issuer + SAN pattern described in §1a, and hashes the
+against the issuer and the SAN pattern described in §1a, narrowed to the one
+tag that it asked for, and hashes the
 downloaded binary itself (`sha256.Sum256`) to bind the signature to the
 actual bytes about to be installed. Verification failure is fatal — `upgrade`
 never proceeds to swap the binary on a rejected signature. This document's

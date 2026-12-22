@@ -71,8 +71,8 @@ These GitHub controls are on for this repository:
 - Private vulnerability reporting, which the report form above uses.
 - Secret scanning with push protection.
 - Dependabot alerts for the Go modules, the `web/` packages and the workflow
-  actions. Dependabot opens no pull requests here. The maintainer makes each
-  update through the issue and changelog process.
+  actions. Dependabot opens no pull requests here. Renovate opens the
+  dependency pull requests, and the maintainer reviews and merges each one.
 - CodeQL code scanning in the default setup, for Go, TypeScript, Python and
   the workflow files.
 
@@ -146,10 +146,13 @@ What it does **not** defend against, stated plainly:
 - **Registry-vendored UI component source bypassing `pnpm audit`.** Component
   source copied directly into the repository by a generator (for example,
   `shadcn-svelte add`) is not a `pnpm-lock.yaml` dependency and is invisible
-  to the JS vulnerability scan — a structural gap, not an oversight. Not live
-  as of this writing (the SPA ships zero such components); it becomes live
-  at the first `shadcn-svelte add`. No provenance pinning exists for this
-  path yet.
+  to the JS vulnerability scan — a structural gap, not an oversight. The gap
+  is live: the graph UI ships vendored components under
+  `web/src/lib/components/ui/`. One partial control exists. The scheduled
+  `components-drift` workflow regenerates the components with the pinned
+  generator and compares them with the committed source. It does not block a
+  pull request, and it does not scan the components for known
+  vulnerabilities.
 - **Bidirectional-text tricks in terminal output.** Styled output, path
   messages and the `uninit` and `index` prompts escape bidi overrides and
   isolates (U+202E, U+2066 to U+2069) and other invisible format characters as
