@@ -7,7 +7,7 @@
 - [ ] 1.3 Add the flag `-check` and the test `TestCheck`: a stale record fails and the message names `task indexer:revision`, a current record passes and reports the number of source files and of modules, a tree with no source file fails, a `go.mod` with no tree-sitter module fails, a record below the base record fails, and a record with another hash than the base record and the same revision fails. Verify with `mise exec -- go test -count=1 -run TestCheck ./tools/indexrev/`. Covers: The revision grows with each change of the indexer
 - [ ] 1.4 Add the tasks `indexer:revision` and `indexer:revision:drift` to `Taskfile.yml`, with the variable `REVISION_BASE` of design D8, and run `task indexer:revision` to write `internal/schema/extractor_revision_gen.go`. Verify with `mise exec -- task indexer:revision:drift`. Covers: The revision grows with each change of the indexer
 - [ ] 1.5 Add the step `Indexer revision drift guard` to the job `test (go)` in `.github/workflows/ci.yml`, after the CLI reference drift guard, with the checkout depth and the `REVISION_BASE` of design D8 on a pull request. The positive assertion of the gate is the line `indexrev: hashed <n> source files and <m> modules`. If `n` or `m` is 0, the gate fails. Verify with `mise exec -- actionlint .github/workflows/ci.yml`. Covers: The revision grows with each change of the indexer
-- [ ] 1.6 Add the Renovate rule of design D8 to `renovate.json`, after the Go module rule. Verify with `jq -e '[.packageRules[] | select(.postUpgradeTasks.fileFilters // [] | index("internal/schema/extractor_revision_gen.go"))] | length == 1' renovate.json`. Covers: none
+- [ ] 1.6 Change the Go module rule of `renovate.json` as design D8 says: its command also runs `indexer:revision`, and its file filters also name the record. Verify with `jq -e '[.packageRules[] | select(.postUpgradeTasks.fileFilters // [] | index("internal/schema/extractor_revision_gen.go"))] | length == 1' renovate.json`. Covers: none
 - [ ] 1.7 Add the record and its task to the list of generated files in `CONTRIBUTING.md`. Verify by a read of `CONTRIBUTING.md`: a contributor learns that a change of the indexer sources or of a tree-sitter module needs `task indexer:revision`, that CI fails without it, that a conflict in the record is solved by the side of `main` and a new run of the task, and that a revert of an indexer change also needs a new run of the task. Covers: none
 
 ## 2. The store records the revision
@@ -42,5 +42,5 @@
 
 ## Workflow follow-up
 
-- The maintainer adds the new Renovate command to the allow list of the self-hosted worker, in its own repository.
+- Before the merge, the maintainer adds the new Renovate command to the allow list of the self-hosted worker, in its own repository, beside the old command.
 - Archive the change after the implementation review approves it.

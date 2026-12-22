@@ -13,7 +13,7 @@ A sync reparses only the files that changed. A fix of an extractor or of the res
 - **BREAKING**: a sync by a binary with a lower revision than the store changes nothing and fails. Its message names both revisions and two exits: upgrade codegraph, or run `codegraph index` to rebuild the index with this version. `codegraph index` always works. Queries keep working on the store. `codegraph serve --mcp` and the daemon report the refusal and keep serving reads.
 - A worktree index does not start from a copy of a store with a higher revision. It indexes the worktree from scratch.
 - **BREAKING**: `codegraph status` shows the two revisions. `index.builtWithExtractionVersion` becomes the revision of the store and `index.currentExtractionVersion` the revision of the binary. Both hold the schema version today, which `version` and `index.builtWithVersion` also show. When the two revisions differ, `index.reindexRecommended` is also true, and the text and the MCP output say what the next sync does.
-- Nobody raises the revision by hand. A generator hashes the Go sources of the indexer, without comments, and the versions of the tree-sitter modules. When the hash differs from the committed one, it raises the committed revision. When the committed revision is stale, or is not above the revision of the base branch, a drift guard in the job `test (go)` fails. Renovate runs the generator on an update of a tree-sitter module.
+- Nobody raises the revision by hand. A generator hashes the Go sources of the indexer, without comments, and the versions of the tree-sitter modules. When the hash differs from the committed one, it raises the committed revision. When the committed revision is stale, or is not above the revision of the base branch, a drift guard in the job `test (go)` fails. Renovate runs the generator on a Go module update.
 - The eight boolean flags of the store's metadata, and the two spec requirements that name two of them, stay as they are.
 
 Out of scope:
@@ -40,6 +40,6 @@ None.
 - `internal/indexer`: the stamp of the revision, the check at the start of a sync, and a named error for the refusal.
 - `internal/cli`, `internal/daemon`, `internal/wtindex`: the message of the refusal, the startup sync of `serve`, and the seed check of a worktree index.
 - `internal/query`, `internal/cli/present`: three status fields and the advisory lines. The UI server passes the same fields through.
-- `tools/indexrev` (new), `Taskfile.yml`, `.github/workflows/ci.yml`, `renovate.json`: the generator, its two tasks, the drift step and the Renovate rule.
+- `tools/indexrev` (new), `Taskfile.yml`, `.github/workflows/ci.yml`, `renovate.json`: the generator, its two tasks, the drift step and the Renovate command.
 - `CONTRIBUTING.md`: when to run the generator.
 - No new dependency. The generator uses the Go standard library.

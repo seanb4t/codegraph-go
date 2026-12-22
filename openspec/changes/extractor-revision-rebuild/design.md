@@ -125,11 +125,11 @@ Alternatives:
 - A `//go:generate` line. The repository has none, and each of its generators runs through `Taskfile.yml`.
 - A Go test as the guard in place of a task. The other three drift guards are tasks with a step in the job `test (go)`, and one more of the same kind is easier to find.
 
-### D8: Two tasks, one CI step, one Renovate rule
+### D8: Two tasks, one CI step, one Renovate command
 
 - `Taskfile.yml` gets `indexer:revision` (`go run ./tools/indexrev`) and `indexer:revision:drift` (`go run ./tools/indexrev -check`). The base ref is the variable `REVISION_BASE`, which is `origin/main` by default. If that ref is an ancestor of `HEAD` and holds the record, each task writes the record of that ref to a temporary file and passes it as `-base`. A branch that does not hold the base ref gets no base record, because its record is older than the base for no fault of its own.
 - `.github/workflows/ci.yml` gets the step `Indexer revision drift guard` in the job `test (go)`, after the CLI reference drift guard. On a pull request the job checks out the merge commit with a depth of 2, and the step sets `REVISION_BASE` to `HEAD^1`, which is the base commit of that merge.
-- `renovate.json` gets a rule after the Go module rule, for Go modules whose name holds `tree-sitter`. Its command runs `task licenses:notices indexer:revision`, and its file filters name `THIRD_PARTY_NOTICES.txt` and the record. A later rule replaces the tasks of an earlier one, so the new rule must keep the notices task. The existing rule and its command stay as they are for every other module, so an allow list of the worker that lacks the new command stops only the tree-sitter updates.
+- The Go module rule of `renovate.json` changes: its command runs `task licenses:notices indexer:revision`, and its file filters also name the record. No second rule is added. The generator alone decides which modules count, so an update of another module leaves the record as it is.
 - `CONTRIBUTING.md` names the fifth generated file and its task in the list of generated files, and says what to do with a conflict in the record and after a revert.
 
 ### D9: The corpus record leaves the two status fields out
@@ -142,12 +142,12 @@ Alternatives:
 - [Two open pull requests that both change the indexer conflict on the record] → Accepted. The cure is to merge `main`, take its side of the record, and run `task indexer:revision` again. A merge that keeps the older side fails the drift guard, because the record is then not above the record of `main`, and one more run of the task cures it.
 - [A refactor of the indexer rebuilds each store one time for nothing] → Accepted. The rebuild is one full index.
 - [A line wrap that needs a new trailing comma changes the tokens and raises the revision] → Accepted. See Not covered.
-- [The self-hosted Renovate worker refuses a command that is not on its allow list] → The new command is in a rule of its own, so every other Go update keeps the allowed command. Until the allow list has the new command, a tree-sitter update fails the drift guard, and a person runs the task on the branch.
+- [The self-hosted Renovate worker refuses a command that is not on its allow list, and then each Go module update fails its tasks] → The Migration Plan adds the new command to the allow list before the merge, beside the old command. The old command leaves the allow list after the merge.
 - [A developer learns of a stale record only from CI] → The failure names the task. `CONTRIBUTING.md` names it too.
 
 ## Migration Plan
 
-1. Add the new Renovate command to the allow list of the self-hosted worker. This is in another repository, and the maintainer does it.
+1. Add the new Renovate command to the allow list of the self-hosted worker, and keep the old command there until step 2 is done. This is in another repository, and the maintainer does it.
 2. Merge this change. Its record holds a revision of 2 or more.
 3. In the first release with this change, the first sync of each store is a full index. That sync brings in the graph of #475, #476 and #477.
 
@@ -180,7 +180,7 @@ Rollback: revert the change, and add the number 18 to a `reserved` clause of `Me
 - The seed check is one condition in `seedUsable` in `internal/wtindex/wtindex.go`.
 - The status fields are set in `internal/query/status.go`. The advisory function is in `internal/query/render_status.go`, and `internal/cli/present/status.go` calls it.
 - The two volatile keys go into `internal/corpora/record.go`, and `internal/corpora/record_test.go` already tests that list.
-- The Renovate rule in `renovate.json` follows the Go module rule there.
+- The command and the file filters change in the Go module rule of `renovate.json`.
 - `CONTRIBUTING.md` already lists the generated files with a drift check.
 
 ## Invariants
