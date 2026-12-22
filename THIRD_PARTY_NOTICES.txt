@@ -5013,7 +5013,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ----------------------------------------
 
-gonum.org/v1/gonum v0.17.0 (BSD-3-Clause)
+gonum.org/v1/gonum v0.18.0 (BSD-3-Clause)
 
 Copyright ©2013 The Gonum Authors. All rights reserved.
 
