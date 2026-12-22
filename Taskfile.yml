@@ -33,7 +33,7 @@ vars:
       if git merge-base --is-ancestor "${base}" HEAD 2>/dev/null && git cat-file -e "${base}:${record}" 2>/dev/null; then
         local scratch
         scratch=$(mktemp -d)
-        trap 'rm -rf "${scratch}"' EXIT
+        trap "rm -rf '${scratch}'" EXIT
         git show "${base}:${record}" > "${scratch}/base.go"
         echo "indexrev: the base record is ${record} at ${base}"
         go run ./tools/indexrev "$@" -base "${scratch}/base.go"
@@ -651,12 +651,15 @@ tasks:
   indexer:revision:
     desc: >-
       Writes internal/schema/extractor_revision_gen.go, the record of the
-      indexer revision, via tools/indexrev. The revision goes up by one when
-      the tokens of the Go sources under internal/indexer or the version of
-      a tree-sitter module changed. REVISION_BASE names the ref whose record
-      the revision must stay above (default origin/main).
+      indexer revision, via tools/indexrev. It leaves a record that passes
+      the rules of indexer:revision:drift as it is. For each other record it
+      writes the hash of the current inputs and a revision that is one above
+      the higher of the committed record and the record of REVISION_BASE
+      (default origin/main).
     vars:
       REVISION_BASE: '{{.REVISION_BASE | default "origin/main"}}'
+    env:
+      INDEXREV_BASE: '{{.REVISION_BASE}}'
     preconditions:
       - sh: command -v go
         msg: "go not found — indexer:revision runs the generator via go run."
@@ -666,7 +669,7 @@ tasks:
       - |
         set -euo pipefail
         {{.INDEXREV_LIB}}
-        run_indexrev "{{.REVISION_BASE}}"
+        run_indexrev "${INDEXREV_BASE}"
 
   indexer:revision:drift:
     desc: >-
@@ -674,10 +677,13 @@ tasks:
       fails when the record does not match the indexer sources and the
       tree-sitter module versions, when its revision is below the record of
       REVISION_BASE (default origin/main), or when its hash differs from
-      that record and its revision is not above it. It reports the number of
-      source files and modules that it hashed, and fails when either is 0.
+      that record and its revision is not above it. It also fails when
+      REVISION_BASE names no commit. It reports the number of source files
+      and modules that it hashed, and fails when either is 0.
     vars:
       REVISION_BASE: '{{.REVISION_BASE | default "origin/main"}}'
+    env:
+      INDEXREV_BASE: '{{.REVISION_BASE}}'
     preconditions:
       - sh: command -v go
         msg: "go not found — indexer:revision:drift runs the generator via go run."
@@ -687,7 +693,11 @@ tasks:
       - |
         set -euo pipefail
         {{.INDEXREV_LIB}}
-        run_indexrev "{{.REVISION_BASE}}" -check
+        if ! git rev-parse --verify --quiet "${INDEXREV_BASE}^{commit}" >/dev/null; then
+          echo "::error::indexer:revision:drift: REVISION_BASE ${INDEXREV_BASE} names no commit of this clone, so the guard cannot compare the record with its base — fetch that ref, or set REVISION_BASE to a ref that exists"
+          exit 1
+        fi
+        run_indexrev "${INDEXREV_BASE}" -check
 
   changie:
     desc: >-

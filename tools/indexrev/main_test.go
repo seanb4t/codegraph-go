@@ -2,6 +2,8 @@ package main
 
 import (
 	"bytes"
+	"errors"
+	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
@@ -91,6 +93,13 @@ func TestHashInputs(t *testing.T) {
 			}
 		})
 	}
+	t.Run("the text of a go:build line", func(t *testing.T) {
+		linux := hashOf(t, with(base, map[string]string{"internal/indexer/a.go": "//go:build linux\n\n" + testSrc}))
+		darwin := hashOf(t, with(base, map[string]string{"internal/indexer/a.go": "//go:build darwin\n\n" + testSrc}))
+		if linux == darwin {
+			t.Error("two build constraints give one hash")
+		}
+	})
 }
 
 // indexrev runs the command on root and returns its exit code and output.
@@ -134,6 +143,20 @@ func generated(t *testing.T) (string, record) {
 	}
 	rec, _ := committedRecord(t, root)
 	return root, rec
+}
+
+// writeCurrentRecord writes a record with the hash of the inputs under
+// root as the committed record.
+func writeCurrentRecord(t *testing.T, root string) {
+	t.Helper()
+	in, err := hashInputs(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(root, filepath.FromSlash(recordPath))
+	if err := os.WriteFile(path, record{revision: 1, hash: in.hash}.source(), 0o644); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func changeSource(t *testing.T, root string) {
@@ -211,6 +234,26 @@ func TestGenerateKeepsOrRaisesByOne(t *testing.T) {
 			t.Errorf("the check after the run: exit %d\n%s", code, out)
 		}
 	})
+	t.Run("a tree with no source file is an error that writes no record", func(t *testing.T) {
+		root := writeTree(t, with(baseTree(), map[string]string{"internal/indexer/a.go": ""}))
+		if code, out := indexrev(t, root); code == 0 || !strings.Contains(out, "needs at least one of each") {
+			t.Errorf("exit %d, want a failure for the count of the source files\n%s", code, out)
+		}
+		if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(recordPath))); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("the run wrote a record: Stat = %v", err)
+		}
+	})
+	t.Run("an argument that is no flag is an error that writes nothing", func(t *testing.T) {
+		root, _ := generated(t)
+		_, before := committedRecord(t, root)
+		changeSource(t, root)
+		if code, out := indexrev(t, root, "check"); code == 0 || !strings.Contains(out, `unexpected argument "check"`) {
+			t.Errorf("exit %d, want a failure that names the argument\n%s", code, out)
+		}
+		if _, after := committedRecord(t, root); after != before {
+			t.Errorf("the run wrote the record:\n%s", after)
+		}
+	})
 	t.Run("a record with conflict markers is an error that writes nothing", func(t *testing.T) {
 		root, first := generated(t)
 		path := filepath.Join(root, filepath.FromSlash(recordPath))
@@ -256,13 +299,16 @@ func TestCheck(t *testing.T) {
 			t.Errorf("exit %d, want a failure that names the task\n%s", code, out)
 		}
 	})
+	// The record of each of the next two cases holds the hash of the
+	// inputs that are left, so only the count of the inputs fails it.
 	t.Run("a tree with no source file fails", func(t *testing.T) {
 		root, _ := generated(t)
 		if err := os.Remove(filepath.Join(root, "internal", "indexer", "a.go")); err != nil {
 			t.Fatal(err)
 		}
-		if code, out := indexrev(t, root, "-check"); code == 0 || !strings.Contains(out, "hashed 0 source files") {
-			t.Errorf("exit %d, want a failure after the count line\n%s", code, out)
+		writeCurrentRecord(t, root)
+		if code, out := indexrev(t, root, "-check"); code == 0 || !strings.Contains(out, "hashed 0 source files") || !strings.Contains(out, "needs at least one of each") {
+			t.Errorf("exit %d, want a failure for the count of the source files\n%s", code, out)
 		}
 	})
 	t.Run("a go.mod with no tree-sitter module fails", func(t *testing.T) {
@@ -271,8 +317,9 @@ func TestCheck(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(root, "go.mod"), []byte(mod), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		if code, out := indexrev(t, root, "-check"); code == 0 || !strings.Contains(out, "and 0 modules") {
-			t.Errorf("exit %d, want a failure after the count line\n%s", code, out)
+		writeCurrentRecord(t, root)
+		if code, out := indexrev(t, root, "-check"); code == 0 || !strings.Contains(out, "and 0 modules") || !strings.Contains(out, "needs at least one of each") {
+			t.Errorf("exit %d, want a failure for the count of the modules\n%s", code, out)
 		}
 	})
 	t.Run("a record below the base record fails", func(t *testing.T) {

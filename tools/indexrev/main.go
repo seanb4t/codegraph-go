@@ -53,6 +53,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 	if err := flags.Parse(args); err != nil {
 		return 1
 	}
+	if flags.NArg() > 0 {
+		fmt.Fprintf(stderr, "indexrev: unexpected argument %q\n", flags.Arg(0))
+		return 1
+	}
 	if err := sync(*root, *basePath, *check, stdout); err != nil {
 		fmt.Fprintln(stderr, "indexrev:", err)
 		return 1
@@ -106,8 +110,8 @@ func sync(root, basePath string, check bool, stdout io.Writer) error {
 	return nil
 }
 
-// stale returns why the committed record does not stand for the hash, or
-// "" for a record that does.
+// stale returns why the committed record does not pass, for the hash or
+// against the base record, or "" for a record that passes.
 func stale(hash string, committed record, hasCommitted bool, base record, hasBase bool) string {
 	switch {
 	case !hasCommitted:
@@ -146,6 +150,10 @@ func hashInputs(root string) (inputs, error) {
 	var paths []string
 	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
+			// A tree with no sources directory has no source files.
+			if p == dir && errors.Is(err, fs.ErrNotExist) {
+				return nil
+			}
 			return err
 		}
 		if d.IsDir() {
@@ -163,7 +171,7 @@ func hashInputs(root string) (inputs, error) {
 		}
 		return nil
 	})
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+	if err != nil {
 		return in, err
 	}
 	slices.Sort(paths)
