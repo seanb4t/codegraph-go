@@ -202,6 +202,7 @@ func TestFileGraphOpensEngineExactlyOnce(t *testing.T) {
 // non-degrading behavior), FileGraph returns an ERROR through
 // mapEngineError — never a successful empty response.
 func TestFileGraphDoesNotDegrade(t *testing.T) {
+	locktest.SkipRetryWaits(t)
 	dir := copyGofixture(t)
 	indexGofixture(t, dir)
 	storeDir := filepath.Join(dir, ".codegraph", "store")

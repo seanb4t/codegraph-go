@@ -16,13 +16,13 @@ import (
 //
 // 03-REVIEW.md IN-02: the release is event-synchronized on the retry
 // loop's own attempt boundaries via the openLockRetrySleep seam rather
-// than a wall-clock sleep racing the ~400ms budget under parallel CI
+// than a wall-clock sleep racing the retry budget under parallel CI
 // load. The closer goroutine releases the holder only after observing
 // attempt 2's backoff sleep begin (attempt 1 has already failed
 // lock-held); any attempt whose sleep starts while the Close is still
 // in progress blocks on the unbuffered channel until the goroutine
 // re-enters its drain loop — i.e. until Close has returned — so some
-// remaining attempt (budget: 5) deterministically finds the LOCK free.
+// remaining attempt deterministically finds the LOCK free.
 func TestOpenConvergesWhenHolderCloses(t *testing.T) {
 	dir := t.TempDir()
 	release := locktest.HoldStoreLock(t, dir)
@@ -54,7 +54,7 @@ func TestOpenConvergesWhenHolderCloses(t *testing.T) {
 // Open's bounded retry loop — the property TestOpenConvergesWhenHolderCloses
 // above does NOT cover. That test's own doc comment states the holder is
 // released once "attempt 2's backoff sleep began" (some remaining
-// attempt out of budget 5), which is release-BETWEEN-attempts, not the
+// attempt of the budget), which is release-BETWEEN-attempts, not the
 // final-attempt boundary. internal/uiserver's degrade tests delegate
 // this specific boundary here, because openLockRetrySleep is unexported
 // and unreachable from that package.
@@ -69,9 +69,8 @@ func TestOpenConvergesWhenHolderCloses(t *testing.T) {
 // deterministically.
 //
 // Sleep ordinals are counted 1-INDEXED (the Nth call to
-// openLockRetrySleep), matching "the fourth and LAST sleep" for
-// openLockRetryAttempts=5 (4 sleeps occur, before attempts 2 through 5 in
-// 1-indexed human terms — attempt 1 never sleeps). The LAST ordinal is
+// openLockRetrySleep). openLockRetryAttempts-1 sleeps occur, one before
+// each attempt after the first — attempt 1 never sleeps. The LAST ordinal is
 // therefore openLockRetryAttempts-1, which is both the release condition
 // below and the assertion that the observed release ordinal really was
 // the final one, not an earlier one.
@@ -93,8 +92,8 @@ func TestOpenSucceedsOnTheFinalAttempt(t *testing.T) {
 		for o := range sleeps {
 			observedOrdinal = o
 			if o == openLockRetryAttempts-1 {
-				// The fourth and LAST sleep, immediately preceding the
-				// fifth and final attempt: release the holder NOW, before
+				// The LAST sleep, immediately preceding the final
+				// attempt: release the holder NOW, before
 				// acknowledging, so the release happens-before the final
 				// pebble.Open rather than racing it.
 				release()
