@@ -3,9 +3,9 @@
   "extends": [
     "config:recommended"
   ],
-  "dependencyDashboardLabels": [
-    "dependency-dashboard"
-  ],
+  "dependencyDashboard": {
+    "labels": ["dependency-dashboard"]
+  },
   "prBodyNotes": [
     "<!-- pr-issue-exempt: Renovate dependency update -->",
     "<!-- pr-template-exempt: Renovate dependency update -->"
