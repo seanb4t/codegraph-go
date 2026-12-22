@@ -5,6 +5,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/seanb4t/codegraph-go/internal/schema"
 )
 
 // This file implements two structurally different status renderings
@@ -183,29 +185,91 @@ func writeBreakdownText(b *strings.Builder, header string, counts []kindCount) {
 	}
 }
 
-// writeStatusAdvisories writes the shared staleness + reindex advisory
-// lines both renderers append after their breakdowns (STAT-03/D-06).
-// ★ Driven by r.Stale and r.Index.ReindexRecommended — the LIVE signals —
-// NEVER by the added/modified/removed count breakdown, which stays an
-// inert all-zero placeholder per the REQUIREMENTS.md Out-of-Scope table:
-// computing exact counts would require re-running Sync's diff on every
-// status call. This substitution (the documented design branches on a
-// real change-list length; codegraph-go branches on the live stale bool) is the single
-// most likely thing for a future reader to "fix" wrongly — it is not a
-// TODO, it is v1.0's deliberate bar.
+// StatusAdvisoryKind selects the label that a renderer prints before a
+// StatusAdvisory.
+type StatusAdvisoryKind int
+
+const (
+	// AdvisoryPlain has no label.
+	AdvisoryPlain StatusAdvisoryKind = iota
+	// AdvisoryStale has the label of pending changes.
+	AdvisoryStale
+	// AdvisoryReindex has the label of a recommended reindex.
+	AdvisoryReindex
+)
+
+// StatusAdvisory is one advisory that a status report prints after its
+// breakdowns. Text holds no label.
+type StatusAdvisory struct {
+	Kind StatusAdvisoryKind
+	Text string
+}
+
+// Label returns the label of a among the two that a renderer has, or ""
+// for an advisory with no label.
+func (a StatusAdvisory) Label(staleLabel, reindexLabel string) string {
+	switch a.Kind {
+	case AdvisoryStale:
+		return staleLabel
+	case AdvisoryReindex:
+		return reindexLabel
+	default:
+		return ""
+	}
+}
+
+// StatusAdvisories returns the advisories of r in the order that a status
+// report prints them (STAT-03/D-06). Each renderer prints them with its
+// own labels, so the CLI text, the markdown and the styled output say the
+// same thing.
 //
-// staleLabel selects between the plain-text CLI wording and the
-// bolded-key markdown wording so both renderers keep their own voice
-// (D-09 vs D-17) while sharing this one advisory implementation.
-func writeStatusAdvisories(b *strings.Builder, r StatusResult, staleLabel, reindexLabel string) {
-	if r.Stale {
-		fmt.Fprintf(b, "\n%s a sync is recommended — this index may be stale. Run \"codegraph sync\" to update.\n", staleLabel)
-	} else {
-		b.WriteString("\nIndex is up to date.\n")
+// The first advisory is about staleness. It is driven by r.Stale, the live
+// signal, and never by the added/modified/removed counts, which stay an
+// all-zero placeholder: exact counts need the diff of a sync on every
+// status call.
+//
+// The second advisory, when there is one, is about the indexer that wrote
+// the index. The first case that holds decides:
+//
+//  1. A newer indexer wrote it. A sync refuses such an index, so the
+//     advice to run one for a stale index is left out.
+//  2. An older indexer wrote it. The next sync rebuilds it.
+//  3. The same indexer wrote it, and r.Index.ReindexRecommended is true:
+//     the schema version is old.
+func StatusAdvisories(r StatusResult) []StatusAdvisory {
+	built, current := r.Index.BuiltWithExtractionVersion, r.Index.CurrentExtractionVersion
+	newer := built > current
+
+	var advisories []StatusAdvisory
+	switch {
+	case !r.Stale:
+		advisories = append(advisories, StatusAdvisory{AdvisoryPlain, "Index is up to date."})
+	case !newer:
+		advisories = append(advisories, StatusAdvisory{AdvisoryStale, `a sync is recommended — this index may be stale. Run "codegraph sync" to update.`})
 	}
 
-	if r.Index.ReindexRecommended {
-		fmt.Fprintf(b, "\n%s this index predates the current schema version. Run \"codegraph index --force\" to rebuild.\n", reindexLabel)
+	switch {
+	case newer:
+		advisories = append(advisories, StatusAdvisory{AdvisoryReindex, "a newer codegraph wrote this index, and sync is off: " + schema.NewerIndexAdvice})
+	case built < current:
+		advisories = append(advisories, StatusAdvisory{AdvisoryReindex, `an older codegraph wrote this index. The next "codegraph sync" rebuilds it.`})
+	case r.Index.ReindexRecommended:
+		advisories = append(advisories, StatusAdvisory{AdvisoryReindex, `this index predates the current schema version. Run "codegraph index --force" to rebuild.`})
+	}
+	return advisories
+}
+
+// writeStatusAdvisories writes the advisories of r after the breakdowns.
+// staleLabel and reindexLabel are the plain-text CLI wording or the
+// bolded-key markdown wording, so both renderers keep their own voice
+// (D-09 vs D-17).
+func writeStatusAdvisories(b *strings.Builder, r StatusResult, staleLabel, reindexLabel string) {
+	for _, a := range StatusAdvisories(r) {
+		if label := a.Label(staleLabel, reindexLabel); label != "" {
+			fmt.Fprintf(b, "\n%s %s\n", label, a.Text)
+		} else {
+			fmt.Fprintf(b, "\n%s\n", a.Text)
+		}
 	}
 }
 

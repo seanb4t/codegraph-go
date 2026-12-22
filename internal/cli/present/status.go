@@ -120,20 +120,17 @@ func writeBreakdownText(b *strings.Builder, pal Palette, header string, counts [
 	}
 }
 
-// writeStatusAdvisories writes the staleness + reindex advisory lines,
-// driven by r.Stale and r.Index.ReindexRecommended — the same live
-// signals query.RenderStatusText uses (D-02: present decorates, never
-// recomputes). The advisory label itself renders via pal.Warning (D-08);
-// the advisory body text stays data-only.
+// writeStatusAdvisories writes the advisories that query.StatusAdvisories
+// returns for r, the lines that query.RenderStatusText prints (D-02:
+// present decorates, never recomputes). The label of an advisory renders
+// via pal.Warning (D-08). The text of an advisory stays data-only.
 func writeStatusAdvisories(b *strings.Builder, pal Palette, r query.StatusResult, staleLabel, reindexLabel string) {
-	if r.Stale {
-		fmt.Fprintf(b, "\n%s a sync is recommended — this index may be stale. Run \"codegraph sync\" to update.\n", pal.Warning.Render(staleLabel))
-	} else {
-		b.WriteString("\nIndex is up to date.\n")
-	}
-
-	if r.Index.ReindexRecommended {
-		fmt.Fprintf(b, "\n%s this index predates the current schema version. Run \"codegraph index --force\" to rebuild.\n", pal.Warning.Render(reindexLabel))
+	for _, a := range query.StatusAdvisories(r) {
+		if label := a.Label(staleLabel, reindexLabel); label != "" {
+			fmt.Fprintf(b, "\n%s %s\n", pal.Warning.Render(label), a.Text)
+		} else {
+			fmt.Fprintf(b, "\n%s\n", a.Text)
+		}
 	}
 }
 

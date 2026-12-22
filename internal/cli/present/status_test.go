@@ -2,12 +2,14 @@ package present
 
 import (
 	"bytes"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/seanb4t/codegraph-go/internal/gitmeta"
 	"github.com/seanb4t/codegraph-go/internal/indexer/goextract"
 	"github.com/seanb4t/codegraph-go/internal/query"
+	"github.com/seanb4t/codegraph-go/internal/schema"
 )
 
 // stripANSI is defined in ansistrip_test.go — the one shared ANSI
@@ -229,5 +231,65 @@ func TestRenderStatus_MatchesPipedSectionOrder(t *testing.T) {
 		if ttySeq[i] != pipedSeq[i] {
 			t.Errorf("section-header sequence mismatch at position %d: TTY=%q piped=%q\nTTY sequence:   %v\npiped sequence: %v", i, ttySeq[i], pipedSeq[i], ttySeq, pipedSeq)
 		}
+	}
+}
+
+// TestRenderStatus_RevisionAdvisory checks that the styled status prints
+// the advisory about the indexer that wrote the index, with the texts of
+// query.RenderStatusText. Each case prints one such advisory.
+func TestRenderStatus_RevisionAdvisory(t *testing.T) {
+	const (
+		fresh      = "Index is up to date."
+		stale      = `a sync is recommended — this index may be stale. Run "codegraph sync" to update.`
+		newer      = "a newer codegraph wrote this index, and sync is off: " + schema.NewerIndexAdvice
+		older      = `an older codegraph wrote this index. The next "codegraph sync" rebuilds it.`
+		oldSchema  = `this index predates the current schema version. Run "codegraph index --force" to rebuild.`
+		labelStart = "Reindex recommended: "
+	)
+	all := []string{fresh, stale, newer, older, oldSchema}
+	for _, tc := range []struct {
+		name           string
+		built, current uint32
+		stale          bool
+		// want holds the texts that print, in order. Each other text of
+		// all must not print.
+		want []string
+	}{
+		{"a lower store", 4, 5, false, []string{fresh, older}},
+		{"a higher store", 6, 5, false, []string{fresh, newer}},
+		{"a higher store that is also stale", 6, 5, true, []string{newer}},
+		{"an old schema version with equal revisions", 5, 5, false, []string{fresh, oldSchema}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := fixtureStatusResult()
+			r.Stale = tc.stale
+			r.Index.BuiltWithExtractionVersion = tc.built
+			r.Index.CurrentExtractionVersion = tc.current
+			r.Index.ReindexRecommended = true
+
+			var buf bytes.Buffer
+			if err := RenderStatus(r, "/tmp/proj", NewPalette(true), &buf); err != nil {
+				t.Fatalf("RenderStatus: %v", err)
+			}
+			out := stripANSI(buf.String())
+
+			last := -1
+			for _, want := range tc.want {
+				line := want
+				if want != fresh {
+					line = labelStart + want
+				}
+				at := strings.Index(out, "\n"+line+"\n")
+				if at <= last {
+					t.Fatalf("the output lacks the line %q, or prints it out of order:\n%s", line, out)
+				}
+				last = at
+			}
+			for _, text := range all {
+				if !slices.Contains(tc.want, text) && strings.Contains(out, text) {
+					t.Errorf("the output holds %q, which this case must not print:\n%s", text, out)
+				}
+			}
+		})
 	}
 }
