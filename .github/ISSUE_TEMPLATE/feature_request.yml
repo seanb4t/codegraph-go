@@ -7,8 +7,8 @@ body:
     attributes:
       value: |
         Use this for something **new**. If an existing capability should work
-        better, use *Enhancement* instead — the distinction drives how the
-        change is versioned.
+        better, use *Enhancement* instead — the distinction decides which
+        approval label the issue needs.
 
   - type: textarea
     id: problem
@@ -42,6 +42,7 @@ body:
       options:
         - CLI
         - MCP (agent-facing tools)
+        - Graph UI
         - Indexing / extraction
         - Query / ranking
         - Sync / watcher / git hooks

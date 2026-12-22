@@ -1,11 +1,11 @@
 # Golden fixtures and the behavioral corpus
 
 This directory holds the golden test suite that guards the committed
-tool-output fixtures. The legacy capture path and the external,
-network-fetched corpora it once captured from are retired as of Phase 2
-(FIXT-04). The purpose-built
-behavioral corpus now lives at the repo root as `corpus/behavioral/`
-(D-03/D-04).
+tool-output fixtures. The legacy capture path is retired (FIXT-04). The
+suite now reads the purpose-built behavioral corpus at the repo root,
+`corpus/behavioral/` (D-03/D-04), and four locked corpora that
+`corpora/manifest.json` pins. The requirement and decision IDs in this file
+resolve in the planning record at the `planning-archive-v0.15.0` tag.
 
 - `corpus/behavioral/**` (at the repo root, outside `testdata/`) — the
   committed, always-in-repo behavioral corpus: a small Go source tree
@@ -14,8 +14,17 @@ behavioral corpus now lives at the repo root as `corpus/behavioral/`
   structural-beats-lexical ranking (the case map is committed as
   `CASES.json`), plus the two Go-captured goldens
   (`go-explore-multi.json` / `go-node-multi.json`).
+- `corpus/<slug>/` in this directory holds the committed goldens of the four
+  locked corpora: `guava`, `hugo`, `requests` and `serilog`.
+- The locked corpora themselves are not in the repository.
+  `corpora/manifest.json` pins each one to a commit, and `task corpora:fetch`
+  clones them into a directory outside the repository.
 - The language behavioral tests (`behavioral_{java,python,csharp,tsjs}_test.go`)
-  self-skip unless a real corpus for that language is configured.
+  do not skip when a locked corpus is absent. They fail with a message that
+  names `task corpora:fetch`.
+
+To capture the Go-side goldens again, run `task golden:regen`. It fetches the
+corpora, checks their integrity, and then runs `gocapture`.
 
 ## Running this suite (GOLDEN-01)
 
@@ -23,15 +32,18 @@ behavioral corpus now lives at the repo root as `corpus/behavioral/`
 ignores any directory named `testdata` when expanding a `./...` pattern —
 `go list ./...` genuinely returns zero packages under `testdata/golden`, so
 every "full suite green" run of `go test ./...` silently omits the golden
-harness. Run it explicitly:
+harness. Run it explicitly, after `task corpora:fetch`:
 
 ```sh
-go test ./testdata/golden/...
+task test:golden
 ```
 
-`.github/workflows/ci.yml`'s `test` job runs this as its own step (separate
-from the `go list ./...`-driven step) so this suite's coverage is not
-silently lost in CI either.
+The task runs `go test -count=1 ./testdata/golden/...`, so the Go test cache
+cannot return a stale pass. `task test` includes it.
+
+In CI, the `golden` job of `.github/workflows/corpora.yml` fetches the
+corpora, checks their integrity, and runs `task test:golden`. `ci.yml` does
+not run this suite.
 
 ## Volatile fields (Pitfall 1) — stripped for byte-for-byte reproducibility
 
@@ -47,6 +59,9 @@ the invariants live on in `golden_test.go`'s `TestGoldenFixturesExist`:
 | `lastIndexed` | `status.json` | Capture-time timestamp |
 | `dbSizeBytes` | `status.json` | Sizes vary across reindexes; codegraph-go's own `status --json` DOES emit it (D-08) and `behavioral_test.go` asserts it for presence/integer type/`> 0`/well-formed MB rendering only — never byte-stability |
 | `projectPath`, `indexPath` | `status.json` | Machine-local absolute paths |
+
+The `query.json` and `status.json` fixtures that the table names no longer
+exist. The rows stay as the record of why each field is excluded.
 
 `golden_test.go`'s `TestGoldenFixturesExist` encodes the JSON half of this
 guarantee as an automated invariant: it fails if a corpus JSON fixture
