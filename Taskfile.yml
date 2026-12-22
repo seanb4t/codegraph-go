@@ -1472,8 +1472,8 @@ tasks:
           echo "::error::check:gonum: gonum.org/v1/gonum present ${ngonum_sbom} time(s) in the SBOM, want exactly 1" >&2
           exit 1
         fi
-        if [ "${gonum_version}" != "v0.17.0" ]; then
-          echo "::error::check:gonum: gonum.org/v1/gonum SBOM versionInfo is '${gonum_version}', want v0.17.0" >&2
+        if [ "${gonum_version}" != "v0.18.0" ]; then
+          echo "::error::check:gonum: gonum.org/v1/gonum SBOM versionInfo is '${gonum_version}', want v0.18.0" >&2
           exit 1
         fi
 
