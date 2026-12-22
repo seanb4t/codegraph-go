@@ -462,9 +462,17 @@ func (ex *extractor) recordCall(fromID string, call *tree_sitter.Node) {
 			switch pathNode.Kind() {
 			case "self", "crate", "super":
 			case "identifier":
+				// Self is the type of the enclosing impl block. Outside
+				// one it stays the candidate type Self, which no
+				// declaration has.
+				name := pathNode.Utf8Text(ex.src)
+				if implType, _ := ex.env.Lookup("self"); name == "Self" && implType != "" {
+					receiverType = implType
+					break
+				}
 				// A path's first segment names a type or a module: a
 				// candidate type for pass 2, whatever its case (D18).
-				pkgAlias, receiverType = goextract.Receiver(ex.env, ex.result.Imports, pathNode.Utf8Text(ex.src))
+				pkgAlias, receiverType = goextract.Receiver(ex.env, ex.result.Imports, name)
 			default:
 				pkgAlias = goextract.UnknownAlias(pathNode.Kind())
 			}

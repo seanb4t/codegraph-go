@@ -17,7 +17,7 @@ type callRecord struct {
 // TestCallsRecordReceiverAndArgumentTypes checks the recorded receiver
 // type and argument types for a call through a struct field, self, a
 // parameter, a typed let, a let from a struct expression, a literal, a
-// path call and an unknown name, and that a lowercase struct and an
+// path call, a call through Self and an unknown name, and that a lowercase struct and an
 // uppercase local resolve by their declarations, never by their case
 // (design.md D17, D18).
 func TestCallsRecordReceiverAndArgumentTypes(t *testing.T) {
@@ -38,6 +38,7 @@ impl App {
         unknown.call();
         Factory::make(s);
         helper::assist();
+        Self::open(s);
     }
 }
 `
@@ -61,6 +62,7 @@ impl App {
 		"call@15":   {"call", "", "unknown", nil},
 		"make@16":   {"make", "", "Factory", []string{"str"}},
 		"assist@17": {"assist", "", "helper", nil},
+		"open@18":   {"open", "", "App", []string{"str"}},
 	}
 	for key, w := range want {
 		got, ok := calls[key]
