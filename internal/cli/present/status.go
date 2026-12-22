@@ -121,9 +121,9 @@ func writeBreakdownText(b *strings.Builder, pal Palette, header string, counts [
 }
 
 // writeStatusAdvisories writes the advisories that query.StatusAdvisories
-// returns for r, the lines that query.RenderStatusText prints (D-02:
-// present decorates, never recomputes). The label of an advisory renders
-// via pal.Warning (D-08). The text of an advisory stays data-only.
+// returns for r, the lines that query.RenderStatusText prints: present
+// decorates, and never computes them again. The label of an advisory
+// renders via pal.Warning. The text of an advisory stays data-only.
 func writeStatusAdvisories(b *strings.Builder, pal Palette, r query.StatusResult, staleLabel, reindexLabel string) {
 	for _, a := range query.StatusAdvisories(r) {
 		if label := a.Label(staleLabel, reindexLabel); label != "" {

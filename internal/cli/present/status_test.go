@@ -239,12 +239,13 @@ func TestRenderStatus_MatchesPipedSectionOrder(t *testing.T) {
 // query.RenderStatusText. Each case prints one such advisory.
 func TestRenderStatus_RevisionAdvisory(t *testing.T) {
 	const (
-		fresh      = "Index is up to date."
-		stale      = `a sync is recommended — this index may be stale. Run "codegraph sync" to update.`
-		newer      = "a newer codegraph wrote this index, and sync is off: " + schema.NewerIndexAdvice
-		older      = `an older codegraph wrote this index. The next "codegraph sync" rebuilds it.`
-		oldSchema  = `this index predates the current schema version. Run "codegraph index --force" to rebuild.`
-		labelStart = "Reindex recommended: "
+		fresh        = "Index is up to date."
+		stale        = `a sync is recommended — this index may be stale. Run "codegraph sync" to update.`
+		newer        = "a newer codegraph wrote this index, and sync is off: " + schema.NewerIndexAdvice
+		older        = `an older codegraph wrote this index. The next "codegraph sync" rebuilds it.`
+		oldSchema    = `this index predates the current schema version. Run "codegraph index --force" to rebuild.`
+		staleLabel   = "Pending Changes: "
+		reindexLabel = "Reindex recommended: "
 	)
 	all := []string{fresh, stale, newer, older, oldSchema}
 	for _, tc := range []struct {
@@ -256,6 +257,7 @@ func TestRenderStatus_RevisionAdvisory(t *testing.T) {
 		want []string
 	}{
 		{"a lower store", 4, 5, false, []string{fresh, older}},
+		{"a lower store that is also stale", 4, 5, true, []string{stale, older}},
 		{"a higher store", 6, 5, false, []string{fresh, newer}},
 		{"a higher store that is also stale", 6, 5, true, []string{newer}},
 		{"an old schema version with equal revisions", 5, 5, false, []string{fresh, oldSchema}},
@@ -276,8 +278,12 @@ func TestRenderStatus_RevisionAdvisory(t *testing.T) {
 			last := -1
 			for _, want := range tc.want {
 				line := want
-				if want != fresh {
-					line = labelStart + want
+				switch want {
+				case fresh:
+				case stale:
+					line = staleLabel + want
+				default:
+					line = reindexLabel + want
 				}
 				at := strings.Index(out, "\n"+line+"\n")
 				if at <= last {

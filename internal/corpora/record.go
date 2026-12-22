@@ -36,9 +36,10 @@ var goldenVolatileKeys = map[string]bool{
 }
 
 // statusVolatileKeys are the ADDITIONAL query.StatusResult keys this
-// package strips on top of goldenVolatileKeys: four that are specific to a
-// host or to a moment, and two that are specific to a build. StripVolatile is a superset of the golden suite's
-// policy — a strictly broader policy, not the same policy applied twice:
+// package strips on top of goldenVolatileKeys. Each one is specific to a
+// host, to a moment or to a build. StripVolatile is a superset of the
+// golden suite's policy — a strictly broader policy, not the same policy
+// applied twice:
 //
 //   - projectPath, indexPath — host-local absolute filesystem paths; a
 //     published, committed record must not leak a developer's or CI

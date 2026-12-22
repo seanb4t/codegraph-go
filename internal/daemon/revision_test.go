@@ -22,7 +22,7 @@ import (
 func TestDaemonStaysRunningOnANewerStore(t *testing.T) {
 	t.Setenv("CODEGRAPH_DEBOUNCE_MS", "20")
 
-	root, codegraphDir, storeDir := initFixture(t)
+	root, _, storeDir := initFixture(t)
 	newer := schema.ExtractorRevision + 1
 	storetest.SetExtractorRevision(t, storeDir, newer)
 	before := storetest.ExportNormalized(t, storeDir, false)
@@ -47,7 +47,6 @@ func TestDaemonStaysRunningOnANewerStore(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	runErr := startRun(t, ctx, cancel, d)
-	waitForLock(t, codegraphDir)
 	waitWatcherOpened(t, opened)
 
 	requireRefusal := func(err error, what string) {

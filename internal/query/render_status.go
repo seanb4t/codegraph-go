@@ -185,33 +185,33 @@ func writeBreakdownText(b *strings.Builder, header string, counts []kindCount) {
 	}
 }
 
-// StatusAdvisoryKind selects the label that a renderer prints before a
+// advisoryKind selects the label that a renderer prints before a
 // StatusAdvisory.
-type StatusAdvisoryKind int
+type advisoryKind int
 
 const (
-	// AdvisoryPlain has no label.
-	AdvisoryPlain StatusAdvisoryKind = iota
-	// AdvisoryStale has the label of pending changes.
-	AdvisoryStale
-	// AdvisoryReindex has the label of a recommended reindex.
-	AdvisoryReindex
+	// advisoryPlain has no label.
+	advisoryPlain advisoryKind = iota
+	// advisoryStale has the label of pending changes.
+	advisoryStale
+	// advisoryReindex has the label of a recommended reindex.
+	advisoryReindex
 )
 
 // StatusAdvisory is one advisory that a status report prints after its
-// breakdowns. Text holds no label.
+// breakdowns. Text holds no label. StatusAdvisories is the one producer.
 type StatusAdvisory struct {
-	Kind StatusAdvisoryKind
+	kind advisoryKind
 	Text string
 }
 
 // Label returns the label of a among the two that a renderer has, or ""
 // for an advisory with no label.
 func (a StatusAdvisory) Label(staleLabel, reindexLabel string) string {
-	switch a.Kind {
-	case AdvisoryStale:
+	switch a.kind {
+	case advisoryStale:
 		return staleLabel
-	case AdvisoryReindex:
+	case advisoryReindex:
 		return reindexLabel
 	default:
 		return ""
@@ -219,23 +219,25 @@ func (a StatusAdvisory) Label(staleLabel, reindexLabel string) string {
 }
 
 // StatusAdvisories returns the advisories of r in the order that a status
-// report prints them (STAT-03/D-06). Each renderer prints them with its
-// own labels, so the CLI text, the markdown and the styled output say the
-// same thing.
+// report prints them. Each renderer prints them with its own labels, so
+// the CLI text, the markdown and the styled output say the same thing.
 //
-// The first advisory is about staleness. It is driven by r.Stale, the live
-// signal, and never by the added/modified/removed counts, which stay an
-// all-zero placeholder: exact counts need the diff of a sync on every
-// status call.
+// A staleness advisory comes first, except for a stale index that a newer
+// indexer wrote, which gets only the advisory about its indexer. The
+// staleness advisory is driven by r.Stale, the live signal, and never by
+// the added/modified/removed counts, which stay an all-zero placeholder:
+// exact counts need the diff of a sync on every status call.
 //
-// The second advisory, when there is one, is about the indexer that wrote
-// the index. The first case that holds decides:
+// An advisory about the indexer that wrote the index follows when one of
+// these cases holds. The first one that holds decides:
 //
-//  1. A newer indexer wrote it. A sync refuses such an index, so the
-//     advice to run one for a stale index is left out.
-//  2. An older indexer wrote it. The next sync rebuilds it.
-//  3. The same indexer wrote it, and r.Index.ReindexRecommended is true:
-//     the schema version is old.
+//  1. The index records a higher revision than this binary. A sync refuses
+//     such an index, so the advice to run one for a stale index is left
+//     out.
+//  2. The index records a lower revision, or none. The next sync rebuilds
+//     it.
+//  3. The revisions are equal and r.Index.ReindexRecommended is true: the
+//     index has another schema version.
 func StatusAdvisories(r StatusResult) []StatusAdvisory {
 	built, current := r.Index.BuiltWithExtractionVersion, r.Index.CurrentExtractionVersion
 	newer := built > current
@@ -243,26 +245,25 @@ func StatusAdvisories(r StatusResult) []StatusAdvisory {
 	var advisories []StatusAdvisory
 	switch {
 	case !r.Stale:
-		advisories = append(advisories, StatusAdvisory{AdvisoryPlain, "Index is up to date."})
+		advisories = append(advisories, StatusAdvisory{advisoryPlain, "Index is up to date."})
 	case !newer:
-		advisories = append(advisories, StatusAdvisory{AdvisoryStale, `a sync is recommended — this index may be stale. Run "codegraph sync" to update.`})
+		advisories = append(advisories, StatusAdvisory{advisoryStale, `a sync is recommended — this index may be stale. Run "codegraph sync" to update.`})
 	}
 
 	switch {
 	case newer:
-		advisories = append(advisories, StatusAdvisory{AdvisoryReindex, "a newer codegraph wrote this index, and sync is off: " + schema.NewerIndexAdvice})
+		advisories = append(advisories, StatusAdvisory{advisoryReindex, "a newer codegraph wrote this index, and sync is off: " + schema.NewerIndexAdvice})
 	case built < current:
-		advisories = append(advisories, StatusAdvisory{AdvisoryReindex, `an older codegraph wrote this index. The next "codegraph sync" rebuilds it.`})
+		advisories = append(advisories, StatusAdvisory{advisoryReindex, `an older codegraph wrote this index. The next "codegraph sync" rebuilds it.`})
 	case r.Index.ReindexRecommended:
-		advisories = append(advisories, StatusAdvisory{AdvisoryReindex, `this index predates the current schema version. Run "codegraph index --force" to rebuild.`})
+		advisories = append(advisories, StatusAdvisory{advisoryReindex, `this index predates the current schema version. Run "codegraph index --force" to rebuild.`})
 	}
 	return advisories
 }
 
 // writeStatusAdvisories writes the advisories of r after the breakdowns.
 // staleLabel and reindexLabel are the plain-text CLI wording or the
-// bolded-key markdown wording, so both renderers keep their own voice
-// (D-09 vs D-17).
+// bolded-key markdown wording, so both renderers keep their own voice.
 func writeStatusAdvisories(b *strings.Builder, r StatusResult, staleLabel, reindexLabel string) {
 	for _, a := range StatusAdvisories(r) {
 		if label := a.Label(staleLabel, reindexLabel); label != "" {
