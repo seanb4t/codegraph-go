@@ -58,6 +58,11 @@ IF the revision of a store is higher than the revision of the binary, THEN a syn
 - **WHEN** a store records a higher revision than the binary and has no mark that C prototypes are recorded, and `codegraph sync` runs
 - **THEN** the sync refuses the store, and does not rebuild it
 
+#### Scenario: A newer indexer rebuilds the store while a sync waits
+
+- **WHEN** a sync of an older binary passed its first look at the store, and a newer binary rebuilds the store before the sync gets the writer lock
+- **THEN** the sync refuses the store, and the store still records the revision of the newer binary
+
 #### Scenario: A full index is an exit
 
 - **WHEN** `codegraph index` runs on a store that records a higher revision than the binary
@@ -102,6 +107,7 @@ IF the store of the main working tree records a revision that differs from the r
 - **WHEN** a store records a lower revision than the binary, and the binary runs `codegraph status`
 - **THEN** `index.builtWithExtractionVersion` is lower than `index.currentExtractionVersion`, and `index.reindexRecommended` is true
 - **AND** the text output says that the next `codegraph sync` rebuilds the index
+- **AND** the text output does not say that the index predates the schema version
 
 #### Scenario: A store with no revision
 
@@ -113,6 +119,12 @@ IF the store of the main working tree records a revision that differs from the r
 - **WHEN** a store records a higher revision than the binary, and the binary runs `codegraph status`
 - **THEN** `index.builtWithExtractionVersion` is higher than `index.currentExtractionVersion`, and `index.reindexRecommended` is true
 - **AND** the text output says that sync is off, and names an upgrade of codegraph and `codegraph index`
+- **AND** the text output does not say that the index predates the schema version
+
+#### Scenario: A stale store from a newer indexer
+
+- **WHEN** a store records a higher revision than the binary, and a source file changed after the last sync, and the binary runs `codegraph status`
+- **THEN** the text output says that sync is off, and does not advise a run of `codegraph sync`
 
 #### Scenario: The MCP tool
 
@@ -121,16 +133,21 @@ IF the store of the main working tree records a revision that differs from the r
 
 ### Requirement: The revision grows with each change of the indexer
 
-The revision of a binary SHALL come from a committed record that a generator writes. WHEN the Go sources of the indexer or the versions of the tree-sitter modules differ from the ones that the record was written for, the generator SHALL raise the revision by one, and its check SHALL fail until the record is written again.
+The revision of a binary SHALL come from a committed record that a generator writes. WHEN the Go sources of the indexer or the versions of the tree-sitter modules differ from the ones that the record was written for, the generator SHALL raise the revision, and its check SHALL fail until the record is written again. The check SHALL also fail for a record that is not above the record of the base branch.
 
 #### Scenario: A changed source file
 
 - **WHEN** a statement changes in a Go file of the indexer that is not a test file, and the generator runs
 - **THEN** the record holds a revision that is one higher, and the hash of the new sources
 
-#### Scenario: A change of comments or of layout
+#### Scenario: A change of comments or of spacing
 
-- **WHEN** only comments, blank lines or the layout of a Go file of the indexer change, and the generator runs
+- **WHEN** only comments, blank lines, indentation or the spaces between tokens of a Go file of the indexer change, and the generator runs
+- **THEN** the record does not change
+
+#### Scenario: A comment between two statements
+
+- **WHEN** a comment line and a blank line are added between two adjacent statements of a Go file of the indexer, and the generator runs
 - **THEN** the record does not change
 
 #### Scenario: A changed build constraint
@@ -172,6 +189,26 @@ The revision of a binary SHALL come from a committed record that a generator wri
 
 - **WHEN** the check runs on a tree whose record is current
 - **THEN** the check passes, and reports the number of source files and of modules that it hashed
+
+#### Scenario: A base record with a higher revision
+
+- **WHEN** the sources differ from the record, the record holds the revision 6, the record of the base branch holds the revision 8, and the generator runs with that base record
+- **THEN** the record holds the revision 9
+
+#### Scenario: A merge that kept the older record
+
+- **WHEN** the record holds the revision 7 and a current hash, the record of the base branch holds the revision 8 and another hash, and the check runs with that base record
+- **THEN** the check fails
+
+#### Scenario: A revert of an indexer change
+
+- **WHEN** the record holds a lower revision than the record of the base branch, and the check runs with that base record
+- **THEN** the check fails
+
+#### Scenario: A record with a conflict
+
+- **WHEN** the record holds conflict markers and two revisions, and the generator runs
+- **THEN** the generator fails and writes nothing
 
 #### Scenario: Nothing to hash
 

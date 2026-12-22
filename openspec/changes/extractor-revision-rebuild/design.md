@@ -4,11 +4,12 @@
 
 See proposal.md for the motivation. The current state:
 
-- `schema.Meta` holds eight booleans, one for each past change of the graph shape. `stampCapabilities` in `internal/indexer/resolve.go` sets them, and each of the three writers of Meta in the indexer calls it, because each one builds a fresh Meta.
-- `needsFileIndexBackfill` in `internal/indexer/sync.go` reads Meta one time at the start of a sync. When a boolean is absent, `Sync` runs the full index and reports every file as reparsed.
+- `schema.Meta` holds eight booleans, one for each past change of the graph shape. `stampCapabilities` in `internal/indexer/resolve.go` sets them, and each writer of Meta in the indexer calls it, because each one builds a fresh Meta.
+- `needsFileIndexBackfill` in `internal/indexer/sync.go` reads Meta one time at the start of a sync, before the writer lock. When a boolean is absent, `Sync` runs the full index and reports every file as reparsed. After the lock, `Sync` reads Meta again from its snapshot.
 - `codegraph sync`, the startup sync of `codegraph serve --mcp` (`serveReconcile` in `internal/cli/serve.go`), the daemon (`flush` in `internal/daemon/daemon.go`) and the worktree index (`internal/wtindex/wtindex.go`) all call `indexer.Sync`. The file watcher of the server is the same daemon code.
 - `serveReconcile` returns each sync error that is not a locked store, and the server then stops before the handshake.
-- `codegraph status` fills `index.builtWithExtractionVersion` and `index.currentExtractionVersion` with the schema version (`internal/query/status.go`).
+- `codegraph status` fills `index.builtWithExtractionVersion` and `index.currentExtractionVersion` with the schema version (`internal/query/status.go`). Both renderers print one advisory line for `index.reindexRecommended`, and its text names the schema version.
+- `corpora/observations.json` records both fields for each corpus, and `task corpora:drift` compares that file byte for byte.
 - Three sets of generated files already get a drift guard in the job `test (go)`: `tools/clidoc/main.go` with the tasks `docs:cli` and `docs:cli:drift`, and two more.
 
 `explore.md` holds the choices of the operator (C1, C2, C3, C5, C8) and of the agent (C4, C6, C7, C9 to C13).
@@ -20,6 +21,7 @@ See proposal.md for the motivation. The current state:
 - One number tells a sync that an older or a newer indexer wrote the store.
 - No person decides the moment at which the number goes up.
 - A store is never written by an indexer that is older than the one that wrote it last, except through `codegraph index`.
+- The number on the default branch never goes down.
 
 **Non-Goals:**
 
@@ -31,7 +33,7 @@ See proposal.md for the motivation. The current state:
 
 ### D1: `Meta.extractor_revision` holds the revision of the store
 
-`Meta` gets `uint32 extractor_revision = 18`. `stampCapabilities` sets it to `schema.ExtractorRevision`, so the full index and both Meta writes of a sync record it with one line. An absent field reads as 0 in proto3, so a store from before this change is lower than every binary, and no migration step is needed. Export and import copy Meta as it is, so an imported store keeps the revision of its source.
+`Meta` gets `uint32 extractor_revision = 18`. `stampCapabilities` sets it to `schema.ExtractorRevision`, so the full index and each Meta write of a sync record it with one line. An absent field reads as 0 in proto3, so a store from before this change is lower than every binary, and no migration step is needed. Export and import copy Meta as it is, so an imported store keeps the revision of its source.
 
 Alternative: the release version as a string. It needs no generator, but every upgrade then rebuilds every store, and a string gives no order for the refusal. The operator chose the number.
 
@@ -39,9 +41,11 @@ Alternative: the release version as a string. It needs no generator, but every u
 
 `internal/schema/extractor_revision_gen.go` (new) holds two constants: `ExtractorRevision` and `ExtractorSourcesHash`. The file is in `internal/schema` for two reasons. The indexer and the status query both import that package already. A file under `internal/indexer` is an input of the hash, and the record cannot be an input of its own hash.
 
-The first run of the generator, with no record, writes the revision 1.
+`internal/schema/meta.go` gets the helper `IsCurrentExtractorRevision(*Meta)` beside `IsCurrentSchemaVersion`, and the constant `NewerIndexAdvice` with the sentence that names the two exits. The worktree seed check, the status query, the error of the refusal and the status line use them, so the comparison and the sentence each exist one time.
 
-### D3: A sync decides from one read of Meta, and the newer store is checked first
+The first run of the generator, with no record, writes the revision 1. The change ships with a revision of 2 or more, because its own edits of the indexer raise the first record.
+
+### D3: A sync checks the revision before the lock and again under it
 
 The start of `Sync` reads Meta one time and decides in this order:
 
@@ -50,15 +54,22 @@ The start of `Sync` reads Meta one time and decides in this order:
 3. The revision is lower, or one of the eight booleans is absent: full index, as today for the booleans.
 4. Otherwise: incremental sync.
 
-Step 2 comes before step 3, so a newer store that lacks a boolean is refused and not rebuilt. The refusal is a typed error that holds both revisions, and `errors.Is` matches it against the sentinel `indexer.ErrStoreNewer`.
+Step 2 comes before step 3, so a newer store that lacks a boolean is refused and not rebuilt.
 
-`NeedsFullIndex` keeps its meaning and is true for a lower revision. The full index (`run`) does not read the revision, so `codegraph index` is the exit.
+The wait for the writer lock can take seconds, and a newer binary can rebuild the store in that time. So both write paths check again under the lock:
+
+- The incremental path compares the revision of the Meta that it reads from its snapshot after the lock.
+- The full index that a sync starts reads Meta after it has the writer lock, and refuses a higher revision. `Sync` asks for this through an unexported parameter of `run`. `codegraph index` does not ask for it, so it stays the exit.
+
+The refusal is a typed error that holds both revisions, and `errors.Is` matches it against the sentinel `indexer.ErrStoreNewer`. `NeedsFullIndex` keeps its meaning and is true for a lower revision.
+
+A test seam between the first check and the lock lets a test raise the revision of the store in that gap, as `syncBeforeCommitHook` does for the commit.
 
 Alternatives: a sync as usual that writes the lower number, and a refusal in `codegraph index` too. The operator rejected both (C2, C8).
 
 ### D4: One message, shown by each caller in its own way
 
-The error text is:
+The error text is built from `schema.NewerIndexAdvice`:
 
 ```
 a newer codegraph wrote this index (index revision 7, this codegraph has 6): upgrade codegraph, or run "codegraph index" to rebuild the index with this version
@@ -70,31 +81,43 @@ a newer codegraph wrote this index (index revision 7, this codegraph has 6): upg
 
 ### D5: A worktree index takes a seed only at the same revision
 
-`seedUsable` in `internal/wtindex/wtindex.go` already refuses a seed that needs a full index, which now includes a lower revision. It gets one more condition beside the schema version check: the revision of the seed equals `schema.ExtractorRevision`. A seed that fails it is not copied, and the worktree is indexed from scratch, with the existing reason for an outdated main index.
+`seedUsable` in `internal/wtindex/wtindex.go` already refuses a seed that needs a full index, which now includes a lower revision. It gets one more condition beside the schema version check: `schema.IsCurrentExtractorRevision`. A seed that fails it is not copied, and the worktree is indexed from scratch, with the existing reason for an outdated main index.
 
-### D6: Status reuses its two version fields
+### D6: Status reuses its two version fields, and prints one advisory
 
-`index.builtWithExtractionVersion` becomes `meta.GetExtractorRevision()` and `index.currentExtractionVersion` becomes `schema.ExtractorRevision`. When the schema version is old or the two revisions differ, `index.reindexRecommended` is true. With no Meta the first field is 0, as an absent revision.
+`index.builtWithExtractionVersion` becomes `meta.GetExtractorRevision()` and `index.currentExtractionVersion` becomes `schema.ExtractorRevision`. When the schema version is old or `schema.IsCurrentExtractorRevision` is false, `index.reindexRecommended` is true. With no Meta the first field is 0, as an absent revision.
 
-The advisory lines of both renderers (`internal/query/render_status.go` for the MCP tool, `internal/cli/present/status.go` for the terminal) get two more cases after the existing schema case:
+One function in `internal/query/render_status.go` picks the advisory text from the result, and both renderers print what it returns. `internal/cli/present/status.go` only adds its colors. The function decides in this order:
 
-- Store lower: `an older codegraph wrote this index. The next "codegraph sync" rebuilds it.`
-- Store higher: `a newer codegraph wrote this index, and sync is off. Upgrade codegraph, or run "codegraph index" to rebuild the index with this version.`
+1. The store is higher: `a newer codegraph wrote this index, and sync is off: ` and `schema.NewerIndexAdvice`. In this case the line that advises `codegraph sync` for a stale index is left out, because a sync fails. A daemon sync that was refused leaves the index marked stale, so this is the usual state of such a store.
+2. The store is lower: `an older codegraph wrote this index. The next "codegraph sync" rebuilds it.`
+3. The revisions are equal and `index.reindexRecommended` is true: the existing schema version line.
 
 Alternative: two new JSON fields. The existing two are named for this, and they repeat `version` and `index.builtWithVersion` today. New fields grow the output surface and leave two fields with no use.
 
-### D7: The generator hashes printed sources and tree-sitter module versions
+### D7: The generator hashes the tokens of the sources and the tree-sitter module versions
 
-`tools/indexrev/main.go` (new) has one flag, `-check`, and a `-root` flag for the repository root, which the tests set to a temporary tree.
+`tools/indexrev/main.go` (new) has the flags `-check`, `-root` for the repository root, which the tests set to a temporary tree, and `-base` for the path of a second record.
 
-The hash is SHA-256 over these parts, each with a separator that no part holds:
+The hash is SHA-256 over these parts, each with a length before it:
 
-- For each Go file under `internal/indexer` that is not a `_test.go` file and not under a directory named `testdata`, in the order of its slash path: the path, each comment line that starts with `//go:`, and the file as `go/printer` prints it after all comments are removed.
-- For each `require` of `go.mod` whose module path holds `tree-sitter`, in the order of the path: the path and the version. The file is read with `golang.org/x/mod/modfile`.
+- For each Go file under `internal/indexer` that is not a `_test.go` file and not under a directory named `testdata`, in the order of its slash path: the path, and the tokens that `go/scanner` returns for the file. Each token gives its kind and its literal text. A comment token that starts with `//go:` counts, and no other comment token does. A semicolon gives its kind only, so a written one and one that the scanner inserts at a line end count the same.
+- For each `require` of `go.mod` whose module path holds `tree-sitter`, in the order of the path: the path and the version. The file is read with the package modfile.
 
-The generator reads the committed record with `go/parser`, not through an import, so it also works on the temporary tree of a test. When the hash equals the committed one, it writes nothing. Otherwise it writes the record with the new hash and the committed revision plus one. It never reads git. The revision only needs to grow, so two runs on one branch with an edit between them raise it two times, and that is correct.
+The token stream has no positions, so comments, blank lines, indentation and spacing do not reach the hash. This replaces the printed form that row C10 of `explore.md` names. A printed form of the syntax tree does not have this property: `go/printer` keeps the line breaks of the source. A dump of the syntax tree without its position fields loses real differences, because `type A = B` and `f(a...)` differ from `type A B` and `f(a)` only in a position field.
 
-With `-check` it writes nothing. It prints `indexrev: hashed <n> source files and <m> modules`. If `n` or `m` is 0, or the hash differs from the committed one, it fails. The failure names the task: `internal/schema/extractor_revision_gen.go is stale: run "task indexer:revision"`.
+The generator reads the revision and the hash of a record as text, with one pattern for each constant. A record that exists and does not hold exactly one of each, such as one with conflict markers, is an error, and the message says to take the side of `main` and to run the task again. Only a missing file counts as no record.
+
+If the hash equals the committed one, the generator writes nothing. Otherwise it writes the new hash and a revision that is one more than the higher of the committed revision and the revision of the `-base` record. The generator runs no git command. If git has a record of `origin/main`, the task gives it to the generator as a file. Two runs on one branch with an edit between them raise the revision two times, and that is correct.
+
+With `-check` it writes nothing. It prints `indexrev: hashed <n> source files and <m> modules`. It fails in each of these cases, and the failure names the task `indexer:revision`:
+
+- `n` or `m` is 0.
+- The hash differs from the committed one.
+- A `-base` record is given, and the committed revision is lower than its revision.
+- A `-base` record is given with another hash, and the committed revision is not higher than its revision.
+
+The last two cases catch a merge that kept the older side of the record, and a revert of an indexer change.
 
 Alternatives:
 
@@ -104,23 +127,28 @@ Alternatives:
 
 ### D8: Two tasks, one CI step, one Renovate rule
 
-- `Taskfile.yml` gets `indexer:revision` (`go run ./tools/indexrev`) and `indexer:revision:drift` (`go run ./tools/indexrev -check`).
-- `.github/workflows/ci.yml` gets the step `Indexer revision drift guard` in the job `test (go)`, after the CLI reference drift guard.
-- `renovate.json` gets a rule after the Go module rule, for Go modules whose name holds `tree-sitter`. Its command runs `task licenses:notices indexer:revision`, and its file filters name `THIRD_PARTY_NOTICES.txt` and the record. A later rule replaces the tasks of an earlier one, so the new rule must keep the notices task. The existing rule and its command stay as they are for every other module.
-- `CONTRIBUTING.md` names the fifth generated file and its task in the list of generated files.
+- `Taskfile.yml` gets `indexer:revision` (`go run ./tools/indexrev`) and `indexer:revision:drift` (`go run ./tools/indexrev -check`). If `git cat-file -e origin/main:internal/schema/extractor_revision_gen.go` succeeds, each task writes that record to a temporary file and passes it as `-base`.
+- `.github/workflows/ci.yml` gets the step `Indexer revision drift guard` in the job `test (go)`, after the CLI reference drift guard. On a pull request the step first fetches the base branch at depth 1 into `refs/remotes/origin/main`, so the check has a base record.
+- `renovate.json` gets a rule after the Go module rule, for Go modules whose name holds `tree-sitter`. Its command runs `task licenses:notices indexer:revision`, and its file filters name `THIRD_PARTY_NOTICES.txt` and the record. A later rule replaces the tasks of an earlier one, so the new rule must keep the notices task. The existing rule and its command stay as they are for every other module, so an allow list of the worker that lacks the new command stops only the tree-sitter updates.
+- `CONTRIBUTING.md` names the fifth generated file and its task in the list of generated files, and says what to do with a conflict in the record and after a revert.
+
+### D9: The corpus record leaves the two status fields out
+
+`statusVolatileKeys` in `internal/corpora/record.go` gets `builtWithExtractionVersion` and `currentExtractionVersion`, and `task corpora:measure` writes `corpora/observations.json` without them. Without this, each raise of the revision fails `task corpora:drift` with an equal graph.
 
 ## Risks / Trade-offs
 
 - [An older binary stops syncing a store that a newer binary wrote, and a stale daemon of the older version serves a graph that gets older] → The operator accepted it. The message and the status line name both exits.
-- [Two open pull requests that both change the indexer conflict on the record] → Accepted. The cure is to merge `main` and run `task indexer:revision` again. A wrong hand merge cannot pass, because the hash in the record then differs from the sources and the drift guard fails.
+- [Two open pull requests that both change the indexer conflict on the record] → Accepted. The cure is to merge `main`, take its side of the record, and run `task indexer:revision` again. A merge that keeps the older side fails the drift guard in CI, because the record is then not above the record of `main`.
 - [A refactor of the indexer rebuilds each store one time for nothing] → Accepted. The rebuild is one full index.
+- [A line wrap that needs a new trailing comma changes the tokens and raises the revision] → Accepted. See Not covered.
 - [The self-hosted Renovate worker refuses a command that is not on its allow list] → The new command is in a rule of its own, so every other Go update keeps the allowed command. Until the allow list has the new command, a tree-sitter update fails the drift guard, and a person runs the task on the branch.
 - [A developer learns of a stale record only from CI] → The failure names the task. `CONTRIBUTING.md` names it too.
 
 ## Migration Plan
 
 1. Add the new Renovate command to the allow list of the self-hosted worker. This is in another repository, and the maintainer does it.
-2. Merge this change. The record starts at revision 1.
+2. Merge this change. Its record holds a revision of 2 or more.
 3. In the first release with this change, the first sync of each store is a full index. That sync brings in the graph of #475, #476 and #477.
 
 Rollback: revert the change, and add the number 18 to a `reserved` clause of `Meta`. A store keeps the field as unknown data, and an older binary drops it at its next Meta write.
@@ -133,7 +161,7 @@ Rollback: revert the change, and add the number 18 to a `reserved` clause of `Me
 | A store from an older indexer is rebuilt once | D1, D3 |
 | A sync refuses a store from a newer indexer | D3, D4 |
 | A worktree index does not start from the store of another indexer revision | D5 |
-| Status shows the revision of the store and of the binary | D6 |
+| Status shows the revision of the store and of the binary | D6, D9 |
 | The revision grows with each change of the indexer | D2, D7, D8 |
 | Startup sync failures | D4 |
 
@@ -144,29 +172,33 @@ Rollback: revert the change, and add the number 18 to a `reserved` clause of `Me
 - The tasks `indexer:revision` and `indexer:revision:drift` in `Taskfile.yml` follow `docs:cli` and `docs:cli:drift` there.
 - The drift step in `.github/workflows/ci.yml` follows the CLI reference drift step in the same job.
 - The reading of `go.mod` uses the package modfile of the module golang.org/x/mod, as `internal/indexer/extract/gomodule.go` does.
-- `internal/schema/extractor_revision_gen.go` (new) sits beside `internal/schema/meta.go`, which holds `SchemaVersion`.
+- `internal/schema/extractor_revision_gen.go` (new) sits beside `internal/schema/meta.go`, which holds `SchemaVersion` and gets the helper and the sentence of D2.
 - The field is added to `internal/schema/graph.proto`, and `task proto:gen` writes `internal/schema/graph.pb.go`.
-- The stamp is one line in `stampCapabilities` in `internal/indexer/resolve.go`. The check extends `needsFileIndexBackfill` in `internal/indexer/sync.go`.
+- The stamp is one line in `stampCapabilities` in `internal/indexer/resolve.go`. The first check extends `needsFileIndexBackfill` in `internal/indexer/sync.go`, and the check under the lock of the full index is in `internal/indexer/fullindex.go`.
 - `internal/indexer/revision_test.go` (new) follows `internal/indexer/cprototype_rebuild_test.go`, the test of the last rebuild-once flag.
 - The skip in `internal/cli/serve.go` follows the case of a locked store in `serveReconcile`.
 - The seed check is one condition in `seedUsable` in `internal/wtindex/wtindex.go`.
-- The status fields are set in `internal/query/status.go`. The advisory lines are in `internal/query/render_status.go` and `internal/cli/present/status.go`.
+- The status fields are set in `internal/query/status.go`. The advisory function is in `internal/query/render_status.go`, and `internal/cli/present/status.go` calls it.
+- The two volatile keys go into `internal/corpora/record.go`, and `internal/corpora/record_test.go` already tests that list.
 - The Renovate rule in `renovate.json` follows the Go module rule there.
 - `CONTRIBUTING.md` already lists the generated files with a drift check.
 
 ## Invariants
 
-- I1: A sync never writes to a store whose revision is higher than the revision of the binary. Enforced: `internal/indexer/sync.go`. Test: `TestSyncRefusesANewerStore`.
+- I1: A sync never writes to a store with a higher revision than the binary. This holds also for a revision that goes up while the sync waits for the writer lock. Enforced: `internal/indexer/sync.go`, `internal/indexer/fullindex.go`. Test: `TestSyncRefusesANewerStore`.
 - I2: After each full index and each sync that succeeds, the revision of the store equals the revision of the binary. Enforced: `internal/indexer/resolve.go`. Test: `TestEveryMetaWriteRecordsTheRevision`.
-- I3: The hash depends only on the printed non-test Go sources of the indexer, their paths, their `//go:` lines and the tree-sitter module versions. Enforced: `tools/indexrev/main.go` (new). Test: `TestHashInputs`.
-- I4: The generator never lowers the revision: it keeps the record, or it writes the committed revision plus one. Enforced: `tools/indexrev/main.go` (new). Test: `TestGenerateKeepsOrRaisesByOne`.
+- I3: The hash depends only on the tokens of the non-test Go sources of the indexer, their paths, their `//go:` lines and the tree-sitter module versions. It has no source position in it. Enforced: `tools/indexrev/main.go` (new). Test: `TestHashInputs`.
+- I4: The generator never lowers the revision: it keeps the record, or it writes one more than the higher of the committed revision and the base revision. Enforced: `tools/indexrev/main.go` (new). Test: `TestGenerateKeepsOrRaisesByOne`.
+- I5: The check passes no record whose revision is below the base record, and none with another hash whose revision is not above it. Enforced: `tools/indexrev/main.go` (new). Test: `TestCheck`.
 
 ## Not covered
 
 - A change outside `internal/indexer` that changes the graph of unchanged files. The schema version marks such a change.
 - A file under `internal/indexer` that is not a Go file. There is none today, and no Go file there embeds one.
 - A `replace` of a tree-sitter module in `go.mod`. There is none today.
+- A change of layout that changes the tokens: a line wrap that needs a new trailing comma, or added parentheses. It raises the revision.
 - A binary from before this change that syncs a newer store. It does not know the field, so it syncs and writes a Meta without it, and the newer binary rebuilds the store at its next sync.
 - Two branches that are released side by side, such as a maintenance branch. Each raises its own record, so the same number can mean two indexers. The project releases from `main` only.
 - A build from a branch whose record is stale. The drift guard runs in CI, and a local build does not run it.
+- A check with no base record, such as a local run with no `origin/main`. It compares the hash only.
 - The time of the rebuild on a very large repository. It is the time of `codegraph index`.
