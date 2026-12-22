@@ -1,8 +1,9 @@
 # `baseline.json` provenance and re-bless instructions
 
 `tools/bench/baseline.json` is the committed PERF-02/INDX-06 regression
-baseline `tools/bench/runner -mode regression` gates every CI run
-against (via `internal/bench.CheckRegression`).
+baseline. The nightly `regression` job of `bench.yml` compares a
+`tools/bench/runner -mode regression` run against it (via
+`internal/bench.CheckRegression`). The check blocks no pull request.
 
 ## Status: valid — recorded on the gate's own runner class, reblessed 2026-11-11 for the bounded-memory pipeline (#271)
 
@@ -33,7 +34,7 @@ Trials inside one run agree to within about 5%, but separate runs of the
 same commit differ by about 21%, because each run lands on a different
 `ubuntu-latest` host. That spread is about twice the 10% throughput
 tolerance, so a nightly run on a slow host can fail against this baseline
-with no code regression. Issue #252 tracks the fix. Read the "10-04-PLAN:
+with no code regression. Issue #269 tracks the fix (it replaced #252). Read the "10-04-PLAN:
 the staleness finding" section below before trusting any percentage this
 file reports.
 
@@ -405,7 +406,8 @@ cannot address.
 One caveat this closure does NOT cover: GH #20's own observation that "the
 gate needs a staleness check, not just a one-time refresh" is a **deferred
 capability**, tracked separately (01-CONTEXT.md Deferred Ideas), not part of
-this decision. Closing GH #20 is not a rejection of that idea.
+this decision. Closing GH #20 is not a rejection of that idea. The check
+exists now: `task bench:baseline-fresh`, which `bench.yml` runs.
 
 ### Follow-up 2 — the unexplained baseline drift: attributed to FLEET
 
@@ -501,7 +503,8 @@ window was ~`16569.16` files/s. That means **a regression of up to ~38.7%**
 stayed stale. Closing GH #20 records the attribution; it does not add a
 staleness check — that remains a **deferred gate capability**, tracked in
 the roadmap backlog (see the "won't-do" section above and 01-CONTEXT.md
-Deferred Ideas), not a defect this closure fixes.
+Deferred Ideas), not a defect this closure fixes. The check exists now:
+`task bench:baseline-fresh`, which `bench.yml` runs.
 
 [gh20-run]: https://github.com/seanb4t/codegraph-go/actions/runs/34980422924
 
@@ -569,7 +572,10 @@ for quick iteration and produces a single-sample number; it is recorded
 as `median_of_trials: 1` so nothing downstream can mistake it for a
 gate-quality measurement.
 
-## How the CURRENT baseline was produced (2026-08-02, ubuntu-latest, disk)
+## How the 2026-08-02 baseline was produced (ubuntu-latest, disk)
+
+This section is a record. The "Status" section at the top of this file
+describes the baseline that is committed now.
 
 ```sh
 go run ./tools/bench/runner -mode regression -rebless \
