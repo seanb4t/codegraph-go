@@ -139,7 +139,7 @@ func hashInputs(root string) (inputs, error) {
 		var n [8]byte
 		binary.BigEndian.PutUint64(n[:], uint64(len(s)))
 		h.Write(n[:])
-		io.WriteString(h, s)
+		h.Write([]byte(s))
 	}
 
 	dir := filepath.Join(root, filepath.FromSlash(sourcesDir))
