@@ -1,6 +1,7 @@
 package goextract
 
 import (
+	"strconv"
 	"strings"
 
 	tree_sitter "github.com/tree-sitter/go-tree-sitter"
@@ -17,12 +18,13 @@ func structName(typ string) string {
 	return name
 }
 
-// structFieldsOf returns the environment of the fields of a struct_type
-// with the name owner, so a method body can type `s.field` through its
-// receiver. A field whose type is a struct with no name, or a pointer to
-// one, gets the type anonStructType, and the fields of that struct go
-// into ex.fields under it.
-func (ex *extractor) structFieldsOf(owner string, structType *tree_sitter.Node) *TypeEnv {
+// structFieldsOf returns the environment of a struct_type's fields, so a
+// method body can type `s.field` through its receiver. A field whose type
+// is a struct with no name, or a pointer to one, gets the type
+// namelessStructType, and the fields of that struct go into ex.fields
+// under it. Each struct_type is walked one time, also when its
+// declaration names several fields.
+func (ex *extractor) structFieldsOf(structType *tree_sitter.Node) *TypeEnv {
 	env := NewTypeEnv(nil)
 	list := FirstNamedChildOfKind(structType, "field_declaration_list")
 	if list == nil {
@@ -33,44 +35,43 @@ func (ex *extractor) structFieldsOf(owner string, structType *tree_sitter.Node) 
 		if fd.Kind() != "field_declaration" {
 			continue
 		}
-		t := fd.ChildByFieldName("type")
 		typ := ""
-		if t != nil {
+		if t := fd.ChildByFieldName("type"); t != nil {
 			typ = t.Utf8Text(ex.src)
-		}
-		nested := t
-		if nested != nil && nested.Kind() == "pointer_type" && nested.NamedChildCount() > 0 {
-			nested = nested.NamedChild(0)
+			if t.Kind() == "pointer_type" && t.NamedChildCount() > 0 {
+				t = t.NamedChild(0)
+			}
+			if t.Kind() == "struct_type" {
+				typ = namelessStructType(t)
+				ex.fields[typ] = ex.structFieldsOf(t)
+			}
 		}
 		for j := uint(0); j < fd.NamedChildCount(); j++ {
-			c := fd.NamedChild(j)
-			if c.Kind() != "field_identifier" {
-				continue
+			if c := fd.NamedChild(j); c.Kind() == "field_identifier" {
+				env.Declare(c.Utf8Text(ex.src), typ)
 			}
-			name, fieldType := c.Utf8Text(ex.src), typ
-			if nested != nil && nested.Kind() == "struct_type" {
-				fieldType = anonStructType(owner, name)
-				ex.fields[fieldType] = ex.structFieldsOf(fieldType, nested)
-			}
-			env.Declare(name, fieldType)
 		}
 	}
 	return env
 }
 
-// anonStructType is the type of the field named field of the struct owner
-// when the type of that field is a struct with no name. It is a key of
-// extractor.fields. No Go type has a name with `#`, so pass 2 finds no
-// type for it.
-func anonStructType(owner, field string) string {
-	return owner + "#" + field
+// namelessStructPrefix starts the type of a field whose type is a struct
+// with no name. No Go type has a name with `#`, so pass 2 finds no type
+// for it.
+const namelessStructPrefix = "#struct@"
+
+// namelessStructType is the type of a field whose type is the struct_type
+// n, a struct with no name: a key of extractor.fields, from the byte
+// where n starts.
+func namelessStructType(n *tree_sitter.Node) string {
+	return namelessStructPrefix + strconv.FormatUint(uint64(n.StartByte()), 10)
 }
 
 // IsNamelessStruct reports whether typ is the type of a Go field whose
-// type is a struct with no name (anonStructType). The type is known, and
-// no node has its name.
+// type is a struct with no name (namelessStructType). The type is known,
+// and no node has its name.
 func IsNamelessStruct(typ string) bool {
-	return strings.Contains(typ, "#")
+	return strings.HasPrefix(typ, namelessStructPrefix)
 }
 
 // elementTypes returns the index type and the element type of the Go type

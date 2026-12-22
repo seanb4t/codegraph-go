@@ -37,6 +37,7 @@ type DB struct {
 		versions *Set
 		deep     *struct{ set *Set }
 	}
+	left, right struct{ set *Set }
 }
 
 func viaIndex(m []*Set) { m[0].Inc(1) }
@@ -90,6 +91,11 @@ func viaAnonStruct(d *DB) { d.mu.versions.Inc(1) }
 
 func viaAnonPointerStruct(d *DB) { d.mu.deep.set.Inc(1) }
 
+func viaSharedNamelessStruct(d *DB) {
+	d.left.set.Inc(1)
+	d.right.set.Inc(1)
+}
+
 func viaFieldIndex(d *DB) { d.sets[0].Inc(1) }
 
 func viaFieldRange(d *DB) {
@@ -112,6 +118,7 @@ func sliceIndexIsNotAKey(m []Key, sets []*Set) {
 		"viaRange", "viaMapRangeValue", "viaChanRange", "viaIndexLocal",
 		"viaNestedField", "viaAnonStruct", "viaAnonPointerStruct",
 		"viaFieldIndex", "viaFieldRange", "viaVariadic", "viaSubslice",
+		"viaSharedNamelessStruct",
 		// The one variable of a range over a slice is the index, so the
 		// call there is through the element of the other slice.
 		"sliceIndexIsNotAKey",
