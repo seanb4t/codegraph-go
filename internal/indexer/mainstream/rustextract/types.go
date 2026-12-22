@@ -62,9 +62,10 @@
 //     name gives its import alias; any other identifier is a candidate
 //     type for pass 2; another expression gives its exprType, or
 //     UnknownAlias(kind). A scoped_identifier callee (`Type::method()` /
-//     `Self::method()` / `crate::method()`) sends an identifier path
-//     segment through Receiver, gives self, crate and super an empty
-//     alias, and UnknownAlias to anything else.
+//     `Self::method()` / `crate::method()`) gives `Self` the type of the
+//     enclosing impl block, sends any other identifier path segment
+//     through Receiver, gives self, crate and super an empty alias, and
+//     UnknownAlias to anything else.
 //
 // Explicitly out of scope for this mainstream tier (named for the D-11
 // capability matrix, not silently missing):
