@@ -143,7 +143,7 @@ Rollback: revert the change, and add the number 18 to a `reserved` clause of `Me
 - `tools/indexrev/main_test.go` (new) runs the generator on temporary trees.
 - The tasks `indexer:revision` and `indexer:revision:drift` in `Taskfile.yml` follow `docs:cli` and `docs:cli:drift` there.
 - The drift step in `.github/workflows/ci.yml` follows the CLI reference drift step in the same job.
-- The reading of `go.mod` uses `golang.org/x/mod/modfile`, as `internal/indexer/extract/gomodule.go` does.
+- The reading of `go.mod` uses the package modfile of the module golang.org/x/mod, as `internal/indexer/extract/gomodule.go` does.
 - `internal/schema/extractor_revision_gen.go` (new) sits beside `internal/schema/meta.go`, which holds `SchemaVersion`.
 - The field is added to `internal/schema/graph.proto`, and `task proto:gen` writes `internal/schema/graph.pb.go`.
 - The stamp is one line in `stampCapabilities` in `internal/indexer/resolve.go`. The check extends `needsFileIndexBackfill` in `internal/indexer/sync.go`.
