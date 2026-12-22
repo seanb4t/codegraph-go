@@ -419,7 +419,8 @@ const IncludeModule = "\x00include"
 // a receiver of unknown type. A receiver is unknown when it has no type,
 // when its type is the deferred type of a call, or when it is a bare name
 // that names no type, as a package variable does. A receiver of a type
-// of another package, as http.Client, is known.
+// of another package, as http.Client, is known, and so is a receiver
+// whose type is a struct with no name.
 func (rs *resolver) isUnknownReceiverWrite(r goextract.FileResult, ref goextract.UnresolvedRef) bool {
 	if r.Language != "go" || !ref.Member || !goextract.IsWriteAccess(ref.Access) {
 		return false
@@ -428,7 +429,7 @@ func (rs *resolver) isUnknownReceiverWrite(r goextract.FileResult, ref goextract
 	switch {
 	case recv == "" || isDeferred(recv):
 		return true
-	case ref.PkgAlias != "" || strings.Contains(recv, "."):
+	case ref.PkgAlias != "" || strings.Contains(recv, "."), goextract.IsNamelessStruct(recv):
 		return false
 	}
 	return !rs.view.IsTypeName(recv)
