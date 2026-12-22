@@ -10,10 +10,23 @@ import (
 	"slices"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/cockroachdb/pebble/v2"
 	"github.com/cockroachdb/pebble/v2/vfs"
+
+	"github.com/seanb4t/codegraph-go/internal/graphstore/lockwait"
 )
+
+// SkipRetryWaits makes the lock retry of graphstore try again at once for
+// the rest of the test. Call it in a test that holds a lock to the end of
+// the retry, so the test does not sleep for the whole retry budget. Do not
+// call it in a test that releases the lock while a retry runs: that retry
+// then ends before the release.
+func SkipRetryWaits(t testing.TB) {
+	t.Helper()
+	t.Cleanup(lockwait.Replace(func(time.Duration) {}))
+}
 
 // HoldStoreLock takes the Pebble directory lock of the store at dir and
 // fails the test if the lock is not free. The directory must exist.

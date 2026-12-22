@@ -99,6 +99,7 @@ func TestClassifyDegradePrecedence(t *testing.T) {
 // that the store exists and that indexing is in progress, with
 // graph-derived counts zeroed.
 func TestStatusDegradesOnLock(t *testing.T) {
+	locktest.SkipRetryWaits(t)
 	dir := copyGofixture(t)
 	indexGofixture(t, dir)
 	storeDir := filepath.Join(dir, ".codegraph", "store")
@@ -274,7 +275,7 @@ func nonStatusRPCCalls(client uiv1connect.UIServiceClient) []namedRPCCall {
 // "the holder has begun releasing it". The only way the first RPC could
 // still fail is if a single Close() call took longer than the ENTIRE
 // retry budget — a real defect worth failing on, not a scheduling
-// artifact. A timer-based release "comfortably inside" the ~400ms budget
+// artifact. A timer-based release "comfortably inside" the retry budget
 // was considered and rejected: it is still wall-clock coordination and
 // can cross the boundary spuriously on a loaded -race runner.
 func TestRPCsSucceedWhenAHolderReleasesWithinTheOpenBudget(t *testing.T) {
@@ -346,6 +347,7 @@ func indexingInProgressDetail(t *testing.T, err error) *uiv1.IndexingInProgress 
 // unmarshals to an IndexingInProgress. A success here is a failure, and
 // so is connect.CodeInternal.
 func TestNonStatusRPCsDegradeWhenAHolderNeverReleases(t *testing.T) {
+	locktest.SkipRetryWaits(t)
 	dir := copyGofixture(t)
 	indexGofixture(t, dir)
 	storeDir := filepath.Join(dir, ".codegraph", "store")
@@ -377,9 +379,10 @@ func TestNonStatusRPCsDegradeWhenAHolderNeverReleases(t *testing.T) {
 // duration, one degraded RPC call invokes openEngine exactly once. A
 // second retry layer above graphstore.Open would have to open again, so
 // the count would exceed 1. This is deterministic under parallel CI
-// load, unlike a timing assertion around the ~400ms budget would be —
+// load, unlike a timing assertion around the retry budget would be —
 // no test in this file asserts on elapsed wall-clock time.
 func TestDegradedRPCOpensTheStoreExactlyOnce(t *testing.T) {
+	locktest.SkipRetryWaits(t)
 	dir := copyGofixture(t)
 	indexGofixture(t, dir)
 	storeDir := filepath.Join(dir, ".codegraph", "store")
@@ -448,6 +451,7 @@ func snapshotRepoFiles(t *testing.T, dir string) map[string][2]int64 {
 // and an identical detail message both times, and mutates nothing under
 // the repository between the two calls (SRV-04's idempotency edge).
 func TestDegradeIsIdempotent(t *testing.T) {
+	locktest.SkipRetryWaits(t)
 	dir := copyGofixture(t)
 	indexGofixture(t, dir)
 	storeDir := filepath.Join(dir, ".codegraph", "store")

@@ -297,7 +297,7 @@ func TestOpenDuringLastCloseRetries(t *testing.T) {
 		if _, err := Open(dir); !errors.Is(err, ErrStoreLocked) {
 			t.Fatalf("Open during a close that does not end: %v, want ErrStoreLocked", err)
 		}
-		if n := sleeps.Load(); n != openLockRetryAttempts-1 {
+		if n := sleeps.Load(); n != int64(openLockRetryAttempts-1) {
 			t.Fatalf("Open slept %d times, want %d", n, openLockRetryAttempts-1)
 		}
 	})
@@ -595,7 +595,7 @@ func TestSharedHandleWaiterKeepsOwnBudget(t *testing.T) {
 		)
 		setRetrySleep(t, func() {
 			switch n := sleeps.Add(1); {
-			case n == openLockRetryAttempts-1:
+			case n == int64(openLockRetryAttempts-1):
 				go func() {
 					s, err := open(dir, false)
 					if err == nil {
@@ -603,7 +603,7 @@ func TestSharedHandleWaiterKeepsOwnBudget(t *testing.T) {
 					}
 					secondErr <- err
 				}()
-			case n > openLockRetryAttempts-1:
+			case n > int64(openLockRetryAttempts-1):
 				<-goOn
 			}
 		})

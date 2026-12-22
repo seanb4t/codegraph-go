@@ -13,6 +13,7 @@ import (
 	"pgregory.net/rapid"
 
 	"github.com/seanb4t/codegraph-go/internal/graphstore"
+	"github.com/seanb4t/codegraph-go/internal/graphstore/locktest"
 	"github.com/seanb4t/codegraph-go/internal/graphstore/storetest"
 )
 
@@ -239,6 +240,7 @@ func TestForEachFileReleaseOnce(t *testing.T) {
 // of its store: a sync that starts during the run fails, and the store
 // then holds the graph of the index.
 func TestSyncDuringFullIndexFails(t *testing.T) {
+	locktest.SkipRetryWaits(t)
 	root, storeDir := indexedTree(t)
 	generation := readMeta(t, storeDir).GetCoverageGeneration()
 	writeFile(t, filepath.Join(root, "pkg", "added.go"), "package pkg\n\nfunc Added() {}\n")

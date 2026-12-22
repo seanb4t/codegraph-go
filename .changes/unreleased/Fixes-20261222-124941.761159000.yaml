@@ -1,0 +1,3 @@
+kind: Fixes
+body: 'Read-only queries that run in parallel on one index no longer fail with `store lock held`: a query now waits up to 5 seconds for the store, at random intervals.'
+time: 2026-12-22T12:49:41.761159-05:00

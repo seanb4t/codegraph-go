@@ -314,6 +314,7 @@ func TestFileSymbolsOpensEngineExactlyOnce(t *testing.T) {
 // through mapEngineError's ordinary translation — never a degraded
 // empty response.
 func TestFileSymbolsDoesNotDegrade(t *testing.T) {
+	locktest.SkipRetryWaits(t)
 	dir := copyGofixture(t)
 	indexGofixture(t, dir)
 	storeDir := filepath.Join(dir, ".codegraph", "store")
