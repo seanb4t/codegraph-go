@@ -70,8 +70,10 @@ func serveServerPaths(start string) (indexRoot, confineRoot string, hasIndex boo
 // It syncs the store path that indexdir.Resolve returns, because a full
 // index refuses a store path that is a symbolic link. A store that another
 // codegraph process holds is not an error: serveReconcile writes one stderr
-// line and returns nil, and that process brings the graph up to date.
-// Every other error is returned.
+// line and returns nil, and that process brings the graph up to date. A
+// store that a newer codegraph wrote is not an error either:
+// serveReconcile writes one stderr line and returns nil, and the server
+// answers from the store as it is. Every other error is returned.
 func serveReconcile(indexRoot string, stderr io.Writer) error {
 	paths, err := indexdir.Resolve(indexRoot)
 	if err != nil {
@@ -84,11 +86,15 @@ func serveReconcile(indexRoot string, stderr io.Writer) error {
 	if err == nil {
 		return nil
 	}
-	if !errors.Is(err, graphstore.ErrStoreLocked) {
+	switch {
+	case errors.Is(err, graphstore.ErrStoreLocked):
+		fmt.Fprintf(stderr,
+			"codegraph serve: startup reconcile skipped — the graph store is locked by another codegraph process (likely an in-flight sync; the graph will refresh shortly): %v\n", err)
+	case errors.Is(err, indexer.ErrStoreNewer):
+		fmt.Fprintf(stderr, "codegraph serve: startup reconcile skipped — %v\n", err)
+	default:
 		return err
 	}
-	fmt.Fprintf(stderr,
-		"codegraph serve: startup reconcile skipped — the graph store is locked by another codegraph process (likely an in-flight sync; the graph will refresh shortly): %v\n", err)
 	return nil
 }
 

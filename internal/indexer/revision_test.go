@@ -35,12 +35,6 @@ func indexedRevisionTree(t *testing.T) (root, storeDir string) {
 	return root, storeDir
 }
 
-// setStoreRevision writes revision into the metadata of the store.
-func setStoreRevision(t *testing.T, storeDir string, revision uint32) {
-	t.Helper()
-	clearMetaFlag(t, storeDir, func(m *schema.Meta) { m.ExtractorRevision = revision })
-}
-
 // setSyncBeforeLockHook sets syncBeforeLockHook for the test.
 func setSyncBeforeLockHook(t *testing.T, hook func()) {
 	t.Helper()
@@ -128,7 +122,7 @@ func TestSyncRebuildsAnOlderStore(t *testing.T) {
 			root, storeDir := indexedRevisionTree(t)
 			stale := &schema.Node{Id: "function:Stale:pkg/a.go", Kind: "function", Name: "Stale", FilePath: "pkg/a.go"}
 			putNode(t, storeDir, stale)
-			setStoreRevision(t, storeDir, c.revision)
+			storetest.SetExtractorRevision(t, storeDir, c.revision)
 
 			stats, err := Sync(root, storeDir, Options{})
 			if err != nil {
@@ -214,7 +208,7 @@ func TestSyncRefusesANewerStore(t *testing.T) {
 
 	t.Run("a newer store", func(t *testing.T) {
 		root, storeDir := indexedRevisionTree(t)
-		setStoreRevision(t, storeDir, newer)
+		storetest.SetExtractorRevision(t, storeDir, newer)
 		changeA(t, root)
 		before := storetest.ExportNormalized(t, storeDir, false)
 		requireRefused(t, root, storeDir, newer, func() []byte { return before })
@@ -246,7 +240,7 @@ func TestSyncRefusesANewerStore(t *testing.T) {
 		changeA(t, root)
 		var before []byte
 		setSyncBeforeLockHook(t, func() {
-			setStoreRevision(t, storeDir, newer)
+			storetest.SetExtractorRevision(t, storeDir, newer)
 			before = storetest.ExportNormalized(t, storeDir, false)
 		})
 		requireRefused(t, root, storeDir, newer, func() []byte { return before })
@@ -257,11 +251,11 @@ func TestSyncRefusesANewerStore(t *testing.T) {
 
 	t.Run("the revision goes up before the lock of a full index", func(t *testing.T) {
 		root, storeDir := indexedRevisionTree(t)
-		setStoreRevision(t, storeDir, 0)
+		storetest.SetExtractorRevision(t, storeDir, 0)
 		changeA(t, root)
 		var before []byte
 		setSyncBeforeLockHook(t, func() {
-			setStoreRevision(t, storeDir, newer)
+			storetest.SetExtractorRevision(t, storeDir, newer)
 			before = storetest.ExportNormalized(t, storeDir, false)
 		})
 		requireRefused(t, root, storeDir, newer, func() []byte { return before })

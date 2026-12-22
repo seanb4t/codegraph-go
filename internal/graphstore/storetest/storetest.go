@@ -1,5 +1,5 @@
-// Package storetest holds helpers for tests that compare stores. Only
-// tests import it.
+// Package storetest holds helpers for tests that compare stores or that
+// prepare the metadata of one. Only tests import it.
 package storetest
 
 import (
@@ -60,4 +60,40 @@ func ExportNormalized(t testing.TB, storeDir string, clearGeneration bool) []byt
 		frames[i].Payload = normalized
 	}
 	return recordio.AppendFrames(nil, frames)
+}
+
+// SetExtractorRevision writes revision into the metadata of the store at
+// storeDir and changes nothing else. A test uses it to make a store that an
+// older or a newer indexer wrote.
+func SetExtractorRevision(t testing.TB, storeDir string, revision uint32) {
+	t.Helper()
+
+	store, err := graphstore.Open(storeDir)
+	if err != nil {
+		t.Fatalf("graphstore.Open: %v", err)
+	}
+	defer store.Close()
+
+	r, err := store.Snapshot()
+	if err != nil {
+		t.Fatalf("Snapshot: %v", err)
+	}
+	meta, err := r.GetMeta()
+	r.Close()
+	if err != nil {
+		t.Fatalf("GetMeta: %v", err)
+	}
+	changed := proto.Clone(meta).(*schema.Meta)
+	changed.ExtractorRevision = revision
+
+	w, err := store.NewWriter()
+	if err != nil {
+		t.Fatalf("NewWriter: %v", err)
+	}
+	if err := w.PutMeta(changed); err != nil {
+		t.Fatalf("PutMeta: %v", err)
+	}
+	if err := w.Commit(); err != nil {
+		t.Fatalf("Commit: %v", err)
+	}
 }
