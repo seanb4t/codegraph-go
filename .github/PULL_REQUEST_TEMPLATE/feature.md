@@ -2,11 +2,13 @@
 FEATURE PR — a capability that did not exist before.
 
 Title must be Conventional-Commits-shaped and CI enforces it:
-  feat(scope): subject          -> bumps the MINOR version
+  feat(scope): subject
   feat(scope)!: subject         -> breaking change
 
-The title becomes a permanent public changelog entry. Write it for someone
-reading release notes, not for the diff.
+The title does not set the version or the changelog entry. The changelog
+fragment does: a Features or Breaking fragment bumps the minor version, and
+its sentence is the entry. Write that sentence for someone reading release
+notes, not for the diff.
 -->
 
 Resolves #
@@ -35,11 +37,15 @@ $
 - [ ] References an **approved** issue above
 - [ ] PR title is Conventional Commits and `feat` is the honest type
       (not a refactor dressed as a feature)
+- [ ] A changelog fragment of kind Features or Breaking is committed (`task changie -- new`), or
+      the body carries the changelog-exempt marker that CONTRIBUTING.md describes
 - [ ] New behavior has tests
 - [ ] `CGO_ENABLED=1 go test ./...` passes locally
 - [ ] `CGO_ENABLED=1 go vet ./...` is clean
 - [ ] Docs updated if this changes a documented surface
-      (`docs/LANGUAGE-CAPABILITY-MATRIX.md`, README)
+      (`docs/LANGUAGE-CAPABILITY-MATRIX.md`, README), and
+      `docs/CLI-REFERENCE.md` regenerated with `task docs:cli` if a command
+      or flag changed
 
 ## Compatibility
 

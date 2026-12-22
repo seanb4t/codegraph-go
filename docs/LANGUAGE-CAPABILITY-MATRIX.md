@@ -36,7 +36,7 @@ explaining why).
 | `kotlin` | full | partial | partial | none |
 
 This covers exactly the 14 languages registered in
-`internal/indexer/languages.go`'s `LanguageSpec` registry (Go +
+`internal/indexer/extract/languages.go`'s `LanguageSpec` registry (Go +
 priority-4 [Java, C#, Python, TypeScript, TSX, JavaScript] + mainstream-6
 [Rust, Ruby, PHP, C, C++, Swift, Kotlin]) — `matrix_test.go` asserts this
 set is exact, no missing, no extra.
@@ -230,13 +230,15 @@ The limits of each language are under Per-Language Gaps below. Record components
 
 ## Shared Caveats
 
-These apply across multiple languages and are not repeated per-row above:
+These apply across multiple languages and are not repeated per-row above.
+This document names plan and summary files such as `05-05-SUMMARY.md`. They
+are in the planning archive, in the directory of the `05-CONTEXT.md` that the
+first paragraph links.
 
-- **External-scanner in-process crash risk (Pitfall 4, T-05-DoS).** 9 of the
-  10 languages added in Phase 5 carry a tree-sitter grammar with an
-  external C scanner (Java, C#, Python's INDENT/DEDENT, TypeScript/TSX/
-  JavaScript, Rust, Ruby, PHP, C++, Swift, Kotlin — only C's grammar has
-  none). A pathological or adversarial input crashing one of these
+- **External-scanner in-process crash risk (Pitfall 4, T-05-DoS).** The
+  grammars of these languages have an external C scanner: C#, Python
+  (INDENT/DEDENT), TypeScript/TSX/JavaScript, Rust, Ruby, PHP, C++, Swift
+  and Kotlin. The Go, Java and C grammars have none. A pathological or adversarial input crashing one of these
   scanners in-process is NOT `recover()`-able — `parser.MaxSourceBytes`
   (4 MiB, Phase 1) is the front-line, accepted-risk-with-mitigation bound,
   not an elimination of the risk.
@@ -258,12 +260,14 @@ These apply across multiple languages and are not repeated per-row above:
   05-RESEARCH.md's original `fwcd` recommendation because the originally-
   approved source failed to build; the revised source was re-submitted for
   and received explicit human re-approval before being pinned (05-08).
-- **The cross-language `resolve.go` `modulePath` imports-edge limitation
-  for non-Go repos.** `isIntraModule`'s `modulePath` parameter is
+- **The cross-language `modulePath` imports-edge limitation
+  for non-Go repos.** `isIntraModule`'s `modulePath` parameter
+  (`internal/indexer/resolve/helpers.go`) is
   populated ONLY from the `"go"` `LanguageSpec`'s own descriptor
-  (`discover.go`). In a repo with no `go.mod` (or where Go's own
-  descriptor did not resolve), a `RefKindImports` unresolved ref never
-  becomes a committed `"imports"` edge — regardless of language. This is
+  (`internal/indexer/discover/discover.go`). In a repo with no `go.mod` (or
+  where Go's own descriptor did not resolve), a `RefKindImports` unresolved
+  ref never becomes a committed `"imports"` edge. The one exception is a
+  quoted include in C or C++, which becomes an edge before that check. This is
   orthogonal to `calls`/`embeds` resolution, which every extractor's own
   `Imports` map handles independently (and which the corresponding
   behavioral/self-consistency tests do prove resolves). First
@@ -272,7 +276,8 @@ These apply across multiple languages and are not repeated per-row above:
   every individual language plan's own file scope (`resolve.go` is a
   shared file no single language plan owns).
 - **Route detection runs on full (`codegraph index`) indexing only.**
-  Framework routing (LANG-07, 05-12) is wired into `pipeline.go`'s `Run`,
-  not `sync.go`'s incremental `Sync` path. A repo whose routes changed
+  Framework routing (LANG-07, 05-12) runs in the full index
+  (`detectRoutes` in `internal/indexer/fullindex.go`), not in `sync.go`'s
+  incremental `Sync` path. A repo whose routes changed
   will not have them re-detected until the next full re-index — an
   accepted, documented v1 scope boundary (05-12-SUMMARY.md).

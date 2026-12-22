@@ -1,0 +1,3 @@
+kind: Fixes
+body: 'Rust: a call through `Self::` inside an `impl` block now gets a call edge, so `callers` and `impact` list it.'
+time: 2026-12-22T12:51:51.478684-05:00

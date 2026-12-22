@@ -2,10 +2,11 @@
 FIX PR — something behaved incorrectly and now does not.
 
 Title must be Conventional-Commits-shaped and CI enforces it:
-  fix(scope): subject      -> bumps the PATCH version
+  fix(scope): subject
   fix(scope)!: subject     -> breaking change
 
-The title becomes a permanent public changelog entry under "Bug Fixes".
+The title does not set the version or the changelog entry. The changelog
+fragment does: its kind sets the version bump, and its sentence is the entry.
 -->
 
 Fixes #
@@ -30,6 +31,8 @@ patch.
 
 - [ ] References the issue above
 - [ ] PR title is Conventional Commits, type `fix`
+- [ ] A changelog fragment of kind Fixes is committed (`task changie -- new`), or
+      the body carries the changelog-exempt marker that CONTRIBUTING.md describes
 - [ ] **A regression test exists, and I watched it fail before the fix**
 - [ ] `CGO_ENABLED=1 go test ./...` passes locally
 - [ ] `CGO_ENABLED=1 go vet ./...` is clean

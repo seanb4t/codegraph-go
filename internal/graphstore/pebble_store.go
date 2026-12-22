@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math/rand/v2"
 	"os"
 	"slices"
 	"strings"
@@ -15,6 +16,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/seanb4t/codegraph-go/internal/flock"
+	"github.com/seanb4t/codegraph-go/internal/graphstore/lockwait"
 	"github.com/seanb4t/codegraph-go/internal/schema"
 )
 
@@ -76,34 +78,61 @@ type pebbleStore struct {
 	handle *dbHandle
 }
 
-// openLockRetryAttempts / openLockRetryBackoff bound the retry of an open
-// that meets a held lock (03-REVIEW.md CR-01). Pebble holds an EXCLUSIVE
-// directory LOCK for as long as a process has the store open, so an open
-// collides with another process that has the store open: a second
-// `serve --mcp` session, a `codegraph` command, or a full index in its
-// exchange. A short bounded wait (worst case ~400ms of sleeping across 5
-// attempts) rides out a typical incremental sync of that other process. A
-// holder that stays longer still surfaces the lock error to the caller —
-// this is a retry, never an unbounded block (per the never-block
-// philosophy: the MCP handshake must not hang on a lock).
+// The constants below bound the retry of an open that meets a held lock
+// (03-REVIEW.md CR-01). Pebble holds an EXCLUSIVE directory LOCK for as
+// long as a process has the store open, also for a read. So an open
+// collides with every other process that has the store open: a second
+// `serve --mcp` session, a `codegraph` query, or a full index in its
+// exchange.
+//
+// The wait before a retry starts at openLockRetryFirstBackoff, doubles up
+// to openLockRetryMaxBackoff, and the waits add up to at most
+// openLockRetryBudget. Each wait is a random time between half of that
+// value and all of it. Without the random part, processes that start
+// together retry together, and one of them gets the store on each retry.
+// A holder that stays past the budget still surfaces the lock
+// error to the caller: this is a retry, never an unbounded block.
 //
 // An open does not collide with another open of the same process: the two
 // share one handle (shared.go). The retry covers one moment inside a
 // process, the close of the last user of a handle, during which the
 // Pebble lock is still held.
 const (
-	openLockRetryAttempts = 5
-	openLockRetryBackoff  = 100 * time.Millisecond
+	openLockRetryBudget       = 5 * time.Second
+	openLockRetryFirstBackoff = 5 * time.Millisecond
+	openLockRetryMaxBackoff   = 100 * time.Millisecond
 )
+
+// openLockRetryBackoffs holds the longest wait before each attempt after
+// the first one. openLockRetryAttempts is the number of attempts.
+var (
+	openLockRetryBackoffs = lockRetryBackoffs(openLockRetryFirstBackoff, openLockRetryMaxBackoff, openLockRetryBudget)
+	openLockRetryAttempts = len(openLockRetryBackoffs) + 1
+)
+
+// lockRetryBackoffs returns waits that start at first, double up to limit,
+// and add up to at most budget.
+func lockRetryBackoffs(first, limit, budget time.Duration) []time.Duration {
+	var waits []time.Duration
+	for wait, total := first, time.Duration(0); total+wait <= budget; wait = min(2*wait, limit) {
+		waits = append(waits, wait)
+		total += wait
+	}
+	return waits
+}
 
 // openLockRetrySleep is Open's between-attempts sleep, hoisted behind an
 // unexported package var (03-REVIEW.md IN-02) so open_lock_test.go can
 // event-synchronize the holder's release on the retry loop's own attempt
 // boundaries instead of racing a wall-clock guess under parallel CI load —
 // the same test-only control-seam convention internal/daemon's onSyncStart
-// established. Production behavior is unchanged: the var defaults to
-// time.Sleep and has no exported setter.
-var openLockRetrySleep = time.Sleep
+// established. Production behavior is unchanged: the var has no exported
+// setter.
+//
+// It defaults to lockwait.Sleep and not to time.Sleep, so that a test of
+// another package, which cannot reach this var, can skip the waits of a
+// lock that it holds to the end of the retry (locktest.SkipRetryWaits).
+var openLockRetrySleep = lockwait.Sleep
 
 // ErrStoreLocked is the exported sentinel for a store that a lock keeps
 // out of reach after the bounded retry. The callers (the daemon's flush
@@ -159,7 +188,7 @@ func classifyOpenError(err error) error {
 // or from after it.
 //
 // CR-01 (03-REVIEW.md): if another process holds the store, Open retries
-// on a short bounded backoff (openLockRetryAttempts × openLockRetryBackoff)
+// on a bounded backoff (openLockRetryBackoffs, at most openLockRetryBudget)
 // before it surfaces the error. A brief wait converts the common transient
 // collision (an in-flight incremental sync of another session) into
 // success instead of an agent-visible error. Any non-lock error returns
@@ -222,7 +251,7 @@ func open(dir string, staging bool) (*pebbleStore, error) {
 }
 
 // retryLocked calls attempt until it succeeds, on the bounded backoff of
-// openLockRetryAttempts and openLockRetryBackoff. classify turns a
+// openLockRetryBackoffs. classify turns a
 // lock-held error of that attempt into ErrStoreLocked. retryLocked tries
 // again while classify returns ErrStoreLocked, and returns every other
 // error at once. When the attempts run out, it returns the last classified
@@ -236,9 +265,10 @@ func retryLocked[T any](attempt func() (T, error), classify func(error) error) (
 		zero    T
 		lastErr error
 	)
-	for n := 0; n < openLockRetryAttempts; n++ {
+	for n := range openLockRetryAttempts {
 		if n > 0 {
-			openLockRetrySleep(openLockRetryBackoff)
+			half := openLockRetryBackoffs[n-1] / 2
+			openLockRetrySleep(half + rand.N(half+1))
 		}
 		v, err := attempt()
 		if err == nil {

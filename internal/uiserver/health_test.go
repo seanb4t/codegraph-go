@@ -317,6 +317,7 @@ func TestGetHealthOpensEngineExactlyOnce(t *testing.T) {
 // GetHealth returns an ERROR through mapEngineError — never a
 // successful degraded response.
 func TestGetHealthDoesNotDegrade(t *testing.T) {
+	locktest.SkipRetryWaits(t)
 	dir := copyGofixture(t)
 	indexGofixture(t, dir)
 	storeDir := filepath.Join(dir, ".codegraph", "store")

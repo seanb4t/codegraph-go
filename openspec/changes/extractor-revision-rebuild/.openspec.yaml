@@ -1,0 +1,7 @@
+schema: spec-driven-reviewed
+created: 2026-12-22
+goal: |
+  Rebuild trigger: `extractor_revision` (the recommended option), not a release note only.
+  An older binary that syncs a store from a newer one: "Refuse to sync". The way out: "Error names both exits".
+  Who raises the number: "can't we automate this without a 'golden' test?" and "can't we solve this with codegen?". To the design with a generator, a drift step and Renovate: "Yes, that design".
+  `codegraph status`: "Show the number in status".

@@ -8,6 +8,14 @@ It complements `docs/RELEASE.md`, which documents how a *user* verifies a
 downloaded artifact after the fact; this doc is the *maintainer's* side —
 how the release gets cut in the first place.
 
+Some sections cite planning files by bare name, and plans, phases and
+decisions by ID. All of them are in the planning archive at the
+`planning-archive-v0.15.0` tag. The files that this document names are
+[`03-EVIDENCE.md`](https://github.com/seanb4t/codegraph-go/blob/planning-archive-v0.15.0/.planning/milestones/v0.5.0-phases/03-homebrew-tap-cask/03-EVIDENCE.md),
+[`03-03-SUMMARY.md`](https://github.com/seanb4t/codegraph-go/blob/planning-archive-v0.15.0/.planning/milestones/v0.5.0-phases/03-homebrew-tap-cask/03-03-SUMMARY.md)
+and
+[`09-CONTEXT.md`](https://github.com/seanb4t/codegraph-go/blob/planning-archive-v0.15.0/.planning/milestones/v1.0-phases/09-release-please-and-goreleaser/09-CONTEXT.md).
+
 ## 1. Pre-tag gate (mandatory — D-09)
 
 Before tagging **anything**, run the following for **all 4** release
@@ -36,7 +44,7 @@ target is green.
 > it as `task check:cross` (D-15) — the sweep's one definition lives in
 > `Taskfile.yml`, not inlined in either workflow. Run `task check:cross`
 > locally for the same check the manual command block above performs, before
-> you ever push to `main` — but the enforcement point is now CI, not this
+> you open a pull request — but the enforcement point is now CI, not this
 > document. No human needs to remember to run this by hand anymore.
 
 ## 2. Tag conventions
@@ -46,37 +54,36 @@ target is green.
 | Tag shape | Example | Meaning | Triggers `release.yml`? |
 |---|---|---|---|
 | Stable | `v1.0.0` | Full release, no `-` suffix — becomes `codegraph upgrade`'s resolved "latest" | Yes |
-| Internal milestone marker | `milestone-v1.0` | Documentation/planning marker only | **No** — deliberately does not match `v[0-9]*` |
+| Any other tag | `planning-archive-v0.15.0` | A marker, not a release | **No** — it does not match `v[0-9]*` |
 
 There is no hand-pushed prerelease tag shape (D-15). Every `v[0-9]*` tag
 is pushed by `release-tag.yml` when a release PR merges, and
 `release:goreleaser` refuses any tag that has no `.changes/<tag>.md`. See
 §4, "No hand-pushed prerelease tag (D-15)".
 
-Never use a `milestone-v*`-style name for anything you actually want
-`release.yml` to build and sign — it is intentionally shaped to never fire.
+Never use a name that does not match `v[0-9]*` for anything you actually
+want `release.yml` to build and sign — such a tag never fires it.
 Conversely, never push a real `v[0-9]*` tag casually — every one of them
 fires the full signed build/archive/checksum/sign/SBOM/publish/attest
 pipeline (one job, described in full in §4 below).
 
 ## 3. Branch/tag model
 
-1. Land all phase work on the integration branch
-   (`gsd/v1.0-drop-in-parity-human-ux` for this milestone).
+1. Each change lands on `main` through its own pull request, which links
+   its issue (see CONTRIBUTING.md). There is no integration branch. The
+   `protect-main` ruleset requires a pull request and allows only a squash
+   merge. The changelog is built from the `.changes/unreleased/` fragments
+   that the pull requests carry, not from commit history, so nothing needs
+   the individual commits.
 2. The pre-tag gate (§1) also runs automatically on every push to `main`, as
    the `pretag-gate` job in `release-pr.yml` and in `release-tag.yml` (see the
    note in §1 above) — a release PR can never be opened, and a tag never
    pushed, from a `main` state that fails it.
-3. Merge the integration branch onto `main`. A squash merge is fine: the
-   changelog is built from the `.changes/unreleased/` fragments the work
-   carries, not from commit history, so nothing needs the individual commits
-   preserved.
-4. The tag is pushed by `release-tag.yml` when the release PR merges (§4) —
+3. The tag is pushed by `release-tag.yml` when the release PR merges (§4) —
    never by hand.
 
-What still holds from the earlier model: the milestone's work lands on `main`
-before the tag exists, and the tag is cut at a commit on `main`, never on a
-feature or integration branch.
+The work lands on `main` before the tag exists, and the tag is cut at a
+commit on `main`, never on a feature branch.
 
 ## 4. Cutting a release (the changie release PR)
 
@@ -87,8 +94,7 @@ The chain, end to end:
 `.changes/unreleased/` fragment → release PR (release-pr.yml) → merge → App-token tag (release-tag.yml) → release.yml (unchanged)
 
 1. A change lands on `main` carrying its fragment in `.changes/unreleased/`
-   (see CONTRIBUTING.md, "Pull requests"). Merging the integration branch to
-   `main` (§3) lands its fragments the same way.
+   (see CONTRIBUTING.md, "Pull requests").
 2. `.github/workflows/release-pr.yml` runs on every push to `main`. Its
    `pretag-gate` job (§1's automated sweep) must pass before the release-PR
    job runs. That job runs `task release:batch`: `changie batch auto`,
@@ -133,7 +139,7 @@ The chain, end to end:
    - **Checksum** — GoReleaser's `checksum:` pipe writes the shared
      `codegraph_<tag>_checksums.txt`, covering exactly the 8 raw-binary +
      `.zip` payloads (D-12) — the ONLY writer of that file (REL-07).
-   - **Sign** — `binary_signs:` shells out to cosign keyless
+   - **Sign** — `signs:` shells out to cosign keyless
      (`sign-blob --bundle=...`) per binary — internal/upgrade hashes the
      downloaded binary itself, not a checksums file, so per-binary signing
      is required, same trust boundary as before.
@@ -218,7 +224,14 @@ constants encode.
 
 ## 6. Post-release verification
 
-After the release publishes, verify it the same way an end user would (see
+`.github/workflows/post-release-verify.yml` runs after every successful
+`release` run. Its jobs make the checks of this section against the
+published assets, and also check the SBOM attestation, the self-upgrade, the
+Gatekeeper verdict and the notarized suite. Read the result of that run
+first. The commands below are the manual form of the same checks, for a tag
+where that run did not start or did not finish.
+
+To verify a release by hand, do it the same way an end user would (see
 `docs/RELEASE.md` §1 for the full user-facing walkthrough):
 
 ```sh
@@ -356,8 +369,8 @@ commit) is what tears down the disposable live-proof release described in
 
 Local commit signing (e.g. 1Password's git-signing integration) has been
 observed to intermittently fail during automated/pipeline commit sequences
-(`failed to fill/write commit object`). Per repo rule `xmz3xknbj0`: **never
-bypass signing when a human at the keyboard asks for a commit.** The
+(`failed to fill/write commit object`). The rule of this repository is:
+**never bypass signing when a human at the keyboard asks for a commit.** The
 `-c commit.gpgsign=false` fallback is permitted **only** for commits made
 by an automated agent/pipeline (this runbook's own release-readiness
 commits, CI-driven commits, etc.) where retrying the signed commit is not
@@ -463,16 +476,20 @@ only an under-scoped App installation (step 2 above) does that.
 ruleset (squash-only, linear history, required status checks). The chain
 never pushes to `main`: the App pushes only the `changie/release` branch and
 the release tag, and a maintainer merges the release PR after its required
-checks pass. If the ruleset is ever extended to restrict creating branches or
-tags, the App **must** be added to the bypass-actor list, or the release PR
-branch and the tag push will be rejected.
+checks pass. A second ruleset, `version tags`, restricts who can create,
+update or delete a tag that matches `v*`. Its bypass actors are the
+repository admin role and the release App, so the App's tag push passes, and
+a hand-run `gh release delete --cleanup-tag` (§7) works only for an admin. If
+a ruleset is ever extended to restrict creating branches, the App **must** be
+added to its bypass-actor list, or the push of the release PR branch will be
+rejected.
 
 **The live proof.** Because "does an App-token-authored tag push really fire
 `release.yml` in this repo's actual Actions configuration" cannot be proven
-statically, the chain's first real run is its live proof, and it is checked
-before the chain is relied upon. §6's post-release verification and §7's
-rollback procedure both apply to that release exactly as they would to any
-other; §7 is what tears it down afterward if it must be withdrawn.
+statically, the chain's first real run was its live proof. That run was
+`v0.15.0`, a real stable release, and it was not withdrawn. §6's
+post-release verification applies to every release, and §7's
+delete-and-retry procedure applies to no published release.
 
 **Troubleshooting: 401 `A JSON web token could not be decoded`.** This
 error, surfaced from the "Mint GitHub App installation token" step, means
@@ -507,7 +524,11 @@ Three places where what shipped diverges from what an earlier decision
 document said, each recorded with its source and reason rather than left
 to drift silently.
 
-**(a) Roadmap Phase 9 criterion 3 / D-05.** The criterion as originally
+**(a) Roadmap Phase 9 criterion 3 / D-05.** *Superseded.* The release now
+runs `goreleaser release` in the one `release` job of `release.yml`, with
+`replace_existing_artifacts: true` (§4). There is no `assemble` job and no
+`gh release upload` step. The rest of this paragraph records the state at
+Phase 9. The criterion as originally
 written assumed a `goreleaser release` upload model with a
 `replace_existing_artifacts: true` setting and no `changelog:` block. This
 repo has never run `goreleaser release` — `.goreleaser.yaml`'s `archives:`
@@ -572,7 +593,7 @@ silently) if it cannot read that value from `dist/artifacts.json`.
 every other step in this job.** The release ASSETS ARE ALREADY LIVE when
 this step can fail — nothing upstream of it was skipped. And because
 `post-release-verify.yml` triggers on `workflow_run` gated to a `success`
-conclusion (§ above), a RED `release` job conclusion means post-release
+conclusion (§6), a RED `release` job conclusion means post-release
 verification **never fires automatically** for that tag: the Gatekeeper job
 and the notarized-suite job both silently do not run. A red release with
 live assets and no automatic verification is exactly the state this runbook
@@ -608,10 +629,9 @@ end to end: it is rendered locally as part of every `goreleaser release`
 run and pushed by the SAME pipe's `Publish()` step. **Never hand-edit
 `Casks/codegraph.rb` in the tap repository.** Any manual edit is
 overwritten, without warning, by the next release — GoReleaser's cask
-render is the sole source of truth for that file's contents, matching
-`.goreleaser.yaml`'s own comment on the block ("This file was generated by
-GoReleaser. DO NOT EDIT.", literally the first line of every rendered
-cask).
+render is the sole source of truth for that file's contents. The first
+line of every rendered cask says so: "This file was generated by GoReleaser.
+DO NOT EDIT."
 
 **Which App publishes it.** A tap-scoped GitHub App — "seanb4t homebrew tap
 publishing" (App id `4549710`) — installed on `seanb4t/homebrew-tap` alone,

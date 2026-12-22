@@ -14,7 +14,7 @@ Four metrics, per `internal/bench.Metrics`:
 | Metric | What it measures | How |
 |---|---|---|
 | Indexing throughput | files/s and bytes/s on a **from-scratch** `index --force` | Self-measured file/byte count of the corpus, divided by wall-clock duration of the `index --force` run |
-| Query latency | median wall-clock time of a single `query <term>` invocation | A fixed, real symbol name confirmed present in the corpus at the pinned commit (never an arbitrary string that may or may not match) |
+| Query latency | median wall-clock time of a single `search --full <term>` invocation | A fixed, real symbol name confirmed present in the corpus at the pinned commit (never an arbitrary string that may or may not match) |
 | Peak RSS | peak resident set size of the **`index --force`** subprocess | OS-level, external measurement — see below |
 | Cold start | median wall-clock time of `--version` | A trivial subcommand that still exercises full binary/process startup cost |
 
@@ -59,8 +59,7 @@ and machine-to-machine:
 
 Each entry also carries a fixed query-latency probe term (a real symbol
 confirmed present at that pinned commit — see `manifest.go` for the exact
-terms) and a `License`/`SelectionRule` field, mirroring
-`tools/spike/testdata/ATTRIBUTION.md`'s provenance discipline.
+terms) and a `License`/`SelectionRule` field.
 
 ### Regenerating the numbers
 
@@ -78,6 +77,11 @@ publishes the raw output as both a job-summary table and a downloadable
 artifact.
 
 ## 2. Absolute numbers
+
+**These figures are old.** They come from one local run at the commit and
+date below. Later releases changed the indexer, so the figures do not
+describe the current release. To measure again, run the `publish` job (§1,
+"Regenerating the numbers").
 
 **Provenance.** Measured at commit `e771e67858624d865d52f81a1852977b6211534b`
 on 2026-08-16. `goos=darwin`, `goarch=arm64`, `runner`: unset — local
@@ -110,28 +114,15 @@ hand-typed:
 real, committed runner output, captured at the full 120,000-file
 production scale (see `tools/bench/BASELINE.md` for full provenance):
 
-```json
-{
-  "subject": "go",
-  "repo": "synthetic-seed42-count120000",
-  "goos": "linux",
-  "goarch": "amd64",
-  "runner": "ubuntu-latest",
-  "scratch_fs": "disk",
-  "median_of_trials": 7,
-  "files_per_sec": 18545.796066253068,
-  "bytes_per_sec": 2809180.6489212695,
-  "query_latency_median_ms": 193.799,
-  "peak_rss_bytes": 875036672,
-  "cold_start_ms": 8.161
-}
-```
+This document does not copy the values, because each rebless changes them.
+Read `tools/bench/baseline.json` for the current values, and the "Status"
+section of `tools/bench/BASELINE.md` for the run that recorded them.
 
-This is a from-scratch `index --force` of a deterministic, network-free,
-120,000-file synthetic corpus. `bench.yml`'s `rebless` job recorded it on
-`ubuntu-latest`, the runner class that the regression job also runs on.
-Its peak RSS is about 835 MiB, well under the regression check's absolute
-ceiling (§3 below).
+The baseline is a from-scratch `index --force` of a deterministic,
+network-free, 120,000-file synthetic corpus. `bench.yml`'s `rebless` job
+records it on `ubuntu-latest`, the runner class that the regression job also
+runs on. Its peak RSS is under the regression check's absolute ceiling (§3
+below).
 
 ## 3. Regression gate (PERF-02, INDX-06)
 

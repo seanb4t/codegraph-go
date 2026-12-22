@@ -12,13 +12,20 @@ import (
 	"github.com/seanb4t/codegraph-go/internal/schema"
 )
 
-// setRetrySleep replaces the backoff of retryLocked with sleep for the
+// setRetrySleepFunc replaces the backoff of retryLocked with sleep for the
 // test. It is the one place that swaps the openLockRetrySleep seam.
-func setRetrySleep(t *testing.T, sleep func()) {
+func setRetrySleepFunc(t *testing.T, sleep func(time.Duration)) {
 	t.Helper()
 	orig := openLockRetrySleep
-	openLockRetrySleep = func(time.Duration) { sleep() }
+	openLockRetrySleep = sleep
 	t.Cleanup(func() { openLockRetrySleep = orig })
+}
+
+// setRetrySleep is setRetrySleepFunc for a sleep that does not read the
+// wait.
+func setRetrySleep(t *testing.T, sleep func()) {
+	t.Helper()
+	setRetrySleepFunc(t, func(time.Duration) { sleep() })
 }
 
 // noRetrySleep makes retryLocked's backoff return at once for the test.
@@ -86,6 +93,54 @@ func TestLockRetryClassifies(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestLockRetryWaits checks the waits of a retry that never gets the lock.
+// They start short and grow, so a short hold costs a short wait.
+// They add up to at most the budget. Each one is random inside its range,
+// so processes that start together do not retry together.
+func TestLockRetryWaits(t *testing.T) {
+	var waits []time.Duration
+	setRetrySleepFunc(t, func(d time.Duration) { waits = append(waits, d) })
+
+	_, err := retryLocked(func() (int, error) { return 0, syscall.EWOULDBLOCK }, classifyFlockError)
+	if !errors.Is(err, ErrStoreLocked) {
+		t.Fatalf("error %v, want ErrStoreLocked", err)
+	}
+	if len(waits) != openLockRetryAttempts-1 {
+		t.Fatalf("the retry waited %d times, want %d", len(waits), openLockRetryAttempts-1)
+	}
+
+	var total, limits time.Duration
+	atMax := make(map[time.Duration]bool)
+	for i, w := range waits {
+		limit := openLockRetryBackoffs[i]
+		if i > 0 && limit < openLockRetryBackoffs[i-1] {
+			t.Errorf("the limit of wait %d is %v, shorter than the one before it", i, limit)
+		}
+		if w < limit/2 || w > limit {
+			t.Errorf("wait %d is %v, want it between %v and %v", i, w, limit/2, limit)
+		}
+		if limit == openLockRetryMaxBackoff {
+			atMax[w] = true
+		}
+		total += w
+		limits += limit
+	}
+	if openLockRetryBackoffs[0] != openLockRetryFirstBackoff {
+		t.Errorf("the first limit is %v, want %v", openLockRetryBackoffs[0], openLockRetryFirstBackoff)
+	}
+	if limits > openLockRetryBudget || limits <= openLockRetryBudget-openLockRetryMaxBackoff {
+		t.Errorf("the limits add up to %v, want the last %v of the budget %v", limits, openLockRetryMaxBackoff, openLockRetryBudget)
+	}
+	if total > limits || total < limits/2 {
+		t.Errorf("the waits add up to %v, want between %v and %v", total, limits/2, limits)
+	}
+	// Most waits have the longest limit. With no random part they are all
+	// one value.
+	if len(atMax) < 2 {
+		t.Errorf("the waits with the limit %v have %d different values, want random waits", openLockRetryMaxBackoff, len(atMax))
 	}
 }
 

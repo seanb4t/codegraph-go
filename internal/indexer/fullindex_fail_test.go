@@ -12,6 +12,7 @@ import (
 
 	"github.com/seanb4t/codegraph-go/internal/flock"
 	"github.com/seanb4t/codegraph-go/internal/graphstore"
+	"github.com/seanb4t/codegraph-go/internal/graphstore/locktest"
 	"github.com/seanb4t/codegraph-go/internal/graphstore/storetest"
 	"github.com/seanb4t/codegraph-go/internal/scratchdir"
 )
@@ -277,6 +278,7 @@ func TestIndexLeavesNoScratch(t *testing.T) {
 }
 
 func TestExchangeFailureKeepsStore(t *testing.T) {
+	locktest.SkipRetryWaits(t)
 	root, storeDir := indexedTree(t)
 	before := storetest.ExportNormalized(t, storeDir, false)
 	var held graphstore.GraphStore

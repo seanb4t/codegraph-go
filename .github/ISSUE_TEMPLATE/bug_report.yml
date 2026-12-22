@@ -51,7 +51,7 @@ body:
     attributes:
       label: Version
       description: Output of `codegraph version`.
-      placeholder: codegraph version v0.2.0 (commit ..., built ...)
+      placeholder: codegraph vX.Y.Z (commit ..., built ...) goX.Y os/arch
     validations:
       required: true
 
@@ -71,6 +71,7 @@ body:
     attributes:
       label: How did you install it?
       options:
+        - Homebrew
         - Downloaded a release binary
         - Built from source
         - Upgraded via `codegraph upgrade`

@@ -1,5 +1,12 @@
 # MCP spec revision `2026-07-28`: stdio, tools-only applicability (backlog 999.6)
 
+> **Dated record.** This is the scoping note from 2026-08-05, and it is not
+> kept current. Three of its statements no longer hold. The server now
+> serves MCP resources, so it is not tools-only. It answers an unknown
+> resource with error `-32602`. It uses `modelcontextprotocol/go-sdk`, not
+> `mark3labs/mcp-go`, and `internal/mcp/protocol_version.go` records how the
+> server chooses the negotiated protocol version now.
+
 **Compiled:** 2026-08-05. Source: [CITED:
 `modelcontextprotocol.io/specification/2026-07-28/changelog`, fetched
 2026-08-04] — every row below transcribes that changelog's own wording for

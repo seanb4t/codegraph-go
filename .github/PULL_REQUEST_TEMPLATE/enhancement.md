@@ -3,11 +3,15 @@ ENHANCEMENT PR — something that already worked, now works better.
 
 Title must be Conventional-Commits-shaped and CI enforces it. Pick the type
 that tells the truth about what changed:
-  feat(scope):     new user-visible capability      -> MINOR
-  perf(scope):     measurably faster / lighter      -> PATCH
-  refactor(scope): no behavior change               -> hidden from changelog
+  feat(scope):     new user-visible capability
+  perf(scope):     measurably faster / lighter
+  refactor(scope): no behavior change
 
 If nothing a user can observe changed, it is not a feat.
+
+The title does not set the version or the changelog entry. The kind of the
+changelog fragment does: Features bumps the minor version, and Fixes and
+Performance bump the patch.
 -->
 
 Resolves #
@@ -34,6 +38,8 @@ $
 
 - [ ] References an **approved** issue above
 - [ ] PR title type is honest about the user-visible impact
+- [ ] A changelog fragment of kind Features, Fixes or Performance is committed (`task changie -- new`), or
+      the body carries the changelog-exempt marker that CONTRIBUTING.md describes
 - [ ] The improvement is covered by a test that would fail without this change
 - [ ] `CGO_ENABLED=1 go test ./...` passes locally
 - [ ] `CGO_ENABLED=1 go vet ./...` is clean

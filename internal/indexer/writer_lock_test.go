@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/seanb4t/codegraph-go/internal/graphstore"
+	"github.com/seanb4t/codegraph-go/internal/graphstore/locktest"
 	"github.com/seanb4t/codegraph-go/internal/graphstore/storetest"
 )
 
@@ -15,6 +16,7 @@ import (
 // fails with ErrStoreLocked while another writer holds the writer lock,
 // and it changes nothing.
 func TestSyncNeedsWriterLock(t *testing.T) {
+	locktest.SkipRetryWaits(t)
 	root := copyFixture(t, prunefixtureRoot)
 	storeDir := t.TempDir()
 	if _, err := Run(root, storeDir, Options{}); err != nil {

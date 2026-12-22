@@ -1,6 +1,10 @@
 # Parser Strategy Decision (D-05 / D-05a)
 
-**Status:** Spike complete, numbers measured. **Pending human ratification** at Plan 01-07 Task 4.
+**Status:** Ratified on 2026-07-10. This file is the record of the parser
+spike from that date, and it is not kept current. The spike artifacts it
+names are deleted (see "Disposition of Spike Artifacts"). Since then, the
+macOS file watcher added a second use of CGo, the FSEvents system framework
+(issue #227). `openspec/config.yaml` holds the current CGo constraint.
 
 **Decision: Option A — CGo tree-sitter (`tree-sitter/go-tree-sitter` + per-language grammar modules).**
 
