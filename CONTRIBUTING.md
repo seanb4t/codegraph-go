@@ -14,7 +14,10 @@ like an obvious improvement can still contradict a deliberate decision. The
 issue is where we find that out before you've written the code.
 
 The exception is trivially mechanical fixes — a typo, a broken link, a dead
-reference. Open the PR directly and say so.
+reference. Open the PR directly and say so. The `require-issue-link` check
+reads a marker and not prose, so put `<!-- pr-issue-exempt: <reason> -->` in
+the PR body. A PR needs no marker if every file that it changes is exempt
+from the typed templates (see [Pull requests](#pull-requests)).
 
 Issues use templates. Pick the one that fits:
 
@@ -45,13 +48,17 @@ A change lands only when all of these hold:
    `actionlint (workflow static analysis)`, `govulncheck (DIST-03, blocking)`,
    `pr-title`, `reproducibility (double-build hash-diff, DIST-04)`,
    `goreleaser check (config validation, DIST-01)`, `fragment-required`.
-3. Review conversations are resolved.
+3. One approving review is in place and review conversations are resolved. A
+   push after the approval dismisses it, so the last push needs an approval
+   of its own.
 4. A maintainer merges it. `main` is protected; merges are **squash-only** and
    linear history is enforced.
 
-Only items 2–4 are machine-enforced. Item 1 is a maintainer reading the PR —
-worth knowing, so that a PR passing CI is not mistaken for a PR that is
-approved.
+Items 2–4 are machine-enforced. Item 1 is enforced in part.
+`require-issue-link` fails a PR that links no issue. `auto-close-unsolicited-prs`
+closes a `feat:` or `perf:` PR from a non-collaborator if its issue has no
+approval label. No check reads the approval label for any other PR, so a PR
+that passes CI is not yet a PR that is approved.
 
 For anything touching the release pipeline, signing identity, or the graph
 schema, expect a slower conversation. Those have compatibility obligations to
@@ -94,8 +101,16 @@ Every command CI runs is defined exactly once, as a `task` target — see
 - `task` with no arguments lists everything available.
 - `task build`, `task test`, and `task lint` are the three you need day to
   day. `task test` covers every host-only leg — unit, golden-corpus
-  behavioral, subprocess integration, isolated daemon, and race — and needs
-  nothing beyond the C toolchain and the mise tools above.
+  behavioral, subprocess integration, isolated daemon, and race. It needs
+  the C toolchain, the mise tools above and the locked corpora. Before the
+  first `task test`, run `task corpora:fetch`. It clones the repositories
+  that `corpora/manifest.json` pins into a directory outside the repository,
+  and the golden leg fails without them.
+- Four sets of generated files have a drift check in CI. After you change
+  their source, regenerate them and commit the result: `task docs:cli`
+  writes `docs/CLI-REFERENCE.md`, `task proto:gen` writes the protobuf
+  code, `task web:build` writes `web/build/`, and `task licenses:notices`
+  writes `THIRD_PARTY_NOTICES.txt`.
 - The cross-toolchain checks are deliberately separate targets, not part of
   `task test`: `task check:reproducibility:arm64` needs `zig`. It fails with
   an install instruction rather than skipping, so a green run means the same
@@ -108,7 +123,7 @@ Every command CI runs is defined exactly once, as a `task` target — see
   without publishing or signing anything. Needs `zig`, `syft`, and `cosign`
   on `PATH` in addition to the C toolchain above.
 - `task release:dry-run-signed` is the same composition but does NOT skip
-  `sign` — it exercises the `binary_signs:`/`sboms:` pipes against a
+  `sign` — it exercises the `signs:`/`sboms:` pipes against a
   throwaway local cosign key, so it needs no OIDC token, and asserts four
   distinctly-named published signature and SBOM artifacts from
   `dist/artifacts.json`.
@@ -136,8 +151,9 @@ Every command CI runs is defined exactly once, as a `task` target — see
 - CI calls these same fine-grained targets directly — a contributor and CI
   run identical command bodies, never a divergent local approximation.
 - changie runs as `task changie`, for example `task changie -- latest`.
-- Version bumps in `mise.toml` are manual: neither Dependabot nor Renovate
-  is configured for this repository. After you change `mise.toml`, run
+- Renovate opens the pull requests that bump the versions in `mise.toml`,
+  and it updates `mise.lock` in the same pull request. If you change
+  `mise.toml` by hand, run
   `mise lock --platform linux-x64,linux-arm64,macos-arm64` and commit
   `mise.lock`. It records a checksum for every prebuilt download; the `go:`
   tools are built from source and verified by the Go checksum database.
@@ -150,7 +166,9 @@ Every command CI runs is defined exactly once, as a `task` target — see
 Fixes, Performance and Dependencies. The command writes a file under
 `.changes/unreleased/`; commit it with the change. The `fragment-required`
 check fails a PR that changes `cmd/**` or `internal/**` (outside tests and
-testdata) without one.
+testdata) without one. The command prompts for the optional PR field. In a
+shell with no terminal, such as an agent session, add `--interactive=false`,
+or the command waits for input that never comes.
 
 A change with nothing user-visible carries
 `<!-- changelog-exempt: <reason> -->` in the PR body. The reason must not be
@@ -193,9 +211,16 @@ anyway — `fix.md` in particular asks for the regression test's failing output,
 which is the only thing distinguishing a test that catches the bug from one that
 cannot fail.
 
-CI/tooling, dependency, doc-only and spec-only (`openspec/`) PRs are detected
-and exempted automatically. For anything else that genuinely does not fit, note
+A PR is exempt from the typed templates automatically if every file that it
+changes is under `.github/`, `docs/`, `openspec/` or `.changes/`, or is one of
+these root files: `go.mod`, `go.sum`, `mise.lock`, `.gitignore`, `README.md`,
+`CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `SECURITY.md`, `NOTICE`, `LICENSE`
+and `CHANGELOG.md`. `Taskfile.yml`, `mise.toml` and `scripts/` are not in that
+list. For anything else that genuinely does not fit, note
 `<!-- pr-template-exempt: <reason> -->` in the body.
+
+Open the PR as ready for review. `close-draft-prs` closes a draft PR from
+anyone who is not a collaborator.
 
 ### Never do these
 
@@ -238,11 +263,11 @@ The project specifies its behavior with [OpenSpec](https://github.com/Fission-AI
 - `openspec/config.yaml` holds the project context and the rules every change
   follows.
 
-With an agent, use `/opsx:propose`, `/opsx:apply` and `/opsx:archive` in Claude
-Code, or the `openspec-*` skills in Codex. Without one, use the `openspec` CLI:
-`openspec new change <id>`, `openspec validate <id> --strict` and
-`openspec archive <id>`. Do not edit the generated `/opsx:*` commands or
-`openspec-*` skills; `openspec update` rewrites them.
+With an agent, use the `openspec-*` skills, for example `openspec-propose`,
+`openspec-apply-change` and `openspec-archive-change`. Without one, use the
+`openspec` CLI: `openspec new change <id>`, `openspec validate <id> --strict`
+and `openspec archive <id>`. Do not edit the generated `openspec-*` skills,
+because `openspec update` rewrites them.
 
 A pre-commit hook runs `openspec validate --all --strict` when a commit stages a
 file under `openspec/`. CI does not run this check. The hook is optional. To

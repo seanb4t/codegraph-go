@@ -38,14 +38,16 @@ improvements are sometimes deliberate calls recorded there.
 The issue is where that surfaces before you have written the code.
 
 Trivially mechanical fixes — typo, dead link, broken reference — can skip this.
-Say so in the PR.
+Say so in the PR with the `pr-issue-exempt` marker that CONTRIBUTING.md
+describes. The check reads the marker and not prose.
 
 ---
 
 ### Exempt PRs
 
-CI/tooling, dependency bumps, and doc-only changes do not need a typed template.
-Say which applies and carry on:
+A PR that changes only files under `.github/`, `docs/` or `openspec/`, or the
+root documents and manifests that CONTRIBUTING.md lists, needs no typed
+template and no marker. If another PR fits no template, say why and carry on:
 
 ```
 <!-- pr-template-exempt: docs-only -->
@@ -55,12 +57,14 @@ Say which applies and carry on:
 
 > **These gates are automated.** Draft PRs are closed, a missing issue link
 > fails a check, a body that is not a typed template fails a check, and a
-> `feat:`/`perf:` PR without an approved issue is closed. Collaborators get a
-> warning where outsiders get a failure, and `fix:` never needs approval.
+> `feat:`/`perf:` PR without an approved issue is closed. On the template
+> check, collaborators get a warning where outsiders get a failure. The
+> issue-link check fails for everyone, and `fix:` never needs approval.
 >
-> Also enforced, by CI and branch rules: a Conventional-Commits PR title, six
-> required checks, resolved review threads, and squash-only merges into a linear
-> `main`.
+> Also enforced, by CI and branch rules: a Conventional-Commits PR title, the
+> required checks, a changelog fragment or an exemption marker for a change to
+> `cmd/` or `internal/`, one approving review, resolved review threads, and
+> squash-only merges into a linear `main`.
 >
 > One documented gap rather than an implied guarantee: GitHub does not fire
 > `pull_request_target` for fork branches named like a Git SHA, so the
