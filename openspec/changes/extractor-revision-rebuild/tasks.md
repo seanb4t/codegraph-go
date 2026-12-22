@@ -36,7 +36,7 @@
 
 ## 6. Integration
 
-- [ ] 6.1 Run `task indexer:revision` after the last edit of a file under `internal/indexer`, and commit the record. Verify with `mise exec -- task indexer:revision:drift`. Covers: The revision grows with each change of the indexer
+- [x] 6.1 Run `task indexer:revision` after the last edit of a file under `internal/indexer`, and commit the record. Verify with `mise exec -- task indexer:revision:drift`. Covers: The revision grows with each change of the indexer
 - [ ] 6.2 Run the whole suite and the linters. Verify with `mise exec -- task test lint`. Covers: none
 - [ ] 6.3 Add two changelog fragments: `task changie -- new --interactive=false -k Features -b "After an upgrade that changed the indexer, the first sync rebuilds the index one time, so the whole graph comes from the new version."` and `task changie -- new --interactive=false -k Breaking -b "An older codegraph refuses to sync an index that a newer codegraph wrote, and status reports the indexer revisions in index.builtWithExtractionVersion and index.currentExtractionVersion."` Verify with `git status --short .changes/unreleased`. Covers: none
 
