@@ -210,18 +210,12 @@ documents the differences for each language.
 
 ## Performance
 
-Median-of-3, on three real repositories, on the same machine:
-
-| Repo | Indexing | Query latency | Peak RSS | Cold start |
-|---|---|---|---|---|
-| `weft` (~84 files) | 8.1× faster | 12.9× lower | 2.8× lighter | 8.4× faster |
-| `codegraph` (TypeScript) | 4.3× faster | 11.5× lower | 4.5× lighter | 7.6× faster |
-| `cockroachdb/pebble` (largest) | 21.2× faster | 7.9× lower | 3.0× lighter | 8.2× faster |
-
-The indexing gain varies from 4.3× to 21.2× and depends heavily on the
-language mix, so do not rely on one number.
-[`docs/BENCHMARKS.md`](docs/BENCHMARKS.md) holds the full method, the pinned
-corpus commits and the raw figures of each run.
+[`docs/BENCHMARKS.md`](docs/BENCHMARKS.md) describes how the project measures
+four things on pinned commits of real repositories: indexing throughput, query
+latency, peak memory and cold start. It also holds the measured figures. A
+nightly job runs a synthetic benchmark against a committed baseline and
+reports a regression, but it blocks no pull request, because throughput on the
+CI runners varies too much from one run to the next.
 
 ## Supply chain
 
