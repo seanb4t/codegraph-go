@@ -202,8 +202,9 @@ The revision of a binary SHALL come from a committed record that a generator wri
 
 #### Scenario: A revert of an indexer change
 
-- **WHEN** the record holds a lower revision than the record of the base branch, and the check runs with that base record
+- **WHEN** the record holds a current hash and the revision 6, the record of the base branch holds the revision 7, and the check runs with that base record
 - **THEN** the check fails
+- **AND** a run of the generator with that base record writes the revision 8
 
 #### Scenario: A record with a conflict
 

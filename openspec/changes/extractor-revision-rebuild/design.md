@@ -108,7 +108,7 @@ The token stream has no positions, so comments, blank lines, indentation and spa
 
 The generator reads the revision and the hash of a record as text, with one pattern for each constant. A record that exists and does not hold exactly one of each, such as one with conflict markers, is an error, and the message says to take the side of `main` and to run the task again. Only a missing file counts as no record.
 
-If the hash equals the committed one, the generator writes nothing. Otherwise it writes the new hash and a revision that is one more than the higher of the committed revision and the revision of the `-base` record. The generator runs no git command. If git has a record of `origin/main`, the task gives it to the generator as a file. Two runs on one branch with an edit between them raise the revision two times, and that is correct.
+The generator writes nothing for a record that passes the check below. For each other record it writes the current hash and a revision that is one more than the higher of the committed revision and the revision of the `-base` record. So one run always cures a failed check. The generator runs no git command: the task gives it the base record as a file. Two runs on one branch with an edit between them raise the revision two times, and that is correct.
 
 With `-check` it writes nothing. It prints `indexrev: hashed <n> source files and <m> modules`. It fails in each of these cases, and the failure names the task `indexer:revision`:
 
@@ -127,8 +127,8 @@ Alternatives:
 
 ### D8: Two tasks, one CI step, one Renovate rule
 
-- `Taskfile.yml` gets `indexer:revision` (`go run ./tools/indexrev`) and `indexer:revision:drift` (`go run ./tools/indexrev -check`). If `git cat-file -e origin/main:internal/schema/extractor_revision_gen.go` succeeds, each task writes that record to a temporary file and passes it as `-base`.
-- `.github/workflows/ci.yml` gets the step `Indexer revision drift guard` in the job `test (go)`, after the CLI reference drift guard. On a pull request the step first fetches the base branch at depth 1 into `refs/remotes/origin/main`, so the check has a base record.
+- `Taskfile.yml` gets `indexer:revision` (`go run ./tools/indexrev`) and `indexer:revision:drift` (`go run ./tools/indexrev -check`). The base ref is the variable `REVISION_BASE`, which is `origin/main` by default. If that ref is an ancestor of `HEAD` and holds the record, each task writes the record of that ref to a temporary file and passes it as `-base`. A branch that does not hold the base ref gets no base record, because its record is older than the base for no fault of its own.
+- `.github/workflows/ci.yml` gets the step `Indexer revision drift guard` in the job `test (go)`, after the CLI reference drift guard. On a pull request the job checks out the merge commit with a depth of 2, and the step sets `REVISION_BASE` to `HEAD^1`, which is the base commit of that merge.
 - `renovate.json` gets a rule after the Go module rule, for Go modules whose name holds `tree-sitter`. Its command runs `task licenses:notices indexer:revision`, and its file filters name `THIRD_PARTY_NOTICES.txt` and the record. A later rule replaces the tasks of an earlier one, so the new rule must keep the notices task. The existing rule and its command stay as they are for every other module, so an allow list of the worker that lacks the new command stops only the tree-sitter updates.
 - `CONTRIBUTING.md` names the fifth generated file and its task in the list of generated files, and says what to do with a conflict in the record and after a revert.
 
@@ -139,7 +139,7 @@ Alternatives:
 ## Risks / Trade-offs
 
 - [An older binary stops syncing a store that a newer binary wrote, and a stale daemon of the older version serves a graph that gets older] → The operator accepted it. The message and the status line name both exits.
-- [Two open pull requests that both change the indexer conflict on the record] → Accepted. The cure is to merge `main`, take its side of the record, and run `task indexer:revision` again. A merge that keeps the older side fails the drift guard in CI, because the record is then not above the record of `main`.
+- [Two open pull requests that both change the indexer conflict on the record] → Accepted. The cure is to merge `main`, take its side of the record, and run `task indexer:revision` again. A merge that keeps the older side fails the drift guard, because the record is then not above the record of `main`, and one more run of the task cures it.
 - [A refactor of the indexer rebuilds each store one time for nothing] → Accepted. The rebuild is one full index.
 - [A line wrap that needs a new trailing comma changes the tokens and raises the revision] → Accepted. See Not covered.
 - [The self-hosted Renovate worker refuses a command that is not on its allow list] → The new command is in a rule of its own, so every other Go update keeps the allowed command. Until the allow list has the new command, a tree-sitter update fails the drift guard, and a person runs the task on the branch.
@@ -200,5 +200,5 @@ Rollback: revert the change, and add the number 18 to a `reserved` clause of `Me
 - A binary from before this change that syncs a newer store. It does not know the field, so it syncs and writes a Meta without it, and the newer binary rebuilds the store at its next sync.
 - Two branches that are released side by side, such as a maintenance branch. Each raises its own record, so the same number can mean two indexers. The project releases from `main` only.
 - A build from a branch whose record is stale. The drift guard runs in CI, and a local build does not run it.
-- A check with no base record, such as a local run with no `origin/main`. It compares the hash only.
+- A check with no base record: a local run with no `origin/main`, or on a branch that does not hold `origin/main`. It compares the hash only. CI checks the merge commit, which always holds its base.
 - The time of the rebuild on a very large repository. It is the time of `codegraph index`.
