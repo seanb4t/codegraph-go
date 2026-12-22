@@ -1032,8 +1032,13 @@ type Meta struct {
 	// then rebuilds it from scratch once, since it does not reparse the
 	// unchanged files that lack them.
 	HasCPrototypes bool `protobuf:"varint,17,opt,name=has_c_prototypes,json=hasCPrototypes,proto3" json:"has_c_prototypes,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// extractor_revision is schema.ExtractorRevision of the indexer that
+	// wrote this graph. Absent or 0 means a graph from before the field.
+	// `sync` rebuilds a graph with a lower revision than the binary from
+	// scratch once, and refuses one with a higher revision.
+	ExtractorRevision uint32 `protobuf:"varint,18,opt,name=extractor_revision,json=extractorRevision,proto3" json:"extractor_revision,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *Meta) Reset() {
@@ -1185,6 +1190,13 @@ func (x *Meta) GetHasCPrototypes() bool {
 	return false
 }
 
+func (x *Meta) GetExtractorRevision() uint32 {
+	if x != nil {
+		return x.ExtractorRevision
+	}
+	return 0
+}
+
 var File_internal_schema_graph_proto protoreflect.FileDescriptor
 
 const file_internal_schema_graph_proto_rawDesc = "" +
@@ -1276,7 +1288,7 @@ const file_internal_schema_graph_proto_rawDesc = "" +
 	"\x06reason\x18\x02 \x01(\x0e2\x1d.codegraph.v1.ExclusionReasonR\x06reason\x12\x16\n" +
 	"\x06detail\x18\x03 \x01(\tR\x06detail\x12\x1d\n" +
 	"\n" +
-	"size_bytes\x18\x04 \x01(\x03R\tsizeBytes\"\xb8\x05\n" +
+	"size_bytes\x18\x04 \x01(\x03R\tsizeBytes\"\xe7\x05\n" +
 	"\x04Meta\x12%\n" +
 	"\x0eschema_version\x18\x01 \x01(\rR\rschemaVersion\x12\x1d\n" +
 	"\n" +
@@ -1298,7 +1310,8 @@ const file_internal_schema_graph_proto_rawDesc = "" +
 	"\x10has_grouped_vars\x18\x0e \x01(\bR\x0ehasGroupedVars\x12-\n" +
 	"\x13has_unique_decl_ids\x18\x0f \x01(\bR\x10hasUniqueDeclIds\x12(\n" +
 	"\x10has_data_symbols\x18\x10 \x01(\bR\x0ehasDataSymbols\x12(\n" +
-	"\x10has_c_prototypes\x18\x11 \x01(\bR\x0ehasCPrototypesJ\x04\b2\x10<*\xab\x02\n" +
+	"\x10has_c_prototypes\x18\x11 \x01(\bR\x0ehasCPrototypes\x12-\n" +
+	"\x12extractor_revision\x18\x12 \x01(\rR\x11extractorRevisionJ\x04\b2\x10<*\xab\x02\n" +
 	"\x0fExclusionReason\x12 \n" +
 	"\x1cEXCLUSION_REASON_UNSPECIFIED\x10\x00\x12\x1f\n" +
 	"\x1bEXCLUSION_REASON_DIR_VENDOR\x10\x01\x12\"\n" +

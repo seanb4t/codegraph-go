@@ -30,6 +30,17 @@ func IsCurrentSchemaVersion(m *Meta) bool {
 	return m.GetSchemaVersion() == SchemaVersion
 }
 
+// IsCurrentExtractorRevision reports whether the indexer of this binary
+// wrote m. A nil m, and a m with no revision, are not current.
+func IsCurrentExtractorRevision(m *Meta) bool {
+	return m.GetExtractorRevision() == ExtractorRevision
+}
+
+// NewerIndexAdvice names the two exits from an index that a newer
+// codegraph wrote. The sync error and the status advisory both end with
+// it.
+const NewerIndexAdvice = `upgrade codegraph, or run "codegraph index" to rebuild the index with this version`
+
 // IndexedCommitSHA reports the git commit m's index was built at (ENG-04,
 // D-05). A nil m, or a m whose commit_sha field is absent or empty,
 // returns ("", false) — the same "unknown, not an error" contract

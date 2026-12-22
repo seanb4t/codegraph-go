@@ -26,6 +26,11 @@ type Options struct {
 	// allows. Zero means no limit. Run ignores it, and so does a Sync that
 	// rebuilds a store without the file index.
 	MaxChanged int
+
+	// refuseNewerStore makes a full index return a *StoreNewerError for a
+	// store with a higher revision than this binary. Sync sets it for
+	// the full index that it starts.
+	refuseNewerStore bool
 }
 
 // ErrTooManyChanges is the error Sync returns when more files changed than
