@@ -211,3 +211,59 @@ func inBody(x *Outer) {
 	g.requireOnlyCall(t, g.node(t, file, goextract.KindFunction, "inRangeExpression", ""), outerOffset)
 	g.requireOnlyCall(t, g.node(t, file, goextract.KindFunction, "inBody", ""), innerOffset)
 }
+
+// TestGoQualifiedReceiverTypeStaysInItsPackage checks that a receiver
+// whose type is written with a package qualifier resolves in that package
+// only, also when the calling package declares a type of the same name.
+func TestGoQualifiedReceiverTypeStaysInItsPackage(t *testing.T) {
+	const file, remote = "a.go", "remote/remote.go"
+	g := indexTree(t, map[string]string{
+		"go.mod": "module x\n\ngo 1.24\n",
+		remote: `package remote
+
+type Item struct{}
+
+func (i *Item) Inc(n int) {}
+`,
+		file: `package x
+
+import (
+	"example.com/absent"
+
+	"x/remote"
+)
+
+type Item struct{}
+
+func (i *Item) Inc(count int) {}
+
+func viaLocal(items []*Item) { items[0].Inc(1) }
+
+func viaParam(it *remote.Item) { it.Inc(1) }
+
+func viaIndex(items []remote.Item) { items[0].Inc(1) }
+
+func viaRange(items []*remote.Item) {
+	for _, it := range items {
+		it.Inc(1)
+	}
+}
+
+func viaAbsentParam(it *absent.Item) { it.Inc(1) }
+
+func viaAbsentIndex(items []absent.Item) { items[0].Inc(1) }
+`,
+	})
+
+	localInc := g.node(t, file, goextract.KindMethod, "Inc", "")
+	remoteInc := g.node(t, remote, goextract.KindMethod, "Inc", "")
+	g.requireOnlyCall(t, g.node(t, file, goextract.KindFunction, "viaLocal", ""), localInc)
+	for _, caller := range []string{"viaParam", "viaIndex", "viaRange"} {
+		g.requireOnlyCall(t, g.node(t, file, goextract.KindFunction, caller, ""), remoteInc)
+	}
+	for _, caller := range []string{"viaAbsentParam", "viaAbsentIndex"} {
+		for id := range g.callTargets(g.node(t, file, goextract.KindFunction, caller, "")) {
+			t.Errorf("%s calls %s, and its receiver type is not in the index", caller, g.describe(id))
+		}
+	}
+}

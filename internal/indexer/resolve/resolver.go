@@ -218,8 +218,10 @@ func baseTypeName(typ string) string {
 // in when it came from a deferred fill, the same-file declaration whose
 // scope holds the reference (D15), the module an alias names, the
 // module a simple-name import names, the caller's own module, and the
-// module a qualifier names. It returns the module the type belongs to,
-// which is also the module to wait on when the type is missing.
+// module a qualifier names. In a Go file, a qualifier that names an
+// import decides the module, and no other module is tried. It returns the
+// module the type belongs to, which is also the module to wait on when
+// the type is missing.
 func (rs *resolver) findType(r goextract.FileResult, alias, typ, writtenIn string, line, col int32) (symbols.Candidate, string, bool) {
 	base := baseTypeName(typ)
 	if base == "" {
@@ -230,6 +232,13 @@ func (rs *resolver) findType(r goextract.FileResult, alias, typ, writtenIn strin
 		waitModule = writtenIn
 		if c, ok := rs.typeIn(r, writtenIn, base); ok {
 			return c, writtenIn, true
+		}
+	} else if r.Language == "go" {
+		if qualifier, _, ok := strings.Cut(goextract.TypeName(typ), "."); ok {
+			if mod, ok := r.Imports[qualifier]; ok {
+				c, found := rs.typeIn(r, mod, base)
+				return c, mod, found
+			}
 		}
 	}
 	if alias == "" && !strings.ContainsAny(goextract.TypeName(typ), ".:") {
