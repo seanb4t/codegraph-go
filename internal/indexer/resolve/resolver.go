@@ -3,7 +3,6 @@ package resolve
 import (
 	"path"
 	"slices"
-	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -105,29 +104,22 @@ func (rs *resolver) recordTarget(file string, ref goextract.UnresolvedRef, targe
 	rs.callTargets[callPos{file: file, line: ref.EndLine, col: ref.EndCol}] = target
 }
 
-// parseDeferredPosition reads the "line:col" of a deferred type, as
-// goextract.DeferredType writes it. Text that DeferredType does not
-// write, such as a sign or a leading zero, does not parse.
+// parseDeferredPosition reads the "line:col" of the deferred type of a
+// call, as goextract.DeferredType writes it. Text that DeferredType does
+// not write, such as a sign or a leading zero, does not parse.
 func parseDeferredPosition(typ string) (line, col int32, ok bool) {
-	pos, ok := strings.CutPrefix(typ, goextract.DeferredTypePrefix)
-	if !ok {
+	d, ok := goextract.ReadDeferred(typ)
+	if !ok || d.Kind != goextract.DeferredCallForm {
 		return 0, 0, false
 	}
-	lineText, colText, ok := strings.Cut(pos, ":")
-	if !ok {
-		return 0, 0, false
-	}
-	l, lineErr := strconv.ParseInt(lineText, 10, 32)
-	c, colErr := strconv.ParseInt(colText, 10, 32)
-	if lineErr != nil || colErr != nil || l < 0 || c < 0 || strconv.FormatInt(l, 10) != lineText || strconv.FormatInt(c, 10) != colText {
-		return 0, 0, false
-	}
-	return int32(l), int32(c), true
+	return d.Line, d.Col, true
 }
 
-// isDeferred reports whether typ is a deferred type (D17).
+// isDeferred reports whether typ is a deferred type (D17): the return
+// type of a call, the type of a field of a type, or the type that a name
+// gives.
 func isDeferred(typ string) bool {
-	return strings.HasPrefix(typ, goextract.DeferredTypePrefix)
+	return goextract.IsDeferred(typ)
 }
 
 // hasDeferred reports whether the call's receiver or an argument has a

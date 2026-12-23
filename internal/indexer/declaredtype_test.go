@@ -243,7 +243,7 @@ func TestDeclaredTypeOnDataNodes(t *testing.T) {
 				if n.DeclaredTypeModule == "" {
 					t.Errorf("%s %s records the type %q with no module", n.Kind, n.QualifiedName, n.DeclaredType)
 				}
-				if strings.HasPrefix(n.DeclaredType, goextract.DeferredTypePrefix) || n.DeclaredType == n.Id {
+				if goextract.IsDeferred(n.DeclaredType) || n.DeclaredType == n.Id {
 					t.Errorf("%s %s records %q, which is no type as written", n.Kind, n.QualifiedName, n.DeclaredType)
 				}
 			}

@@ -2,6 +2,8 @@ package goextract
 
 import (
 	"fmt"
+	"strconv"
+	"strings"
 
 	tree_sitter "github.com/tree-sitter/go-tree-sitter"
 )
@@ -120,6 +122,91 @@ func (e *TypeEnv) DeclaredAt(name string, pos uint32) bool {
 // it from the return type of the call at n's position (D17).
 func DeferredType(n *tree_sitter.Node) string {
 	return fmt.Sprintf("%s%d:%d", DeferredTypePrefix, EndLine(n), EndCol(n))
+}
+
+// The prefixes of the two deferred types that name a declaration. No
+// type as written starts with one.
+const (
+	deferredMemberPrefix = "@member "
+	deferredVarPrefix    = "@var "
+)
+
+// DeferredMember is the type of the field name of the type owner: pass 2
+// fills it from the type that the field node records. owner is a type as
+// written or a deferred type of any form.
+func DeferredMember(owner, name string) string {
+	return deferredMemberPrefix + name + " " + owner
+}
+
+// DeferredVar is the type that name gives in the module that alias names
+// in the file, or in the module of the file for an empty alias: pass 2
+// reads the name as a type first and as a variable second.
+func DeferredVar(alias, name string) string {
+	return deferredVarPrefix + alias + ":" + name
+}
+
+// DeferredKind tells the forms of a deferred type apart.
+type DeferredKind uint8
+
+const (
+	// DeferredCallForm is the return type of a call (DeferredType).
+	DeferredCallForm DeferredKind = iota + 1
+	// DeferredMemberForm is the type of a field of a type (DeferredMember).
+	DeferredMemberForm
+	// DeferredVarForm is the type that a name gives (DeferredVar).
+	DeferredVarForm
+)
+
+// Deferred is a deferred type read back to its parts. A call form has
+// Line and Col, where the call ends. A member form has Owner and Name. A
+// variable form has Alias and Name.
+type Deferred struct {
+	Kind        DeferredKind
+	Line, Col   int32
+	Owner, Name string
+	Alias       string
+}
+
+// IsDeferred reports whether typ is a deferred type of any form.
+func IsDeferred(typ string) bool {
+	return strings.HasPrefix(typ, DeferredTypePrefix) ||
+		strings.HasPrefix(typ, deferredMemberPrefix) || strings.HasPrefix(typ, deferredVarPrefix)
+}
+
+// ReadDeferred reads a deferred type back to its parts. It returns false
+// for a type that is no deferred form, and for text that DeferredType,
+// DeferredMember and DeferredVar do not write, such as a position with a
+// sign or a leading zero.
+func ReadDeferred(typ string) (Deferred, bool) {
+	if rest, ok := strings.CutPrefix(typ, deferredMemberPrefix); ok {
+		name, owner, ok := strings.Cut(rest, " ")
+		if !ok || name == "" || owner == "" {
+			return Deferred{}, false
+		}
+		return Deferred{Kind: DeferredMemberForm, Owner: owner, Name: name}, true
+	}
+	if rest, ok := strings.CutPrefix(typ, deferredVarPrefix); ok {
+		alias, name, ok := strings.Cut(rest, ":")
+		if !ok || name == "" {
+			return Deferred{}, false
+		}
+		return Deferred{Kind: DeferredVarForm, Alias: alias, Name: name}, true
+	}
+	pos, ok := strings.CutPrefix(typ, DeferredTypePrefix)
+	if !ok {
+		return Deferred{}, false
+	}
+	lineText, colText, ok := strings.Cut(pos, ":")
+	if !ok {
+		return Deferred{}, false
+	}
+	line, lineErr := strconv.ParseInt(lineText, 10, 32)
+	col, colErr := strconv.ParseInt(colText, 10, 32)
+	if lineErr != nil || colErr != nil || line < 0 || col < 0 ||
+		strconv.FormatInt(line, 10) != lineText || strconv.FormatInt(col, 10) != colText {
+		return Deferred{}, false
+	}
+	return Deferred{Kind: DeferredCallForm, Line: int32(line), Col: int32(col)}, true
 }
 
 // EndLine is the 1-based line where n ends.
