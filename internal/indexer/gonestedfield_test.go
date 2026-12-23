@@ -71,7 +71,7 @@ type DB struct {
 		{"a pointer to a struct with no name records no type", "DB.ptr", "ptr", "", "", ""},
 		{"a field behind a pointer", "DB.ptr.target", "target", "DB.ptr", "*Set", "x"},
 		{"the first name of two with one struct", "DB.left.side", "side", "DB.left", "*Set", "x"},
-		{"the second name of two with one struct", "DB.right.side", "side", "DB.right", "*Set", "x"},
+		{"the second name of two with one struct records no type", "DB.right", "right", "", "", ""},
 		{"a field of a named type", "DB.plain", "plain", "", "*Set", "x"},
 	}
 	for _, c := range cases {
@@ -100,6 +100,12 @@ type DB struct {
 			}
 		})
 	}
+
+	t.Run("the first name of two owns the fields of their struct", func(t *testing.T) {
+		if n := fields["DB.right.side"]; n != nil {
+			t.Errorf("the index holds the field node %s, want the fields of the struct under DB.left only", n.QualifiedName)
+		}
+	})
 
 	t.Run("a search for the inner name", func(t *testing.T) {
 		r, closeFn := openSnapshot(t, storeDir)

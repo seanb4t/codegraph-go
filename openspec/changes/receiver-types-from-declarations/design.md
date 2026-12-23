@@ -66,6 +66,8 @@ A destructuring declarator and a Go spec with more names than values record no t
 
 `emitStructFields` calls itself for a field whose type is a `struct_type`, or a pointer to one. The test for that type is `namelessStructType`, which the fix of #476 adds for `structFieldsOf`. Both walks use it. The owner of the inner fields is the node of the outer field, and the qualified name is `<outer qualified name>.<name>`. The outer field records no `declared_type`.
 
+Two limits keep the nodes of a file in proportion to its size. When one declaration gives a struct with no name to several names, as in `left, right struct{ ... }`, the first name owns the inner fields, and each other name owns none. So each struct is walked one time. The walk also stops at the depth `maxNestedFieldDepth`, because a qualified name grows with each level.
+
 The lookup of D5 takes a field node with no type and with contained fields as the owner of the next step. It reads the contains edge. No node id goes into a text field, because `Finalize` rewrites ids only in the id fields (F16).
 
 The table `extractor.fields` and its keys for a struct with no name, which #476 adds, stay. They give the type of a receiver in the file of the struct, with no pass 2.
@@ -250,3 +252,4 @@ A rollback is a revert of the pull request. The revert raises the revision again
 - A variable that a function body shadows with a local of no known type: the local wins, and the call stays unresolved, as today.
 - A receiver whose type the calling file writes, such as a parameter. This change adds no sync rule for it.
 - A read or a write of a field through a field of another file, such as `d.set.count = 1`. Its edges stay as they are today.
+- A call from another file through the second name of a declaration such as `left, right struct{ ... }`, and through a field deeper than `maxNestedFieldDepth` (D3). The fields table of the declaring file still gives the type in that file.

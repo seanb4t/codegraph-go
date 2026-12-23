@@ -194,7 +194,7 @@ func (ex *extractor) emitTypeSpec(spec *tree_sitter.Node) {
 	case KindStruct:
 		if typeNode != nil {
 			ex.collectStructEmbeds(id, typeNode)
-			ex.emitStructFields(id, name, typeNode)
+			ex.emitStructFields(id, name, typeNode, 0)
 			if _, ok := ex.fields[name]; !ok {
 				ex.fields[name] = ex.structFieldsOf(typeNode)
 			}
@@ -249,14 +249,21 @@ func (ex *extractor) collectStructEmbeds(structID string, structType *tree_sitte
 	}
 }
 
+// maxNestedFieldDepth is how many structs with no name deep
+// emitStructFields writes field nodes. A qualified name grows with each
+// level, so the limit keeps the nodes of a file in proportion to its size.
+const maxNestedFieldDepth = 32
+
 // emitStructFields emits a field node for each explicitly named field of
 // a struct_type, owned through a contains edge by ownerID, the struct or
 // the field whose type the struct is. An embedded field has no
 // field_identifier, so it stays an embeds reference only, and the blank
 // identifier declares nothing. A field whose type is a struct with no
 // name, or a pointer to one, records no type and owns the fields of that
-// struct.
-func (ex *extractor) emitStructFields(ownerID, ownerName string, structType *tree_sitter.Node) {
+// struct. When one declaration gives that struct to several names, the
+// first name owns its fields, so each struct is walked one time. depth
+// counts the structs with no name around structType.
+func (ex *extractor) emitStructFields(ownerID, ownerName string, structType *tree_sitter.Node, depth int) {
 	list := FirstNamedChildOfKind(structType, "field_declaration_list")
 	if list == nil {
 		return
@@ -304,8 +311,9 @@ func (ex *extractor) emitStructFields(ownerID, ownerName string, structType *tre
 			ex.result.IntraEdges = append(ex.result.IntraEdges, IntraEdge{Edge: &schema.Edge{
 				Source: ownerID, Target: id, Kind: RefKindContains, Provenance: "ast",
 			}})
-			if nested != nil {
-				ex.emitStructFields(id, qualifiedName, nested)
+			if nested != nil && depth < maxNestedFieldDepth {
+				ex.emitStructFields(id, qualifiedName, nested, depth+1)
+				nested = nil
 			}
 		}
 	}

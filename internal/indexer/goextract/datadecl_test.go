@@ -1,6 +1,7 @@
 package goextract
 
 import (
+	"strings"
 	"testing"
 )
 
@@ -92,5 +93,38 @@ func (p Point) Size() int { return p.X }
 	}
 	if !hasUnresolved(result, RefKindEmbeds, "Base", "q") || !hasUnresolved(result, RefKindEmbeds, "Other", "") {
 		t.Errorf("embedded fields lost their embeds references: %+v", result.Unresolved)
+	}
+}
+
+// TestNestedFieldNodesStayInProportion checks that the field nodes of
+// structs with no name do not multiply: a struct that two names share is
+// walked one time, and no node is deeper than maxNestedFieldDepth.
+func TestNestedFieldNodesStayInProportion(t *testing.T) {
+	const levels = maxNestedFieldDepth + 8
+	src := "package p\n\ntype S struct {\n" +
+		strings.Repeat("a, b struct {\n", levels) + "leaf int\n" + strings.Repeat("}\n", levels) + "}\n"
+	result, err := Extract(newTestParser(t), "example.com/p", "p.go", []byte(src))
+	if err != nil {
+		t.Fatalf("Extract: %v", err)
+	}
+	if result.Err != nil || result.SyntaxErrors {
+		t.Fatalf("the fixture does not parse: %v", result.Err)
+	}
+	fields, deepest := 0, ""
+	for _, en := range result.Nodes {
+		if en.Node.Kind != KindField {
+			continue
+		}
+		fields++
+		if len(en.Node.QualifiedName) > len(deepest) {
+			deepest = en.Node.QualifiedName
+		}
+	}
+	// Each walked struct declares a and b, and only a owns the next one.
+	if want := 2 * (maxNestedFieldDepth + 1); fields != want {
+		t.Errorf("the fixture has %d field nodes, want %d", fields, want)
+	}
+	if want := "S" + strings.Repeat(".a", maxNestedFieldDepth+1); deepest != want {
+		t.Errorf("the deepest field node is %s, want %s", deepest, want)
 	}
 }
