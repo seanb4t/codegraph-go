@@ -12,7 +12,7 @@
 ## 3. Integration
 
 - [x] 3.1 Run the whole suite and the linters. Verify with `mise exec -- task test lint`. Covers: none
-- [ ] 3.2 Record `<!-- changelog-exempt: spec text and tests only, no user-visible change -->` in the body of the pull request. Verify with `gh pr view chore/522-extractor-revision-spec-text --json body --jq .body | rg -q 'changelog-exempt: '`. Covers: none
+- [x] 3.2 Record `<!-- changelog-exempt: spec text and tests only, no user-visible change -->` in the body of the pull request. Verify with `gh pr view chore/522-extractor-revision-spec-text --json body --jq .body | rg -q 'changelog-exempt: '`. Covers: none
 
 ## Workflow follow-up
 
