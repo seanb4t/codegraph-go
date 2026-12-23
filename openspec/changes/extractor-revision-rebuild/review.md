@@ -1,10 +1,10 @@
 ---
 verdict: changes-requested
 phase: implementation
-reviewed_at: 2026-12-23T00:18:28+00:00
-head: e25c7947a01b364aeeccea153e0a1fab33e97c00
-round: 4
-next_id: 22
+reviewed_at: 2026-12-23T00:28:20+00:00
+head: ac25917b1e44c10d1d60ffa607c92b042375f1fe
+round: 5
+next_id: 23
 lenses:
   spec-lint: not-applicable
   plan-approach: not-applicable
@@ -19,7 +19,8 @@ lenses:
 
 | id | lens | severity | scope | claim | evidence | action | mark | judge | consequence |
 |---|---|---|---|---|---|---|---|---|---|
-| R-20 | verify | blocker | in-change | the requirement 'Startup sync failures' is PARTIAL: The code does all that the requirement states, and both newer-store scenarios have tests that prove them. The gap is in the tests of the two older scenarios of this MODIFIED requirement. (1) 'The store is locked': no test asserts the stderr warning that the startup sync was skipped. The one test of that branch, scratch_warning_test.go:422, checks the nil return and the clean-up line only, so it passes when the Fprintf at serve.go:91 is removed. Fix: in its locked case, assert that stderr holds 'codegraph serve: startup reconcile skipped' and 'locked by another codegraph process'. (2) 'The store cannot be read': the only test injects an error into serveReconcile, and no test proves that `serve --mcp` then fails before the handshake, so it passes when RunE ignores the error at serve.go:370. Fix: damage the MANIFEST as index_lock_test.go:205 does, run execCmd("serve", "--mcp", "-p", dir), and assert an error. That run returns before ServeStdio, so it does not close the shared stdin. | review > requirement — "Startup sync failures" | change the code or the test so that the requirement is met, or change the delta spec |  |  | unmet-requirement |
+| R-20 | verify | blocker | in-change | TestServeStopsOnAStoreItCannotRead still passes in a run of the whole cli package when RunE ignores the error of serveReconcile. TestPlainGolden runs serve --mcp earlier in the same binary and closes os.Stdin, so ServeStdio itself then fails with 'file already closed'. The test accepts that error, because it only refuses nil, ErrStoreLocked and ErrStoreNewer. Its check of standard output cannot catch it either: ServeStdio writes to os.Stdout and not to the buffer of execCmd. | internal/cli/serve_test.go:305 — "if err == nil {" | After the MANIFEST is damaged, read the expected error with graphstore.OpenExisting(storeDir), require it to be non-nil, and assert that the error of serve --mcp has the same text. An error of the closed stdin then fails the test. Remove the check of stdout and its sentence in the comment, because that buffer is always empty here. | regression |  | false-test |
+| R-22 | verify | blocker | in-change | the requirement 'Startup sync failures' is PARTIAL: The code does all that the requirement states, and three of the four scenarios have a test that proves them. The gap is the test of 'The store cannot be read'. TestServeStopsOnAStoreItCannotRead accepts any error that is not ErrStoreLocked or ErrStoreNewer. In a run of the whole cli package, TestPlainGolden has already closed os.Stdin, so a server that ignores the error at serve.go:370 and starts the handshake also returns an error, 'file already closed', and the test passes. The one recorded run of this test is such a run. Fix: compare the error of serve --mcp with the error that graphstore.OpenExisting returns for the damaged store. | review > requirement — "Startup sync failures" | change the code or the test so that the requirement is met, or change the delta spec |  |  | unmet-requirement |
 
 ## Repeats
 
@@ -37,10 +38,11 @@ None.
 | 2 | plan | pass | e47a4993903f107e84d89991af204a433e379b70 | 58483684e58ab89aec6bdfd00bc3530c64acd267c894458cd36399ec56d793ce | a1ea7776a5ba | changes-requested | 17 | 0 | 0 | 1 | round 1 started no plan agent: its spec check failed before the plan pass |
 | 3 | plan | check | b6600d05cf84e064dd02a42df48355f4d798407b | adacbfeff57ba0fe9b8735aa64d463b93ffee645685d8383cfcf14e2fa5a6a50 | 07b30970e24a | approve | 0 | 0 | 0 | 0 |  |
 | 4 | implementation | pass | e25c7947a01b364aeeccea153e0a1fab33e97c00 | 0f53df495b572f047b027cdd5a398da08ad77e1d32e46853b790f11d3d544358 | 07b30970e24a | changes-requested | 1 | 0 | 0 | 17 |  |
+| 5 | implementation | retry | ac25917b1e44c10d1d60ffa607c92b042375f1fe | 0f53df495b572f047b027cdd5a398da08ad77e1d32e46853b790f11d3d544358 | 07b30970e24a | changes-requested | 1 | 0 | 1 | 0 |  |
 
 ## Judge
 
-judge: 0 questions, 0.000 USD
+judge: 2 questions, 0.000 USD
 
 ## Requirements
 
@@ -52,7 +54,7 @@ judge: 0 questions, 0.000 USD
 | A worktree index does not start from the store of another indexer revision | MET | internal/wtindex/wtindex.go:195 — "return schema.IsCurrentSchemaVersion(meta) && schema.IsCurrentExtractorRevision(meta), nil"; internal/wtindex/revision_test.go:57 — "if b.Ready \|\| b.Reason != ReasonMainOutdated \|\| b.seeded {"; internal/wtindex/revision_test.go:73 — "if !slices.Equal(gotNodes, wantNodes) {"; internal/wtindex/revision_test.go:79 — "if got := storeRevision(t, wtStore); got != schema.ExtractorRevision {" |  | 4 |
 | Status shows the revision of the store and of the binary | MET | internal/query/status.go:341 — "reindexRecommended = !schema.IsCurrentSchemaVersion(meta) \|\| !schema.IsCurrentExtractorRevision(meta)"; internal/query/status.go:375 — "BuiltWithExtractionVersion: builtRevision,"; internal/query/render_status.go:254 — "case newer:"; internal/mcp/tools.go:629 — "out := query.RenderStatusMarkdown(result)"; internal/query/status_revision_test.go:41 — "if got.Index.BuiltWithExtractionVersion != tc.revision {"; internal/query/status_revision_test.go:112 — "if !slices.Contains(tc.want, text) && strings.Contains(out.text, text) {"; internal/cli/present/status_test.go:295 — "if !slices.Contains(tc.want, text) && strings.Contains(out, text) {" |  | 4 |
 | The revision grows with each change of the indexer | MET | tools/indexrev/main.go:105 — "next := record{revision: max(committed.revision, base.revision) + 1, hash: in.hash}"; tools/indexrev/main.go:123 — "case hasBase && base.hash != hash && committed.revision <= base.revision:"; .github/workflows/ci.yml:199 — "run: task indexer:revision:drift"; tools/indexrev/main_test.go:91 — "if (got == want) != c.equal {"; tools/indexrev/main_test.go:208 — "if rec.revision != first.revision+1 \|\| rec.hash == first.hash {"; tools/indexrev/main_test.go:289 — "if code == 0 \|\| !strings.Contains(out, "task indexer:revision") {" |  | 4 |
-| Startup sync failures | PARTIAL | internal/cli/serve.go:90 — "case errors.Is(err, graphstore.ErrStoreLocked):"; internal/cli/serve.go:93 — "case errors.Is(err, indexer.ErrStoreNewer):"; internal/cli/serve.go:370 — "if err := serveReconcile(indexRoot, cmd.ErrOrStderr()); err != nil {"; internal/cli/revision_test.go:116 — "if strings.Count(out, "\\n") != 1 \|\| !strings.HasPrefix(out, "codegraph serve: startup reconcile skipped - ") {"; internal/cli/revision_test.go:215 — "if !strings.Contains(answer, "Alpha") \|\| strings.Contains(answer, "Fresh") {"; internal/cli/scratch_warning_test.go:437 — "if errors.Is(errRun, graphstore.ErrStoreLocked) != (err == nil) {"; internal/cli/scratch_warning_test.go:440 — "if !strings.Contains(stderr.String(), "warning: left-dir\\n") {" | The code does all that the requirement states, and both newer-store scenarios have tests that prove them. The gap is in the tests of the two older scenarios of this MODIFIED requirement. (1) 'The store is locked': no test asserts the stderr warning that the startup sync was skipped. The one test of that branch, scratch_warning_test.go:422, checks the nil return and the clean-up line only, so it passes when the Fprintf at serve.go:91 is removed. Fix: in its locked case, assert that stderr holds 'codegraph serve: startup reconcile skipped' and 'locked by another codegraph process'. (2) 'The store cannot be read': the only test injects an error into serveReconcile, and no test proves that `serve --mcp` then fails before the handshake, so it passes when RunE ignores the error at serve.go:370. Fix: damage the MANIFEST as index_lock_test.go:205 does, run execCmd("serve", "--mcp", "-p", dir), and assert an error. That run returns before ServeStdio, so it does not close the shared stdin. | 4 |
+| Startup sync failures | PARTIAL | internal/cli/serve.go:90 — "case errors.Is(err, graphstore.ErrStoreLocked):"; internal/cli/serve.go:94 — "fmt.Fprintf(stderr, "codegraph serve: startup reconcile skipped — %v\\n", err)"; internal/cli/serve.go:370 — "if err := serveReconcile(indexRoot, cmd.ErrOrStderr()); err != nil {"; internal/cli/scratch_warning_test.go:445 — "if got := strings.Contains(stderr.String(), skipLine); got != locked {"; internal/cli/revision_test.go:119 — "requireNewerStoreText(t, out, newer)"; internal/cli/revision_test.go:215 — "if !strings.Contains(answer, "Alpha") \|\| strings.Contains(answer, "Fresh") {"; internal/cli/serve_test.go:305 — "if err == nil {" | The code does all that the requirement states, and three of the four scenarios have a test that proves them. The gap is the test of 'The store cannot be read'. TestServeStopsOnAStoreItCannotRead accepts any error that is not ErrStoreLocked or ErrStoreNewer. In a run of the whole cli package, TestPlainGolden has already closed os.Stdin, so a server that ignores the error at serve.go:370 and starts the handshake also returns an error, 'file already closed', and the test passes. The one recorded run of this test is such a run. Fix: compare the error of serve --mcp with the error that graphstore.OpenExisting returns for the damaged store. | 5 |
 
 ## Coverage matrix
 
@@ -94,10 +96,10 @@ judge: 0 questions, 0.000 USD
 | A revert of an indexer change | tools/indexrev/main_test.go: TestCheck/a record below the base record fails, TestGenerateKeepsOrRaisesByOne/a current hash below the base record gives the base revision plus one | covered | pass | 4 |
 | A record with a conflict | tools/indexrev/main_test.go: TestGenerateKeepsOrRaisesByOne/a record with conflict markers is an error that writes nothing | covered | pass | 4 |
 | Nothing to hash | tools/indexrev/main_test.go: TestCheck/a tree with no source file fails, TestCheck/a go.mod with no tree-sitter module fails | covered | pass | 4 |
-| The store is locked | internal/cli/scratch_warning_test.go: TestServeReconcileWarnsOfWhatAFailedSyncLeft/a locked store | partial | pass | 4 |
-| The store is from a newer indexer | internal/cli/revision_test.go: TestServeReconcileSkipsANewerStore, TestServeAnswersFromANewerStoreAfterAnEdit | covered | pass | 4 |
-| An edit while the store is from a newer indexer | internal/cli/revision_test.go: TestServeAnswersFromANewerStoreAfterAnEdit | covered | pass | 4 |
-| The store cannot be read | internal/cli/scratch_warning_test.go: TestServeReconcileWarnsOfWhatAFailedSyncLeft/a failure | partial | pass | 4 |
+| The store is locked | internal/cli/scratch_warning_test.go: TestServeReconcileWarnsOfWhatAFailedSyncLeft/a locked store | covered | pass | 5 |
+| The store is from a newer indexer | internal/cli/revision_test.go: TestServeReconcileSkipsANewerStore | covered | pass | 5 |
+| An edit while the store is from a newer indexer | internal/cli/revision_test.go: TestServeAnswersFromANewerStoreAfterAnEdit | covered | pass | 5 |
+| The store cannot be read | internal/cli/serve_test.go: TestServeStopsOnAStoreItCannotRead | partial | pass | 5 |
 
 ### Not run
 
@@ -105,72 +107,73 @@ None.
 
 ## Verification runs
 
-- exit 0: `mise exec -- go test -count=1 -run TestHashInputs ./tools/indexrev/` (round 4)
-- exit 0: `mise exec -- go test -count=1 -run TestGenerateKeepsOrRaisesByOne ./tools/indexrev/` (round 4)
-- exit 0: `mise exec -- go test -count=1 -run TestCheck ./tools/indexrev/` (round 4)
-- exit 0: `mise exec -- task indexer:revision:drift` (round 4)
-- exit 0: `mise exec -- actionlint .github/workflows/ci.yml` (round 4)
-- exit 0: `jq -e '[.packageRules[] | select(.postUpgradeTasks.fileFilters // [] | index("internal/schema/extractor_revision_gen.go"))] | length == 1' renovate.json` (round 4)
-- exit 0: `mise exec -- task proto:drift` (round 4)
-- exit 0: `mise exec -- go test -count=1 -run TestEveryMetaWriteRecordsTheRevision ./internal/indexer/` (round 4)
-- exit 0: `mise exec -- go test -count=1 -run TestSyncRebuildsAnOlderStore ./internal/indexer/` (round 4)
-- exit 0: `mise exec -- go test -count=1 -run TestSyncRefusesANewerStore ./internal/indexer/` (round 4)
-- exit 0: `mise exec -- go test -count=1 -run 'TestSyncCommandRefusesANewerStore|TestCallersReadsANewerStore' ./internal/cli/` (round 4)
-- exit 0: `mise exec -- go test -count=1 -run TestDaemonStaysRunningOnANewerStore ./internal/daemon/` (round 4)
-- exit 0: `mise exec -- go test -count=1 -run 'TestServeReconcileSkipsANewerStore|TestServeAnswersFromANewerStoreAfterAnEdit' ./internal/cli/` (round 4)
-- exit 0: `mise exec -- go test -count=1 -run TestSeedFromAnotherRevisionIsNotUsed ./internal/wtindex/` (round 4)
-- exit 0: `mise exec -- go test -count=1 -run 'TestStatusReportsTheRevisions|TestStatus' ./internal/query/` (round 4)
-- exit 0: `mise exec -- go test -count=1 -run 'TestStatusAdvisoryForRevisions|TestRenderStatus_RevisionAdvisory' ./internal/query/ ./internal/cli/present/` (round 4)
-- exit 0: `mise exec -- go test -count=1 -run TestStripVolatile ./internal/corpora/` (round 4)
-- exit 0: `mise exec -- task test:golden docs:cli:drift corpora:verify` (round 4)
-- exit 0: `mise exec -- task test lint` (round 4)
-- exit 0: `git status --short .changes/unreleased` (round 4)
-- exit 0: `mise exec -- go test -count=1 -run 'TestEveryMetaWriteRecordsTheRevision' ./internal/indexer/` (round 4)
-- exit 0: `mise exec -- go test -count=1 -run 'TestSyncRebuildsAnOlderStore/no revision' ./internal/indexer/` (round 4)
-- exit 0: `mise exec -- go test -count=1 -run 'TestSyncRebuildsAnOlderStore/one lower' ./internal/indexer/` (round 4)
-- exit 0: `mise exec -- go test -count=1 -run 'TestSyncRebuildsAnOlderStore' ./internal/indexer/` (round 4)
-- exit 0: `mise exec -- go test -count=1 -run 'TestSyncCommandRefusesANewerStore' ./internal/cli/` (round 4)
-- exit 0: `mise exec -- go test -count=1 -run 'TestSyncRefusesANewerStore/a newer store without a capability mark' ./internal/indexer/` (round 4)
-- exit 0: `mise exec -- go test -count=1 -run 'TestSyncRefusesANewerStore/a newer store' ./internal/indexer/` (round 4)
-- exit 0: `mise exec -- go test -count=1 -run 'TestCallersReadsANewerStore' ./internal/cli/` (round 4)
-- exit 0: `mise exec -- go test -count=1 -run 'TestDaemonStaysRunningOnANewerStore' ./internal/daemon/` (round 4)
-- exit 0: `mise exec -- go test -count=1 -run 'TestSeedFromAnotherRevisionIsNotUsed/a higher revision' ./internal/wtindex/` (round 4)
-- exit 0: `mise exec -- go test -count=1 -run 'TestSeedFromAnotherRevisionIsNotUsed/a lower revision' ./internal/wtindex/` (round 4)
-- exit 0: `mise exec -- go test -count=1 -run 'TestStatusReportsTheRevisions/equal revisions' ./internal/query/` (round 4)
-- exit 0: `mise exec -- go test -count=1 -run 'TestStatusReportsTheRevisions/a lower store' ./internal/query/` (round 4)
-- exit 0: `mise exec -- go test -count=1 -run 'TestStatusAdvisoryForRevisions/a lower store' ./internal/query/` (round 4)
-- exit 0: `mise exec -- go test -count=1 -run 'TestStatusReportsTheRevisions/a store with no revision' ./internal/query/` (round 4)
-- exit 0: `mise exec -- go test -count=1 -run 'TestStatusReportsTheRevisions/a higher store' ./internal/query/` (round 4)
-- exit 0: `mise exec -- go test -count=1 -run 'TestStatusAdvisoryForRevisions/a higher store' ./internal/query/` (round 4)
-- exit 0: `mise exec -- go test -count=1 -run 'TestStatusAdvisoryForRevisions/a higher store that is also stale' ./internal/query/` (round 4)
-- exit 0: `mise exec -- go test -count=1 -run 'TestStatusAdvisoryForRevisions/a lower store/markdown' ./internal/query/` (round 4)
-- exit 0: `mise exec -- go test -count=1 -run 'TestGenerateKeepsOrRaisesByOne/a new hash gives the committed revision plus one' ./tools/indexrev/` (round 4)
-- exit 0: `mise exec -- go test -count=1 -run 'TestHashInputs/comments and spacing' ./tools/indexrev/` (round 4)
-- exit 0: `mise exec -- go test -count=1 -run 'TestGenerateKeepsOrRaisesByOne/an equal hash leaves the file as it is' ./tools/indexrev/` (round 4)
-- exit 0: `mise exec -- go test -count=1 -run 'TestHashInputs/a comment line and a blank line between two statements' ./tools/indexrev/` (round 4)
-- exit 0: `mise exec -- go test -count=1 -run 'TestHashInputs/the text of a go:build line' ./tools/indexrev/` (round 4)
-- exit 0: `mise exec -- go test -count=1 -run 'TestHashInputs/a test file' ./tools/indexrev/` (round 4)
-- exit 0: `mise exec -- go test -count=1 -run 'TestHashInputs/a file under testdata' ./tools/indexrev/` (round 4)
-- exit 0: `mise exec -- go test -count=1 -run 'TestHashInputs/a renamed file' ./tools/indexrev/` (round 4)
-- exit 0: `mise exec -- go test -count=1 -run 'TestHashInputs/a tree-sitter module version' ./tools/indexrev/` (round 4)
-- exit 0: `mise exec -- go test -count=1 -run 'TestHashInputs/the version of another module' ./tools/indexrev/` (round 4)
-- exit 0: `mise exec -- go test -count=1 -run 'TestCheck/a stale record fails, names the task and writes nothing' ./tools/indexrev/` (round 4)
-- exit 0: `mise exec -- go test -count=1 -run 'TestCheck/a current record passes and reports its inputs' ./tools/indexrev/` (round 4)
-- exit 0: `mise exec -- go test -count=1 -run 'TestGenerateKeepsOrRaisesByOne/a base record with a higher revision gives that revision plus one' ./tools/indexrev/` (round 4)
-- exit 0: `mise exec -- go test -count=1 -run 'TestCheck/a record below the base record fails' ./tools/indexrev/` (round 4)
-- exit 0: `mise exec -- go test -count=1 -run 'TestCheck/another hash than the base record at the same revision fails' ./tools/indexrev/` (round 4)
-- exit 0: `mise exec -- go test -count=1 -run 'TestGenerateKeepsOrRaisesByOne/a current hash below the base record gives the base revision plus one' ./tools/indexrev/` (round 4)
-- exit 0: `mise exec -- go test -count=1 -run 'TestGenerateKeepsOrRaisesByOne/a record with conflict markers is an error that writes nothing' ./tools/indexrev/` (round 4)
-- exit 0: `mise exec -- go test -count=1 -run 'TestCheck/a tree with no source file fails' ./tools/indexrev/` (round 4)
-- exit 0: `mise exec -- go test -count=1 -run 'TestCheck/a go.mod with no tree-sitter module fails' ./tools/indexrev/` (round 4)
-- exit 0: `mise exec -- go test -count=1 -run 'TestServeReconcileWarnsOfWhatAFailedSyncLeft/a locked store' ./internal/cli/` (round 4)
-- exit 0: `mise exec -- go test -count=1 -run 'TestServeReconcileSkipsANewerStore' ./internal/cli/` (round 4)
-- exit 0: `mise exec -- go test -count=1 -run 'TestServeAnswersFromANewerStoreAfterAnEdit' ./internal/cli/` (round 4)
-- exit 0: `mise exec -- go test -count=1 -run 'TestServeReconcileWarnsOfWhatAFailedSyncLeft/a failure' ./internal/cli/` (round 4)
 - exit 0: `mise exec -- go test -count=1 -v -run 'TestSyncRefusesANewerStore/the revision goes up before the lock of an incremental sync' ./internal/indexer/` (round 4)
 - exit 0: `mise exec -- go test -count=1 -v -run 'TestSyncRefusesANewerStore/the revision goes up before the lock of a full index' ./internal/indexer/` (round 4)
-- exit 0: `mise exec -- go test -count=1 -run 'TestSyncRefusesANewerStore/the revision goes up before the lock of an incremental sync' ./internal/indexer/` (round 4)
-- exit 0: `mise exec -- go test -count=1 -run 'TestSyncRefusesANewerStore/the revision goes up before the lock of a full index' ./internal/indexer/` (round 4)
+- exit 0: `mise exec -- go test -count=1 -run TestHashInputs ./tools/indexrev/` (round 5)
+- exit 0: `mise exec -- go test -count=1 -run TestGenerateKeepsOrRaisesByOne ./tools/indexrev/` (round 5)
+- exit 0: `mise exec -- go test -count=1 -run TestCheck ./tools/indexrev/` (round 5)
+- exit 0: `mise exec -- task indexer:revision:drift` (round 5)
+- exit 0: `mise exec -- actionlint .github/workflows/ci.yml` (round 5)
+- exit 0: `jq -e '[.packageRules[] | select(.postUpgradeTasks.fileFilters // [] | index("internal/schema/extractor_revision_gen.go"))] | length == 1' renovate.json` (round 5)
+- exit 0: `mise exec -- task proto:drift` (round 5)
+- exit 0: `mise exec -- go test -count=1 -run TestEveryMetaWriteRecordsTheRevision ./internal/indexer/` (round 5)
+- exit 0: `mise exec -- go test -count=1 -run TestSyncRebuildsAnOlderStore ./internal/indexer/` (round 5)
+- exit 0: `mise exec -- go test -count=1 -run TestSyncRefusesANewerStore ./internal/indexer/` (round 5)
+- exit 0: `mise exec -- go test -count=1 -run 'TestSyncCommandRefusesANewerStore|TestCallersReadsANewerStore' ./internal/cli/` (round 5)
+- exit 0: `mise exec -- go test -count=1 -run TestDaemonStaysRunningOnANewerStore ./internal/daemon/` (round 5)
+- exit 0: `mise exec -- go test -count=1 -run 'TestServeReconcileSkipsANewerStore|TestServeAnswersFromANewerStoreAfterAnEdit' ./internal/cli/` (round 5)
+- exit 0: `mise exec -- go test -count=1 -run TestSeedFromAnotherRevisionIsNotUsed ./internal/wtindex/` (round 5)
+- exit 0: `mise exec -- go test -count=1 -run 'TestStatusReportsTheRevisions|TestStatus' ./internal/query/` (round 5)
+- exit 0: `mise exec -- go test -count=1 -run 'TestStatusAdvisoryForRevisions|TestRenderStatus_RevisionAdvisory' ./internal/query/ ./internal/cli/present/` (round 5)
+- exit 0: `mise exec -- go test -count=1 -run TestStripVolatile ./internal/corpora/` (round 5)
+- exit 0: `mise exec -- task test:golden docs:cli:drift corpora:verify` (round 5)
+- exit 0: `mise exec -- task test lint` (round 5)
+- exit 0: `git status --short .changes/unreleased` (round 5)
+- exit 0: `mise exec -- go test -count=1 -run 'TestEveryMetaWriteRecordsTheRevision' ./internal/indexer/` (round 5)
+- exit 0: `mise exec -- go test -count=1 -run 'TestSyncRebuildsAnOlderStore/no revision' ./internal/indexer/` (round 5)
+- exit 0: `mise exec -- go test -count=1 -run 'TestSyncRebuildsAnOlderStore/one lower' ./internal/indexer/` (round 5)
+- exit 0: `mise exec -- go test -count=1 -run 'TestSyncRebuildsAnOlderStore' ./internal/indexer/` (round 5)
+- exit 0: `mise exec -- go test -count=1 -run 'TestSyncCommandRefusesANewerStore' ./internal/cli/` (round 5)
+- exit 0: `mise exec -- go test -count=1 -run 'TestSyncRefusesANewerStore/a newer store without a capability mark' ./internal/indexer/` (round 5)
+- exit 0: `mise exec -- go test -count=1 -run 'TestSyncRefusesANewerStore/the revision goes up before the lock of an incremental sync' ./internal/indexer/` (round 5)
+- exit 0: `mise exec -- go test -count=1 -run 'TestSyncRefusesANewerStore/the revision goes up before the lock of a full index' ./internal/indexer/` (round 5)
+- exit 0: `mise exec -- go test -count=1 -run 'TestSyncRefusesANewerStore/a newer store' ./internal/indexer/` (round 5)
+- exit 0: `mise exec -- go test -count=1 -run 'TestCallersReadsANewerStore' ./internal/cli/` (round 5)
+- exit 0: `mise exec -- go test -count=1 -run 'TestDaemonStaysRunningOnANewerStore' ./internal/daemon/` (round 5)
+- exit 0: `mise exec -- go test -count=1 -run 'TestSeedFromAnotherRevisionIsNotUsed/a higher revision' ./internal/wtindex/` (round 5)
+- exit 0: `mise exec -- go test -count=1 -run 'TestSeedFromAnotherRevisionIsNotUsed/a lower revision' ./internal/wtindex/` (round 5)
+- exit 0: `mise exec -- go test -count=1 -run 'TestStatusReportsTheRevisions/equal revisions' ./internal/query/` (round 5)
+- exit 0: `mise exec -- go test -count=1 -run 'TestStatusReportsTheRevisions/a lower store' ./internal/query/` (round 5)
+- exit 0: `mise exec -- go test -count=1 -run 'TestStatusAdvisoryForRevisions/a lower store' ./internal/query/` (round 5)
+- exit 0: `mise exec -- go test -count=1 -run 'TestStatusReportsTheRevisions/a store with no revision' ./internal/query/` (round 5)
+- exit 0: `mise exec -- go test -count=1 -run 'TestStatusReportsTheRevisions/a higher store' ./internal/query/` (round 5)
+- exit 0: `mise exec -- go test -count=1 -run 'TestStatusAdvisoryForRevisions/a higher store' ./internal/query/` (round 5)
+- exit 0: `mise exec -- go test -count=1 -run 'TestStatusAdvisoryForRevisions/a higher store that is also stale' ./internal/query/` (round 5)
+- exit 0: `mise exec -- go test -count=1 -run 'TestStatusAdvisoryForRevisions/a lower store/markdown' ./internal/query/` (round 5)
+- exit 0: `mise exec -- go test -count=1 -run 'TestGenerateKeepsOrRaisesByOne/a new hash gives the committed revision plus one' ./tools/indexrev/` (round 5)
+- exit 0: `mise exec -- go test -count=1 -run 'TestHashInputs/comments and spacing' ./tools/indexrev/` (round 5)
+- exit 0: `mise exec -- go test -count=1 -run 'TestGenerateKeepsOrRaisesByOne/an equal hash leaves the file as it is' ./tools/indexrev/` (round 5)
+- exit 0: `mise exec -- go test -count=1 -run 'TestHashInputs/a comment line and a blank line between two statements' ./tools/indexrev/` (round 5)
+- exit 0: `mise exec -- go test -count=1 -run 'TestHashInputs/the text of a go:build line' ./tools/indexrev/` (round 5)
+- exit 0: `mise exec -- go test -count=1 -run 'TestHashInputs/a test file' ./tools/indexrev/` (round 5)
+- exit 0: `mise exec -- go test -count=1 -run 'TestHashInputs/a file under testdata' ./tools/indexrev/` (round 5)
+- exit 0: `mise exec -- go test -count=1 -run 'TestHashInputs/a renamed file' ./tools/indexrev/` (round 5)
+- exit 0: `mise exec -- go test -count=1 -run 'TestHashInputs/a tree-sitter module version' ./tools/indexrev/` (round 5)
+- exit 0: `mise exec -- go test -count=1 -run 'TestHashInputs/the version of another module' ./tools/indexrev/` (round 5)
+- exit 0: `mise exec -- go test -count=1 -run 'TestCheck/a stale record fails, names the task and writes nothing' ./tools/indexrev/` (round 5)
+- exit 0: `mise exec -- go test -count=1 -run 'TestCheck/a current record passes and reports its inputs' ./tools/indexrev/` (round 5)
+- exit 0: `mise exec -- go test -count=1 -run 'TestGenerateKeepsOrRaisesByOne/a base record with a higher revision gives that revision plus one' ./tools/indexrev/` (round 5)
+- exit 0: `mise exec -- go test -count=1 -run 'TestCheck/a record below the base record fails' ./tools/indexrev/` (round 5)
+- exit 0: `mise exec -- go test -count=1 -run 'TestCheck/another hash than the base record at the same revision fails' ./tools/indexrev/` (round 5)
+- exit 0: `mise exec -- go test -count=1 -run 'TestGenerateKeepsOrRaisesByOne/a current hash below the base record gives the base revision plus one' ./tools/indexrev/` (round 5)
+- exit 0: `mise exec -- go test -count=1 -run 'TestGenerateKeepsOrRaisesByOne/a record with conflict markers is an error that writes nothing' ./tools/indexrev/` (round 5)
+- exit 0: `mise exec -- go test -count=1 -run 'TestCheck/a tree with no source file fails' ./tools/indexrev/` (round 5)
+- exit 0: `mise exec -- go test -count=1 -run 'TestCheck/a go.mod with no tree-sitter module fails' ./tools/indexrev/` (round 5)
+- exit 0: `mise exec -- go test -count=1 -run 'TestServeReconcileWarnsOfWhatAFailedSyncLeft/a locked store' ./internal/cli/` (round 5)
+- exit 0: `mise exec -- go test -count=1 -run 'TestServeReconcileSkipsANewerStore' ./internal/cli/` (round 5)
+- exit 0: `mise exec -- go test -count=1 -run 'TestServeAnswersFromANewerStoreAfterAnEdit' ./internal/cli/` (round 5)
+- exit 0: `mise exec -- go test -count=1 -run 'TestServeReconcileWarnsOfWhatAFailedSyncLeft/a failure' ./internal/cli/` (round 5)
+- exit 0: `mise exec -- go test -count=1 -run 'TestServeStopsOnAStoreItCannotRead' ./internal/cli/` (round 5)
 
 ## Dropped
 
@@ -178,13 +181,8 @@ None.
 
 ## Lens notes
 
-- verify: The read check of task 1.7 holds: lines 115 to 122 of CONTRIBUTING.md state when the task is needed, that CI fails without it, the cure of a conflict, and the new run after a revert.
-- verify: The last sentence of the requirement on the growth of the revision says that the check fails for a record that is not above the base record. The code passes a record that equals the base record in hash and revision, as design D7 and the scenario of a current record want. The sentence is broader than the intent.
-- verify: corpora/observations.json still holds the two extraction fields in four entries: Newtonsoft.Json, nest, pydantic and fastapi. corpora:measure at its default scope upserts only the locked corpora, so corpora:drift does not compare these entries again.
-- verify: The recorded run of indexer:revision:drift had no base record, because origin/main does not hold the record yet. The shell path in Taskfile.yml that passes -base has no recorded run. The rules of -base in tools/indexrev have tests.
-- verify: Batch 2 graded 'Startup sync failures' and checked decisions D3 and D4 and invariant I1 for it. The other requirements, the other decisions and the read check of CONTRIBUTING.md belong to batch 1.
-- verify: TestServeAnswersFromANewerStoreAfterAnEdit counts refused syncs in the daemon's own log, so its waits name the right component. It takes the second refusal as the one of the edit. If a watcher backend also reported a late event of the fixture, that count could be reached before the sync of the edit; the test would still pass with correct code. This was not confirmed for any backend.
-- verify: Both tests that miss an assertion predate this change. They count because the delta spec restates their scenarios in a MODIFIED requirement.
+- verify: The first half of R-20 is fixed: the locked case now asserts the stderr line of the skipped startup reconcile, and the other case asserts that the line is absent.
+- verify: Run alone with -run, TestServeStopsOnAStoreItCannotRead does fail without the behaviour, because stdin is then at its end and ServeStdio returns nil. verification-runs.txt has no such run: only `task test lint` runs this test, and there TestPlainGolden comes first.
 
 ## Ledger
 
@@ -208,7 +206,8 @@ None.
 | R-16 | 2 | 4 | suggestion | in-change |  | ["path","internal/query/render_status.go",202] | resolved | resolved in round 4 from fixed fe659851dbfde8d1fd9c3f655823f29ee11e90b0 | 2 |  | severity? should-fix 0.64 | A newer store that is also stale prints two opposite lines: 'Run codegraph sync to update' and 'sync is off'. A refused daemon sync always leaves the store marked stale, so this is the usual state. |
 | R-17 | 2 | 4 | suggestion | in-change |  | ["artifact",["design.md","D4: One message, shown by each caller in its own way"],"upgrade codegraph, or run \\"codegraph index\\" to rebuild the index with this version"] | resolved | resolved in round 4 from fixed fe659851dbfde8d1fd9c3f655823f29ee11e90b0 | 2 |  |  | The refusal error of D4 and the newer-store status line of D6 spell the same cause and the same two exits separately, in two packages. |
 | R-18 | 2 | 4 | suggestion | in-change |  | ["path","internal/schema/meta.go",26] | resolved | resolved in round 4 from fixed fe659851dbfde8d1fd9c3f655823f29ee11e90b0 | 2 |  |  | D5 and D6 each compare the store revision with the binary's inline, while the same two callers share the helper IsCurrentSchemaVersion for the schema version. |
-| R-20 | 4 | 4 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"Startup sync failures"] | fixed | 7e3b817a69cd6adcfdb93ec07701867fbdb699d5 | 4 |  |  | the requirement 'Startup sync failures' is PARTIAL: The code does all that the requirement states, and both newer-store scenarios have tests that prove them. The gap is in the tests of the two older scenarios of this MODIFIED requirement. (1) 'The store is locked': no test asserts the stderr warning that the startup sync was skipped. The one test of that branch, scratch_warning_test.go:422, checks the nil return and the clean-up line only, so it passes when the Fprintf at serve.go:91 is removed. Fix: in its locked case, assert that stderr holds 'codegraph serve: startup reconcile skipped' and 'locked by another codegraph process'. (2) 'The store cannot be read': the only test injects an error into serveReconcile, and no test proves that `serve --mcp` then fails before the handshake, so it passes when RunE ignores the error at serve.go:370. Fix: damage the MANIFEST as index_lock_test.go:205 does, run execCmd("serve", "--mcp", "-p", dir), and assert an error. That run returns before ServeStdio, so it does not close the shared stdin. |
+| R-20 | 4 | 5 | blocker | in-change | false-test | ["artifact",["review","requirement"],"Startup sync failures"] | fixed | fa911ce10626f83c2f67fe5fb2cc805e02d2c6bb | 5 |  |  | the requirement 'Startup sync failures' is PARTIAL: The code does all that the requirement states, and both newer-store scenarios have tests that prove them. The gap is in the tests of the two older scenarios of this MODIFIED requirement. (1) 'The store is locked': no test asserts the stderr warning that the startup sync was skipped. The one test of that branch, scratch_warning_test.go:422, checks the nil return and the clean-up line only, so it passes when the Fprintf at serve.go:91 is removed. Fix: in its locked case, assert that stderr holds 'codegraph serve: startup reconcile skipped' and 'locked by another codegraph process'. (2) 'The store cannot be read': the only test injects an error into serveReconcile, and no test proves that `serve --mcp` then fails before the handshake, so it passes when RunE ignores the error at serve.go:370. Fix: damage the MANIFEST as index_lock_test.go:205 does, run execCmd("serve", "--mcp", "-p", dir), and assert an error. That run returns before ServeStdio, so it does not close the shared stdin. |
+| R-22 | 5 | 5 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"Startup sync failures"] | fixed | fa911ce10626f83c2f67fe5fb2cc805e02d2c6bb | 5 |  |  | the requirement 'Startup sync failures' is PARTIAL: The code does all that the requirement states, and three of the four scenarios have a test that proves them. The gap is the test of 'The store cannot be read'. TestServeStopsOnAStoreItCannotRead accepts any error that is not ErrStoreLocked or ErrStoreNewer. In a run of the whole cli package, TestPlainGolden has already closed os.Stdin, so a server that ignores the error at serve.go:370 and starts the handshake also returns an error, 'file already closed', and the test passes. The one recorded run of this test is such a run. Fix: compare the error of serve --mcp with the error that graphstore.OpenExisting returns for the damaged store. |
 
 ## Reviewed files
 
@@ -223,7 +222,9 @@ None.
 | internal/cli/present/status.go | 22356ac6466cb373ad9e9833048d0f1b86d356eb | sha256:9723ca275d8f7555227200d81087c7dd9fc0c1c5075657ef3acb331012667d00 |
 | internal/cli/present/status_test.go | a4cfbde88887a9fddfd890acca7bfb3f7decd2e6 | sha256:a68eaac0f058a46b635076c2db9146662e2189be4482c3c0af4cd4c99309c2bc |
 | internal/cli/revision_test.go | f26c985c9903066fe1e041fe781673a426515405 | sha256:cbeaecf647a631f84ddc29d9ef63dd2179fc74b2ad5e374b6a65d40ab9bd9f9a |
+| internal/cli/scratch_warning_test.go | c87c29ab5a74c21b5344d68216365f71bbc98753 | sha256:c605f93394c2cbbabfce6f6ce1d616696891e8b6675226798c100616ddf86ae4 |
 | internal/cli/serve.go | 567a62574a0db4374c64f2bfb10377a7269a24f2 | sha256:5c612a1bc8f08c0df65c69cfa91c6794ab020dca6f453eb07c734f8fff2e094b |
+| internal/cli/serve_test.go | 87bf3e64b80c327bad6a44189a8bc2115726ac4e | sha256:0d667825381be72a80bbaf557f612955b0b5b92f2a43c43357ad1d23011f6b66 |
 | internal/corpora/record.go | 894e280da78665667116bfb6edab930cee1867a4 | sha256:8f66b187e42aed6c5bde37281853d2b5f60a13af85c38ba59c7966060a78fbfc |
 | internal/corpora/record_test.go | ff619149ce8c4312b99ea8ef7a0f68263ba95c55 | sha256:7e4380ae799a96670b501dd4ad70ce170855718915db62b6c3d0a869503f884d |
 | internal/daemon/revision_test.go | a5f4c0eb306f836ad94803cac224832f9edb256d | sha256:304b8401d9dc0e53560c9562db48c79705218c18e193fc6166c0c49119e740d3 |
