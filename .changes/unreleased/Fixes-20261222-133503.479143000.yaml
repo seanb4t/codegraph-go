@@ -1,3 +1,3 @@
 kind: Fixes
-body: 'Go: a method call through a slice, array, map or channel element, through a `range` variable, or through a field of a struct with no name now gets a call edge, when the struct is declared in the same file.'
+body: 'Go: a method call through an element of a slice, array or map whose type is written out, through a `range` variable over one of these or over a channel, or through a field of a struct with no name now gets a call edge, when the struct is declared in the same file.'
 time: 2026-12-22T13:35:03.479143-05:00
