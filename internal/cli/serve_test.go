@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/seanb4t/codegraph-go/internal/graphstore"
 	"github.com/seanb4t/codegraph-go/internal/indexdir"
 	"github.com/seanb4t/codegraph-go/internal/indexer"
 	"github.com/seanb4t/codegraph-go/internal/wtindex"
@@ -279,5 +280,35 @@ func TestServeServerPathsIgnoresHomeCodegraph(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(home, codegraphDirName, storeDirName)); !os.IsNotExist(err) {
 		t.Fatalf("~/.codegraph/store exists after serveServerPaths (stat err %v); the home directory was treated as a project", err)
+	}
+}
+
+// TestServeStopsOnAStoreItCannotRead covers a store whose metadata cannot
+// be read as the server starts. The command returns the error of the
+// startup sync and writes nothing to standard output, so no handshake
+// starts.
+func TestServeStopsOnAStoreItCannotRead(t *testing.T) {
+	dir := setupIndexedFixture(t)
+	storeDir := filepath.Join(dir, codegraphDirName, storeDirName)
+	manifests, err := filepath.Glob(filepath.Join(storeDir, "MANIFEST-*"))
+	if err != nil || len(manifests) == 0 {
+		t.Fatalf("found the MANIFEST files %v, %v; want one or more", manifests, err)
+	}
+	for _, manifest := range manifests {
+		if err := os.WriteFile(manifest, []byte("not a manifest\n"), 0o644); err != nil {
+			t.Fatalf("overwrite %s: %v", manifest, err)
+		}
+	}
+
+	stdout, stderr, err := execCmd("serve", "--mcp", "-p", dir)
+
+	if err == nil {
+		t.Fatalf("serve --mcp started on a store that it cannot read (stderr %q)", stderr)
+	}
+	if errors.Is(err, graphstore.ErrStoreLocked) || errors.Is(err, indexer.ErrStoreNewer) {
+		t.Errorf("serve --mcp = %v, want the error of a store that cannot be read", err)
+	}
+	if stdout != "" {
+		t.Errorf("standard output = %q, want nothing before the handshake", stdout)
 	}
 }

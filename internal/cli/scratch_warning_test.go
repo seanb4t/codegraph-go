@@ -434,11 +434,16 @@ func TestServeReconcileWarnsOfWhatAFailedSyncLeft(t *testing.T) {
 
 			err := serveReconcile(initializedDir(t), &stderr)
 
-			if errors.Is(errRun, graphstore.ErrStoreLocked) != (err == nil) {
+			locked := errors.Is(errRun, graphstore.ErrStoreLocked)
+			if locked != (err == nil) {
 				t.Fatalf("serveReconcile = %v for %v", err, errRun)
 			}
 			if !strings.Contains(stderr.String(), "warning: left-dir\n") {
 				t.Errorf("stderr %q does not contain the clean-up warning", stderr.String())
+			}
+			const skipLine = "codegraph serve: startup reconcile skipped — the graph store is locked by another codegraph process"
+			if got := strings.Contains(stderr.String(), skipLine); got != locked {
+				t.Errorf("stderr %q holds the line of a skipped startup reconcile = %v, want %v", stderr.String(), got, locked)
 			}
 		})
 	}
