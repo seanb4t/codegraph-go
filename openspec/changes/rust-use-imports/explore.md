@@ -34,12 +34,14 @@ If nothing is done: a Rust repository keeps a graph where only calls inside one 
 
 | id | fact | source |
 |---|---|---|
-| F14 | A script gives each Rust file a key from the nearest `Cargo.toml` above it: the library name, then the module path under the source directory of the target. Each of the 105 files of ripgrep and the 73 of serde_json gets a key, and no two files share one. `crates/ignore/src/walk.rs` gets `ignore::walk`, and `crates/core/flags/mod.rs` gets `ripgrep::flags`. With a lookup in these keys only, the use leaves of ripgrep are 454 items, 14 modules, 318 outside the repository and 11 with no match. serde_json has 132 items, 9 modules, 34 globs, 212 outside and 5 with no match | A script over both corpora, kept outside the repository |
+| F14 | A script gives each Rust file a key from the nearest `Cargo.toml` above it: the library name, then the module path under the source directory of the target. Each of the 105 files of ripgrep and the 73 of serde_json gets a key, and no two files share one. `crates/ignore/src/walk.rs` gets `ignore::walk`, and `crates/core/flags/mod.rs` of the binary gets `ripgrep/crates/core::flags`. With a lookup in these keys only, the use leaves of ripgrep are 454 items, 14 modules, 318 outside the repository and 11 with no match. serde_json has 132 items, 9 modules, 34 globs, 212 outside and 5 with no match | A script over both corpora, kept outside the repository |
 | F15 | The 5 leaves of serde_json with no match are 4 through `#[path = "core.rs"] mod imp;` and 1 through a module that `include!` makes | `src/io/mod.rs:10-17` and `tests/test.rs:22-28` of serde_json 1.0.157 |
 | F16 | Discovery asks for the descriptor of a language one time for a root, and for the module key of each file. A sync computes each key again and files an unchanged file under the new key | `discover/discoverexclusion.go:271-303`, `TestSyncFollowsModulePathRename` in `indexer/sync_test.go` |
 | F17 | A call that does not resolve is stored as a wait on a module key and a name. A later sync that declares that name in that module parses the waiting file again | `resolve/resolver.go:64-72` |
 | F18 | A root `Cargo.toml` with no `[package]` section gives no descriptor, and each Rust file then gets its path as its key | `extract/languages_rust.go:34-64`, `extract/languages_rust.go:97-101` |
 | F19 | The File record of the store holds no module key, and a sync compares only the time, the size and the content of a file. After a module rename in `go.mod` with no change to a Go file, `codegraph sync` keeps a call edge that `codegraph index --force` drops | `schema/graph.proto:163-199`, `indexer/sync.go:137-161`, and a run of the binary of `main` on a small Go tree |
+| F20 | A sync picks the files that depend on a removed node from `calls` and `references` edges only. After the file of a base class or of an interface is deleted or moved, the store of a sync holds one more record than a full index, for Python and for TypeScript | `indexer/sync.go:347-353`, and a scratch test on `main` that compares a sync with a fresh index |
+| F21 | `internal/agents/toml.go` has line helpers for the Codex configuration edit: the header path, the key and the value of a line, the trailing comment and both string forms | `agents/toml.go:251`, `agents/toml.go:420`, `agents/toml.go:513` |
 | F1 | The extractor emits one `imports` reference for each `use` leaf and never fills `FileResult.Imports` | `rustextract/rustextract.go:200-238`, `rustextract/types.go:31-44` |
 | F2 | Pass 2 already resolves through `Imports`: a call whose `PkgAlias` is an imported name goes to that module, and a receiver type looks in `Imports` for its name | `resolve/resolver.go:245-258`, `resolve/resolver.go:676-697` |
 | F3 | The module key of a Rust file is the package name of the root `Cargo.toml`, then the path of the file with a leading `src/` removed. A file of a member crate gets a key such as `ripgrep::crates::ignore::src::walk`, which is no Rust path | `extract/languages_rust.go:34-108` |
@@ -75,13 +77,16 @@ If nothing is done: a Rust repository keeps a graph where only calls inside one 
 | C3 | What happens to the false edge of F7? | "Own issue and fix PR". Issue 511 holds it, and its fix comes before this change | operator | no | yes | yes |
 | C4 | Who makes a key from a `use` path? | The extractor. It replaces `crate`, `self` and `super` with the key of its file, which it has (K1), and it gives pass 2 the full path of each name that a reference uses. The sync gets no new rule | agent | no | no | no |
 | C5 | How does pass 2 read the path of a call? | The path before the last name is a type when its module declares that type, and a module otherwise. An imported function is the function with that name in the module before it. A type name with a path names the type in that module only | agent | no | no | no |
-| C6 | Which key does a file outside the library get? | The files of `tests`, `benches` and `examples` get the crate key `<library>/<directory>`, which no `use` path can name. `src/lib.rs` and `src/main.rs` of one package share the crate key. A file in no source directory of its package keeps its path as its key | agent | no | no | no |
-| C7 | How does discovery find the manifests? | For each file it reads the `Cargo.toml` files on the way up to the root, one time each, with the line scan of today. It walks no tree of its own and adds no TOML library (K2). A root with no `[package]` section is no longer a failure (F18) | agent | no | no | no |
-| C8 | Which declarations give imports? | Each `use` and each `extern crate` at the top level of a file, with `as` renames, lists and `self` in a list. A `use` in a function body or in an inline `mod` block gives none, as today | agent | no | no | no |
+| C6 | Which key does a file outside the library get? | The files of `src/bin`, `tests`, `benches` and `examples`, and of the directory of a target path in the manifest, get the crate key `<library>/<directory>`, which no `use` path can name. `src/lib.rs` and `src/main.rs` of one package share the crate key. A file in no source directory of its package keeps its path as its key | agent | no | no | no |
+| C7 | How does discovery find the manifests? | For each file it reads the `Cargo.toml` files on the way up to the root, one time each, with a line scan. It walks no tree of its own and adds no TOML library (K2). A root with no `[package]` section is no longer a failure (F18). C13 says which line helpers the scan uses | agent | no | no | no |
+| C8 | Which declarations give imports? | Each `use`, each `extern crate` and each `mod x;` at the top level of a file, with `as` renames, lists and `self` in a list. A local name has a slot for a module and a slot for a `use` leaf, because `use a::b::{self, b}` gives one name to a module and to a function. A `use` in a function body or in an inline `mod` block gives no import, and C15 says what its names hide | agent | no | no | no |
 | C9 | What happens to a path into a crate outside the repository? | It stays unresolved, and the file waits on it (F17). A crate that joins the repository later then resolves in a sync (K3) | agent | no | no | no |
 | C10 | Does a bare name still look in other files with the same key? | No. In Rust one file is one module, so a bare name looks in its file and in its imports. The files that share a key (C6) then give each other no edge | agent | no | no | no |
 | C11 | Which references use the imports? | Calls, type references, and the trait of an `impl Trait for Type` block (F13). A call with a full path, such as `crate::util::helper()`, resolves in the same way | agent | no | no | no |
 | C12 | What happens to a path that goes through a private `use` of another module, or through `#[path]` or `include!`? | It stays unresolved. P3 counts 2 such leaves in ripgrep, and F15 counts 5 in serde_json. The matrix names the three forms | agent | no | yes | yes |
+| C13 | Does the manifest scan share the TOML line helpers of the Codex configuration editor (F21)? | "Share the helpers": they move to a leaf package that the editor and the scan both use. The scan then reads a trailing comment, a string in single quotes and a dotted key | operator | no | no | yes |
+| C14 | Where does the fix of the sync bug of F20 go? | "Own issue and fix PR": issue 519. Its fix is a precondition of this change, and the trait of an `impl` block keeps its sync scenarios | operator | no | no | yes |
+| C15 | Which names of a function body hide an import, and which type positions get the full path? | Each name that a pattern binds and each nested `fn` hide an imported function for a bare call. A name of a body-level `use` hides the import for a bare call and for a path. A parameter, a `let`, a closure parameter, a struct expression and a field of a struct of the file get the full path of an imported type, and a lifetime does not change that | agent | no | yes | yes |
 
 ## Options
 
@@ -144,6 +149,7 @@ If nothing is done: a Rust repository keeps a graph where only calls inside one 
 | R4 | Each import of an outside crate is a stored wait that never resolves | tested | F8: 315 leaves in about 100 files of ripgrep. A wait is one small record of its file |
 | R5 | A manifest that the line scan cannot read gives a wrong key | designed-out | A wrong key names no file of another crate, so imports miss and no edge is wrong. The matrix names the forms that the scan reads (A3) |
 | R6 | A change of `Cargo.toml` alone moves the keys of Rust files, and the sync does not follow it (F19) | accepted | The operator: "File a bug, keep #344 narrow". Issue 518 holds the fix, and the design names the limit |
+| R7 | A sync keeps an inheritance edge to a removed node (F20), and the trait of an `impl` block now resolves across files | designed-out | C14: the fix of issue 519 is a precondition in the tasks, and the sync test has a case for a trait file that goes away and for one that moves |
 
 ## Attack
 
@@ -151,11 +157,11 @@ If nothing is done: a Rust repository keeps a graph where only calls inside one 
 
 | check | looked at | found |
 |---|---|---|
-| premise | C1, C4, C6, C7, the three options of C1, N1, N2, `extract/languages_rust.go`, `discover/discoverexclusion.go:271-303`, `indexer/sync.go:137-161` | O1, O3 |
+| premise | C1, C4, C6, C7, the three options of C1, N1, N2, `extract/languages_rust.go`, `discover/discoverexclusion.go:271-303`, `indexer/sync.go:137-161` | O1, O3, O4 |
 | old-data | K4, R2, N1, F10, F16 | none |
 | evidence | A1 to A3 against F6, F14 and F15. C1, C2 and C3 against the answers of the operator in the conversation | none |
 | cells | C4 to C12, F10 for `notice`, issue 492 for `hard` | none |
-| undecided | The walkthrough, the parts, R1 to R5, `rustextract/rustextract.go:185-238` | O2 |
+| undecided | The walkthrough, the parts, R1 to R5, `rustextract/rustextract.go:185-238` | O2, O5 |
 | unasked | C10, C11 and the trait part against the question and issue 344 | none |
 | prior-art | P1 to P5 and the text of each source | none |
 | contradiction | K1 against C4, K2 against C7, C6 against C10, C9 against R4 | none |
@@ -169,6 +175,8 @@ If nothing is done: a Rust repository keeps a graph where only calls inside one 
 | O1 | C1 | Two packages of one repository can have the same library name, for example a vendored copy of a crate. Their files then share keys, and an import of that name has the declarations of both packages as candidates | accepted | The operator: "Accept, name it as a limit". The capability matrix names it | yes |
 | O2 | C8 | `extern crate a as b;` gave no import in the first draft of C8, so a path through `b` did not resolve | fixed | C8 now reads `extern crate` at the top level of a file. `pub extern crate` as a re-export stays in issue 513 | no |
 | O3 | C4 | The first draft of C4 said that a sync parses a file again when its key changed. The store holds no key to compare (F19), so a builder cannot do that | fixed | C4, N1 and R1 no longer promise it. R6 holds the gap, and issue 518 holds the fix | yes |
+| O4 | C4 | C4 says that the sync gets no new rule. The plan review found that a sync does not parse a file again after the file of its trait goes away (F20) | fixed | C14 and R7. The rule comes with the fix of issue 519, and this change edits no sync code | yes |
+| O5 | C8 | The first draft of C8 kept one path for each local name, so `use a::b::{self, b}` lost the module or the function. It also let a name that a pattern binds resolve through an import | fixed | C8 now has two slots, and C15 names what hides an import | yes |
 
 ## Not yet specified
 

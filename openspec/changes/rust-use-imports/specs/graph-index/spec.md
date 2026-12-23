@@ -26,6 +26,21 @@ The indexer SHALL read the crate of a Rust file from the nearest `Cargo.toml` ab
 - **WHEN** a `[[bin]]` section of `Cargo.toml` has `path = "cli/main.rs"`, `cli/flags.rs` declares `pub fn parse() {}`, and `cli/main.rs` holds `mod flags;` and `fn main() { flags::parse(); }`
 - **THEN** `codegraph callers parse` lists `main`
 
+#### Scenario: A manifest with a comment and single quotes
+
+- **WHEN** `crates/printer/Cargo.toml` holds `[package] # the printer` and `name = 'grep-printer' # the name`, `crates/printer/src/util.rs` declares `pub fn trim() {}`, and a file of another package holds `use grep_printer::util::trim;` and `fn run() { trim(); }`
+- **THEN** `codegraph callers trim` lists `run`
+
+#### Scenario: A library at the package directory
+
+- **WHEN** the `[lib]` section of `Cargo.toml` of the package `mylib` has `path = "lib.rs"`, `text.rs` beside it declares `pub fn width() {}`, and `tests/t.rs` holds `use mylib::text::width;` and `fn check() { width(); }`
+- **THEN** `codegraph callers width` lists `check`
+
+#### Scenario: A target path with a leading dot
+
+- **WHEN** a `[[bin]]` section of `Cargo.toml` has `path = "./cli/main.rs"`, `cli/flags.rs` declares `pub fn parse() {}`, and `cli/main.rs` holds `mod flags;` and `fn main() { flags::parse(); }`
+- **THEN** `codegraph callers parse` lists `main`
+
 #### Scenario: A test directory is no part of the library
 
 - **WHEN** `src/util.rs` and `tests/util.rs` each declare `pub fn setup() {}`, and `tests/json.rs` holds `use crate::util::setup;` and `fn check() { setup(); }`
@@ -38,7 +53,7 @@ The indexer SHALL read the crate of a Rust file from the nearest `Cargo.toml` ab
 
 ### Requirement: A call to an imported Rust function gets its call edge
 
-WHEN a `use` declaration at the top level of a Rust file imports a function of the repository, a call to the local name of that function in the file SHALL get a call edge to it. This SHALL hold for a name in a list, for a name that `as` renames, and for a path that starts with `crate`, `self` or `super`. A name that the calling function declares as a local SHALL NOT resolve through the import.
+WHEN a `use` declaration at the top level of a Rust file imports a function of the repository, a call to the local name of that function in the file SHALL get a call edge to it. This SHALL hold for a name in a list, for a name that `as` renames, and for a path that starts with `crate`, `self` or `super`. A name that the calling function binds in a pattern, or declares as a nested function, SHALL NOT resolve through the import.
 
 #### Scenario: A name in a list
 
@@ -64,6 +79,21 @@ WHEN a `use` declaration at the top level of a Rust file imports a function of t
 
 - **WHEN** `src/util.rs` declares `pub fn helper() {}`, and `src/lib.rs` holds `use crate::util::helper;` and `fn run() { let helper = |x: u8| x; helper(1); }`
 - **THEN** `codegraph callers helper` does not list `run`
+
+#### Scenario: A name that an if let binds
+
+- **WHEN** `src/util.rs` declares `pub fn helper() {}`, and `src/lib.rs` holds `use crate::util::helper;` and `fn run(cb: Option<fn(u8)>) { if let Some(helper) = cb { helper(1); } }`
+- **THEN** `codegraph callers helper` does not list `run`
+
+#### Scenario: A name that a tuple pattern binds
+
+- **WHEN** `src/util.rs` declares `pub fn helper() {}`, and `src/lib.rs` holds `use crate::util::helper;` and `fn run(pair: (fn(u8), u8)) { let (helper, n) = pair; helper(n); }`
+- **THEN** `codegraph callers helper` does not list `run`
+
+#### Scenario: A nested function with the name of an import
+
+- **WHEN** `src/util.rs` declares `pub fn helper() {}`, and `src/lib.rs` holds `use crate::util::helper;` and `fn run() { fn helper() {} helper(); }`
+- **THEN** `run` has no call edge to the `helper` of `src/util.rs`
 
 ### Requirement: A Rust call through an imported module or type gets its call edge
 
@@ -97,6 +127,21 @@ WHEN the first name of the path of a Rust call is a name that a `use`, an `exter
 #### Scenario: A module that the file declares
 
 - **WHEN** `src/flags.rs` declares `pub fn parse() {}`, and `src/lib.rs` holds `mod flags;` and `fn run() { flags::parse(); }` with no `use` declaration
+- **THEN** `codegraph callers parse` lists `run`
+
+#### Scenario: A module and a function with one name
+
+- **WHEN** `src/parse.rs` declares `pub fn parse() {}` and `pub fn other() {}`, and `src/lib.rs` holds `use crate::parse::{self, parse};` and `fn run() { parse(); parse::other(); }`
+- **THEN** `codegraph callees run` lists `parse` and `other`
+
+#### Scenario: A child module and its function with one name
+
+- **WHEN** `src/walk.rs` declares `pub fn walk() {}`, and `src/lib.rs` holds `mod walk;`, `pub use walk::walk;` and `fn run() { walk(); }`
+- **THEN** `codegraph callers walk` lists `run`
+
+#### Scenario: A variable with the name of a module
+
+- **WHEN** `src/flags.rs` declares `pub fn parse() -> u8 { 1 }`, and `src/lib.rs` holds `mod flags;` and `fn run() { let flags = flags::parse(); }`
 - **THEN** `codegraph callers parse` lists `run`
 
 #### Scenario: A crate with another name
@@ -143,9 +188,14 @@ WHEN the path of a Rust call starts with `crate`, `self`, `super` or the name of
 - **WHEN** `src/lib.rs` declares `fn helper() {}` and holds `fn run() { crate::missing::helper(); }`, and no file is the module `missing`
 - **THEN** `run` has no call edge
 
+#### Scenario: A full path to a module with a method of that name
+
+- **WHEN** `src/util.rs` declares `pub struct T;` and `impl T { pub fn helper() {} }` and no function `helper`, and `src/lib.rs` holds `fn run() { crate::util::helper(); }` and `fn other() { crate::util::T::helper(); }`
+- **THEN** `run` has no call edge, and `codegraph callers helper` lists `other`
+
 ### Requirement: An imported Rust type resolves where a type is written
 
-WHEN a parameter, a `let` declaration or a struct expression of a Rust function names a type through a name that a top-level declaration of the file gives, or through a path, a method call on that value SHALL get a call edge to the method of that type. WHEN an `impl` block names its trait in that way, its type SHALL get its edge to the trait.
+WHEN a parameter, a `let` declaration, a struct expression or a field of a struct of the file names a type through a name that a top-level declaration of the file gives, or through a path, a method call on that value SHALL get a call edge to the method of that type. A lifetime in the type SHALL NOT change this. WHEN an `impl` block names its trait in that way, its type SHALL get its edge to the trait.
 
 #### Scenario: A parameter of an imported type
 
@@ -167,6 +217,16 @@ WHEN a parameter, a `let` declaration or a struct expression of a Rust function 
 - **WHEN** `src/text.rs` declares `pub struct Line { pub n: u8 }` and `impl Line { pub fn width(&self) {} }`, and `src/lib.rs` holds `use crate::text::Line;` and `fn show() { let l = Line { n: 1 }; l.width(); }`
 - **THEN** `codegraph callers width` lists `show`
 
+#### Scenario: A struct field of an imported type
+
+- **WHEN** `src/text.rs` declares `pub struct Line;` and `impl Line { pub fn width(&self) {} }`, and `src/page.rs` holds `use crate::text::Line;`, `pub struct Page { line: Line }` and `impl Page { pub fn show(&self) { self.line.width(); } }`
+- **THEN** `codegraph callers width` lists `Page.show`
+
+#### Scenario: A parameter with a named lifetime
+
+- **WHEN** `src/text.rs` declares `Line` and its `width` as above, and `src/lib.rs` holds `use crate::text::Line;`, `fn show<'a>(l: &'a Line) { l.width(); }` and `fn edit<'a>(l: &'a mut Line) { l.width(); }`
+- **THEN** `codegraph callers width` lists `show` and `edit`
+
 #### Scenario: Two types with one name
 
 - **WHEN** `src/a.rs` and `src/b.rs` each declare `pub struct Error;` and `impl Error { pub fn code(&self) {} }`, and `src/b.rs` holds `fn show(e: crate::a::Error) { e.code(); }`
@@ -179,7 +239,7 @@ WHEN a parameter, a `let` declaration or a struct expression of a Rust function 
 
 ### Requirement: A Rust import that the indexer does not follow gives no edge
 
-The indexer SHALL NOT follow a glob import, a path through a `pub use` of another module, a path into a crate outside the repository, or a `use` declaration inside a function body. A reference that needs one of them SHALL get no edge, and the indexer SHALL NOT take a declaration of the same name in its place.
+The indexer SHALL NOT follow a glob import, a path through a `pub use` of another module, a path into a crate outside the repository, a `use` declaration inside a function body, or an inline `mod` block. A reference that needs one of them SHALL get no edge, and the indexer SHALL NOT take a declaration, a crate or a type of the same name in its place.
 
 #### Scenario: A glob import
 
@@ -200,6 +260,26 @@ The indexer SHALL NOT follow a glob import, a path through a `pub use` of anothe
 
 - **WHEN** `src/util.rs` declares `pub fn helper() {}`, and `src/lib.rs` holds `fn run() { use crate::util::helper; helper(); }`
 - **THEN** `run` has no call edge
+
+#### Scenario: A body import with the name of a function of the file
+
+- **WHEN** `src/util.rs` declares `pub fn helper() {}`, and `src/lib.rs` declares `fn helper() {}` and holds `fn run() { use crate::util::helper; helper(); }`
+- **THEN** `run` has no call edge
+
+#### Scenario: A body import with the name of a crate
+
+- **WHEN** `crates/printer/Cargo.toml` has the package name `printer`, `crates/printer/src/lib.rs` declares `pub fn trim() {}`, and a file of another package holds `fn run() { use crate::fake::printer; printer::trim(); }`
+- **THEN** `run` has no call edge
+
+#### Scenario: An inline module with the name of a crate
+
+- **WHEN** the package `printer` declares `pub fn trim() {}` as above, and a file of another package holds `mod printer { pub fn trim() {} }` and `fn run() { printer::trim(); }`
+- **THEN** `run` has no call edge
+
+#### Scenario: A return type from outside the repository
+
+- **WHEN** `src/a.rs` holds `use std::io::Error;` and `pub fn make() -> Error { todo!() }`, and `src/b.rs` declares `pub struct Error;` and `impl Error { pub fn code(&self) {} }` and holds `use crate::a::make;` and `fn show() { make().code(); }`
+- **THEN** `show` has one call edge, to `make`
 
 ### Requirement: A bare Rust name resolves in its file and through its imports only
 
@@ -238,3 +318,18 @@ After a Rust file is added, changed or deleted, a sync SHALL leave the same call
 
 - **WHEN** `run` in `src/lib.rs` has its call edge to `helper` of `src/util.rs` through `use crate::util::helper;`, then `src/util.rs` becomes `src/util/mod.rs` with the same content, and a sync runs
 - **THEN** `codegraph callers helper` lists `run`
+
+#### Scenario: The file of an imported trait goes away
+
+- **WHEN** `src/shape.rs` declares `pub trait Area {}`, `src/square.rs` holds `use crate::shape::Area;`, `pub struct Square;` and `impl Area for Square {}`, the graph has the `implements` edge from `Square` to `Area`, then `src/shape.rs` is deleted, and a sync runs
+- **THEN** `Square` has no `implements` edge, and the store holds the same nodes and edges as `codegraph index --force` gives
+
+#### Scenario: The file of an imported trait moves
+
+- **WHEN** the tree is as above with the `implements` edge, then `src/shape.rs` becomes `src/shape/mod.rs` with the same content, and a sync runs
+- **THEN** the graph has an `implements` edge from `Square` to `Area`, and the store holds the same nodes and edges as `codegraph index --force` gives
+
+#### Scenario: A second root file declares the called name
+
+- **WHEN** `src/lib.rs` holds `fn run() { crate::helper(); }` and no file declares `helper`, a sync runs, then `src/main.rs` is added with `fn helper() {}`, and a sync runs again
+- **THEN** the store holds the same nodes and edges as `codegraph index --force` gives
