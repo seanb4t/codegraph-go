@@ -29,6 +29,56 @@ import (
 // at that moment.
 var syncBeforeCommitHook func()
 
+// syncBeforeLockHook, if not nil, runs in Sync after its first read of the
+// metadata and before it takes the writer lock, on the incremental path
+// and on the path of a full index. A test sets it to change the store in
+// that gap.
+var syncBeforeLockHook func()
+
+// ErrStoreNewer is the sentinel of the error that Sync returns for a store
+// that a newer indexer wrote. errors.Is matches a *StoreNewerError against
+// it.
+var ErrStoreNewer = errors.New("a newer codegraph wrote this index")
+
+// StoreNewerError is the refusal of Sync to write to a store whose
+// revision is higher than the revision of this binary.
+type StoreNewerError struct {
+	// Store is the revision that the store records, and Binary is
+	// schema.ExtractorRevision.
+	Store, Binary uint32
+}
+
+func (e *StoreNewerError) Error() string {
+	return fmt.Sprintf("%v (index revision %d, this codegraph has %d): %s",
+		ErrStoreNewer, e.Store, e.Binary, schema.NewerIndexAdvice)
+}
+
+// Is reports whether target is ErrStoreNewer.
+func (e *StoreNewerError) Is(target error) bool { return target == ErrStoreNewer }
+
+// refuseNewerStore returns a *StoreNewerError for a metadata record with a
+// higher revision than this binary, and nil for each other record.
+func refuseNewerStore(meta *schema.Meta) error {
+	if store := meta.GetExtractorRevision(); store > schema.ExtractorRevision {
+		return &StoreNewerError{Store: store, Binary: schema.ExtractorRevision}
+	}
+	return nil
+}
+
+// errStoreNeedsRebuild is what syncIncremental returns for a store that
+// needs a full index when the writer lock is held.
+var errStoreNeedsRebuild = errors.New("the store needs a full index")
+
+// needsRebuild reports whether an incremental sync cannot use the store
+// that meta describes: an older indexer wrote it, or it lacks a flag that
+// stampCapabilities sets.
+func needsRebuild(meta *schema.Meta) bool {
+	return meta.GetExtractorRevision() < schema.ExtractorRevision ||
+		!meta.GetHasFileIndex() || !meta.GetHasUnresolvedNames() || !meta.GetHasDeclaredModuleKeys() ||
+		!meta.GetHasMethodSpecs() || !meta.GetHasGroupedVars() || !meta.GetHasUniqueDeclIds() ||
+		!meta.GetHasDataSymbols() || !meta.GetHasCPrototypes()
+}
+
 // Sync performs an incremental update of the graph at storeDir against the
 // current on-disk state of repoRoot (INDX-03): only content-hash-changed
 // files, plus their direct call-graph dependents and the files waiting on
@@ -48,21 +98,36 @@ var syncBeforeCommitHook func()
 func Sync(repoRoot, storeDir string, opts Options) (Stats, error) {
 	start := time.Now()
 
-	backfill, err := needsFileIndexBackfill(storeDir)
+	rebuild, err := needsFileIndexBackfill(storeDir)
 	if err != nil {
 		return Stats{}, err
 	}
-	if backfill {
-		// D-02b: a pre-Phase-4 graph (or a brand-new store) has no x/
-		// index yet. Delegate to the exact from-scratch code path Run
-		// uses — a full index always stamps Meta.HasFileIndex=true
-		// (every PutNode/PutEdge it stages already populates the x/
-		// namespace, 04-01) — so every subsequent Sync is incremental.
-		stats, err := run(context.Background(), repoRoot, storeDir, opts)
-		stats.FilesReparsed = stats.Files
-		return stats, err
+	if syncBeforeLockHook != nil {
+		syncBeforeLockHook()
 	}
+	if !rebuild {
+		stats, err := syncIncremental(repoRoot, storeDir, opts, start)
+		if !errors.Is(err, errStoreNeedsRebuild) {
+			return stats, err
+		}
+	}
+	// The store needs a full index, by the check above or by the check
+	// of syncIncremental under the writer lock. Sync delegates to the
+	// from-scratch code path of Run, which stamps each capability flag
+	// and the revision, so each later Sync is incremental. The full index
+	// refuses a store whose revision went above this binary since the
+	// last check.
+	opts.refuseNewerStore = true
+	stats, err := run(context.Background(), repoRoot, storeDir, opts)
+	stats.FilesReparsed = stats.Files
+	return stats, err
+}
 
+// syncIncremental is the incremental path of Sync. For a store that needs
+// a full index when the writer lock is held, it writes nothing and returns
+// errStoreNeedsRebuild. Its caller runs the full index after this function
+// released the lock, because the full index takes the lock itself.
+func syncIncremental(repoRoot, storeDir string, opts Options, start time.Time) (Stats, error) {
 	// A sync is a writer of the store, so it holds the writer lock from
 	// here to its end. A full index holds the same lock for its whole
 	// run, so a sync during a full index returns ErrStoreLocked, which
@@ -101,6 +166,14 @@ func Sync(repoRoot, storeDir string, opts Options) (Stats, error) {
 	meta, err := r0.GetMeta()
 	if err != nil {
 		return Stats{}, err
+	}
+	// The wait for the writer lock can outlast a write by another binary,
+	// so the metadata is judged again under the lock.
+	if err := refuseNewerStore(meta); err != nil {
+		return Stats{}, err
+	}
+	if needsRebuild(meta) {
+		return Stats{}, errStoreNeedsRebuild
 	}
 
 	workers := opts.Workers
@@ -1060,14 +1133,13 @@ func sortedBoolKeys(m map[string]bool) []string {
 	return keys
 }
 
-// needsFileIndexBackfill reports whether the store at storeDir has no
-// Meta record yet, or a Meta record whose has_file_index,
-// has_unresolved_names, has_declared_module_keys, has_method_specs,
-// has_grouped_vars, has_unique_decl_ids, has_data_symbols or
-// has_c_prototypes flag is false (D-02b). It reads
-// the metadata through readStoreMeta, which opens and closes the store on
-// its own and never creates one, so a check of a missing store leaves no
-// empty store behind.
+// needsFileIndexBackfill reports whether Sync must build the store at
+// storeDir from scratch. That holds for a store with no Meta record yet,
+// and for a Meta record that needsRebuild reports. For a Meta record with
+// a higher revision it returns a *StoreNewerError, whichever flags the
+// record holds. It reads the metadata through readStoreMeta, which opens
+// and closes the store on its own and never creates one, so a check of a
+// missing store leaves no empty store behind.
 func needsFileIndexBackfill(storeDir string) (bool, error) {
 	meta, err := readStoreMeta(storeDir)
 	if err != nil {
@@ -1076,16 +1148,23 @@ func needsFileIndexBackfill(storeDir string) (bool, error) {
 		}
 		return false, err
 	}
-	return !meta.GetHasFileIndex() || !meta.GetHasUnresolvedNames() || !meta.GetHasDeclaredModuleKeys() ||
-		!meta.GetHasMethodSpecs() || !meta.GetHasGroupedVars() || !meta.GetHasUniqueDeclIds() ||
-		!meta.GetHasDataSymbols() || !meta.GetHasCPrototypes(), nil
+	if err := refuseNewerStore(meta); err != nil {
+		return false, err
+	}
+	return needsRebuild(meta), nil
 }
 
 // NeedsFullIndex reports whether Sync on the store at storeDir would build
 // the graph from scratch, because the store lacks a record or flag that an
-// incremental sync needs. Options.MaxChanged does not limit that build.
+// incremental sync needs, or because an older indexer wrote it.
+// Options.MaxChanged does not limit that build. It is false for a store
+// that a newer indexer wrote, which Sync refuses.
 func NeedsFullIndex(storeDir string) (bool, error) {
-	return needsFileIndexBackfill(storeDir)
+	full, err := needsFileIndexBackfill(storeDir)
+	if errors.Is(err, ErrStoreNewer) {
+		return false, nil
+	}
+	return full, err
 }
 
 // containedMethodFiles returns, sorted, the files of the methods that

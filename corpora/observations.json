@@ -84,9 +84,7 @@
           "javascript": 25
         },
         "index": {
-          "builtWithExtractionVersion": 1,
           "builtWithVersion": "1",
-          "currentExtractionVersion": 1,
           "pendingRefs": 0,
           "reindexRecommended": false,
           "state": "complete"
@@ -147,9 +145,7 @@
           "kotlin": 2
         },
         "index": {
-          "builtWithExtractionVersion": 1,
           "builtWithVersion": "1",
-          "currentExtractionVersion": 1,
           "pendingRefs": 0,
           "reindexRecommended": false,
           "state": "complete"
@@ -262,9 +258,7 @@
           "python": 37
         },
         "index": {
-          "builtWithExtractionVersion": 1,
           "builtWithVersion": "1",
-          "currentExtractionVersion": 1,
           "pendingRefs": 0,
           "reindexRecommended": false,
           "state": "complete"
@@ -373,9 +367,7 @@
           "csharp": 216
         },
         "index": {
-          "builtWithExtractionVersion": 1,
           "builtWithVersion": "1",
-          "currentExtractionVersion": 1,
           "pendingRefs": 0,
           "reindexRecommended": false,
           "state": "complete"

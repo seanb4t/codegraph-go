@@ -16,13 +16,14 @@ import (
 // ---------------------------------------------------------------------
 
 // TestStripVolatileRemovesEveryVolatileKey proves StripVolatile removes
-// every named volatile key (both the golden suite's base three and this
-// package's four additions), the "_at"/"At" suffix rule, and that a
+// every named volatile key (both the golden suite's base keys and this
+// package's additions), the "_at"/"At" suffix rule, and that a
 // volatile key nested inside another object is removed too.
 func TestStripVolatileRemovesEveryVolatileKey(t *testing.T) {
 	named := []string{
 		"score", "lastIndexed", "dbSizeBytes",
 		"projectPath", "indexPath", "worktreeMismatch", "stale",
+		"builtWithExtractionVersion", "currentExtractionVersion",
 	}
 	for _, key := range named {
 		t.Run(key, func(t *testing.T) {

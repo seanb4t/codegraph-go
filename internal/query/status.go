@@ -36,9 +36,9 @@ import (
 //	worktreeMismatch                 | live *gitmeta.Mismatch, {worktreeRoot,indexRoot} object or null | D-14/WORK-01 — computed via Engine.WorktreeMismatch(), which runs gitmeta.DetectIndexMismatch's 4-gate cascade against Engine.startPath (where the caller stood) vs repoRoot (the resolved index root). ★ Deliberate, scoped exception to this table's own projectPath/indexPath privacy stance below: those two keys are blanked to avoid leaking host-local absolute paths through the MCP surface, but the mismatch warning is USELESS without naming the two trees involved, and TS interpolates the identical raw paths (T-02-14, accepted) — so this key intentionally carries absolute host paths, but ONLY when a mismatch is genuinely detected; a clean tree still leaks nothing (nil)
 //	stale                            | live bool (D-04a)                           | true when `.codegraph/.sync-pending` exists (watcher/daemon signal) OR — no-daemon fallback — the newest on-disk source-file mtime is newer than Meta.last_sync_unix_ms; this is the field that makes the sync-pending concept real this phase, see computeStale
 //	index.builtWithVersion            | fmt.Sprintf("%d", schema.SchemaVersion)     | Same Go analog as top-level version — no separate release/build-version concept
-//	index.builtWithExtractionVersion | uint32(schema.SchemaVersion)                | Go has one "extraction version" concept: the schema version stamped by NewMeta
-//	index.currentExtractionVersion   | uint32(schema.SchemaVersion)                | This build's own SchemaVersion constant
-//	index.reindexRecommended          | !schema.IsCurrentSchemaVersion(meta)        | Derived, not a literal placeholder — true when the stored Meta predates this build's schema version
+//	index.builtWithExtractionVersion | meta.GetExtractorRevision()                 | The indexer revision that the store records. 0 for a store that records none, and for a store with no Meta
+//	index.currentExtractionVersion   | schema.ExtractorRevision                    | The indexer revision of this build
+//	index.reindexRecommended          | another schema version or indexer revision  | Derived, not a literal placeholder — true when the stored Meta has another schema version or another indexer revision than this build, and with no Meta
 //	index.state                      | "complete" if Meta exists, else "not_indexed" | Best-effort Go analog of TS's index lifecycle state
 //	index.pendingRefs                | 0 (always)                                  | Phase 2 resolves all refs at index time (no unresolved-ref persistence in Go v1); inert placeholder matching the golden's own steady-state 0
 //	dbSizeBytes                      | filepath.WalkDir byte sum over .codegraph/store/ | D-07 — Pebble has no single-file page-count analog to SQLite; a recursive byte sum over the store dir (SSTables+WAL+MANIFEST) is the honest Go-truthful reading. Best-effort: an Engine with no repoRoot (New, not OpenAt) or an unreadable/missing store dir degrades to 0 rather than failing Status(). Reverses the golden-corpus strip on the Go side only — see D-08 and testdata/golden/README.md's volatile-fields table
@@ -74,9 +74,9 @@ type PendingChanges struct {
 	Removed  int `json:"removed"`
 }
 
-// IndexHealth mirrors the golden's index.* shape, with the TS
-// version/extraction fields remapped to schema.SchemaVersion-derived
-// values (see StatusResult's mapping table).
+// IndexHealth mirrors the golden's index.* shape. Its version field holds
+// the schema version, and its two extraction fields hold the indexer
+// revision (see StatusResult's mapping table).
 type IndexHealth struct {
 	BuiltWithVersion           string `json:"builtWithVersion"`
 	BuiltWithExtractionVersion uint32 `json:"builtWithExtractionVersion"`
@@ -333,10 +333,12 @@ func (e *Engine) Status(ctx context.Context) (StatusResult, error) {
 	var edgeCount int64
 	state := "not_indexed"
 	reindexRecommended := true
+	var builtRevision uint32
 	if meta != nil {
 		edgeCount = meta.GetEdgeCount()
 		state = "complete"
-		reindexRecommended = !schema.IsCurrentSchemaVersion(meta)
+		builtRevision = meta.GetExtractorRevision()
+		reindexRecommended = !schema.IsCurrentSchemaVersion(meta) || !schema.IsCurrentExtractorRevision(meta)
 	}
 
 	stale, err := e.computeStale(meta)
@@ -370,8 +372,8 @@ func (e *Engine) Status(ctx context.Context) (StatusResult, error) {
 		WorktreeMismatch: e.WorktreeMismatch(ctx),
 		Index: IndexHealth{
 			BuiltWithVersion:           version,
-			BuiltWithExtractionVersion: schema.SchemaVersion,
-			CurrentExtractionVersion:   schema.SchemaVersion,
+			BuiltWithExtractionVersion: builtRevision,
+			CurrentExtractionVersion:   schema.ExtractorRevision,
 			ReindexRecommended:         reindexRecommended,
 			State:                      state,
 			PendingRefs:                0,

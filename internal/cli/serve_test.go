@@ -281,3 +281,35 @@ func TestServeServerPathsIgnoresHomeCodegraph(t *testing.T) {
 		t.Fatalf("~/.codegraph/store exists after serveServerPaths (stat err %v); the home directory was treated as a project", err)
 	}
 }
+
+// TestServeStopsOnAStoreItCannotRead covers a store whose metadata cannot
+// be read as the server starts. The command returns the error of the
+// startup sync, so it stops before the handshake.
+//
+// The test compares with that error and does not accept any error: after
+// another test of this binary ran the server, a server that starts here
+// also returns an error, because standard input is closed.
+func TestServeStopsOnAStoreItCannotRead(t *testing.T) {
+	dir := setupIndexedFixture(t)
+	storeDir := filepath.Join(dir, codegraphDirName, storeDirName)
+	manifests, err := filepath.Glob(filepath.Join(storeDir, "MANIFEST-*"))
+	if err != nil || len(manifests) == 0 {
+		t.Fatalf("found the MANIFEST files %v, %v; want one or more", manifests, err)
+	}
+	for _, manifest := range manifests {
+		if err := os.WriteFile(manifest, []byte("not a manifest\n"), 0o644); err != nil {
+			t.Fatalf("overwrite %s: %v", manifest, err)
+		}
+	}
+	var discard bytes.Buffer
+	want := serveReconcile(dir, &discard)
+	if want == nil {
+		t.Fatal("the startup sync passed on a store that it cannot read")
+	}
+
+	_, stderr, err := execCmd("serve", "--mcp", "-p", dir)
+
+	if err == nil || err.Error() != want.Error() {
+		t.Fatalf("serve --mcp = %v, want the error of the startup sync: %v (stderr %q)", err, want, stderr)
+	}
+}

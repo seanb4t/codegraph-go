@@ -58,8 +58,8 @@ Step 2 comes before step 3, so a newer store that lacks a boolean is refused and
 
 The wait for the writer lock can take seconds, and a newer binary can rebuild the store in that time. So both write paths check again under the lock:
 
-- The incremental path compares the revision of the Meta that it reads from its snapshot after the lock.
-- The full index that a sync starts reads Meta after it has the writer lock, and refuses a higher revision. `Sync` asks for this through an unexported parameter of `run`. `codegraph index` does not ask for it, so it stays the exit.
+- The incremental path reads Meta from its snapshot after the lock, and applies steps 2 and 3 to it again. It refuses a higher revision. For a store that needs a full index, it releases the lock and runs the full index, because an older binary can lower the revision in that time.
+- The full index that a sync starts reads Meta after it has the writer lock, and refuses a higher revision. It also fails for a Meta that it cannot read, because the revision of that store is unknown. `Sync` asks for this through an unexported parameter of `run`. `codegraph index` does not ask for it, so it stays the exit.
 
 The refusal is a typed error that holds both revisions, and `errors.Is` matches it against the sentinel `indexer.ErrStoreNewer`. `NeedsFullIndex` keeps its meaning and is true for a lower revision.
 
@@ -127,8 +127,8 @@ Alternatives:
 
 ### D8: Two tasks, one CI step, one Renovate command
 
-- `Taskfile.yml` gets `indexer:revision` (`go run ./tools/indexrev`) and `indexer:revision:drift` (`go run ./tools/indexrev -check`). The base ref is the variable `REVISION_BASE`, which is `origin/main` by default. If that ref is an ancestor of `HEAD` and holds the record, each task writes the record of that ref to a temporary file and passes it as `-base`. A branch that does not hold the base ref gets no base record, because its record is older than the base for no fault of its own.
-- `.github/workflows/ci.yml` gets the step `Indexer revision drift guard` in the job `test (go)`, after the CLI reference drift guard. On a pull request the job checks out the merge commit with a depth of 2, and the step sets `REVISION_BASE` to `HEAD^1`, which is the base commit of that merge.
+- `Taskfile.yml` gets `indexer:revision` (`go run ./tools/indexrev`) and `indexer:revision:drift` (`go run ./tools/indexrev -check`). The base ref is the variable `REVISION_BASE`, which is `origin/main` by default. If that ref is an ancestor of `HEAD` and holds the record, each task writes the record of that ref to a temporary file and passes it as `-base`. A branch that does not hold the base ref gets no base record, because its record is older than the base for no fault of its own. A `REVISION_BASE` that the caller sets must name a commit. If it names none, each task fails, so a wrong ref cannot turn the comparison off.
+- `.github/workflows/ci.yml` gets the step `Indexer revision drift guard` in the job `test (go)`, after the CLI reference drift guard. On a pull request the job checks out the merge commit with a depth of 2, and the step sets `REVISION_BASE` to `HEAD^1`, which is the base commit of that merge. A push to `main` uses the same depth and the same ref, which is the commit before the push.
 - The Go module rule of `renovate.json` changes: its command runs `task licenses:notices indexer:revision`, and its file filters also name the record. No second rule is added. The generator alone decides which modules count, so an update of another module leaves the record as it is.
 - `CONTRIBUTING.md` names the fifth generated file and its task in the list of generated files, and says what to do with a conflict in the record and after a revert.
 

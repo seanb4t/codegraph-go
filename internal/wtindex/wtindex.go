@@ -171,8 +171,8 @@ func (b *Build) seed(mainStore string) (string, error) {
 }
 
 // seedUsable reports whether a sync of the store at storeDir stays
-// incremental: the store has every record a sync needs and this build's
-// schema version.
+// incremental: the store has every record a sync needs, this build's
+// schema version and this build's indexer revision.
 func seedUsable(storeDir string) (bool, error) {
 	full, err := indexer.NeedsFullIndex(storeDir)
 	if err != nil || full {
@@ -192,7 +192,7 @@ func seedUsable(storeDir string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	return schema.IsCurrentSchemaVersion(meta), nil
+	return schema.IsCurrentSchemaVersion(meta) && schema.IsCurrentExtractorRevision(meta), nil
 }
 
 // Finish builds a pending index and places it. It syncs the copied index
