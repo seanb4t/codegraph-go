@@ -63,9 +63,9 @@
       "trackedFiles": 2547,
       "status": {
         "backend": "pebble",
-        "edgeCount": 43345,
+        "edgeCount": 43320,
         "edgesByKind": {
-          "calls": 11232,
+          "calls": 11207,
           "contains": 14961,
           "embeds": 155,
           "extends": 131,
@@ -240,9 +240,9 @@
       "trackedFiles": 130,
       "status": {
         "backend": "pebble",
-        "edgeCount": 1996,
+        "edgeCount": 1995,
         "edgesByKind": {
-          "calls": 445,
+          "calls": 444,
           "contains": 1052,
           "extends": 38,
           "implements": 0,
