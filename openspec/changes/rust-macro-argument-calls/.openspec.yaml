@@ -1,0 +1,8 @@
+schema: spec-driven-reviewed
+created: 2026-12-22
+goal: |
+  Issue 478 asks to record Rust calls that appear in macro arguments. The plan gives it a proposal and a capability matrix line.
+  Which macros the extractor reads: "Every macro that parses".
+  A macro at the top level of a file, which has no function around it: "File as the caller".
+  The label of an edge found inside macro arguments: "ast".
+  The real case of the issue, `unwrap_begin`, which this change does not fix: "Say so, file a follow-up".
