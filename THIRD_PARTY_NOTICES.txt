@@ -5082,7 +5082,7 @@ No license text ships in this package. See https://github.com/bufbuild/protobuf-
 ----------------------------------------
 
 Name: @connectrpc/connect
-Version: 2.4.1
+Version: 2.4.2
 License: Apache-2.0
 Source: https://github.com/connectrpc/connect-es.git
 
@@ -5091,7 +5091,7 @@ No license text ships in this package. See https://github.com/connectrpc/connect
 ----------------------------------------
 
 Name: @connectrpc/connect-web
-Version: 2.4.1
+Version: 2.4.2
 License: Apache-2.0
 Source: https://github.com/connectrpc/connect-es.git
 
