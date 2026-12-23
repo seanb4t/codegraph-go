@@ -9,7 +9,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/seanb4t/codegraph-go/internal/graphstore"
 	"github.com/seanb4t/codegraph-go/internal/indexdir"
 	"github.com/seanb4t/codegraph-go/internal/indexer"
 	"github.com/seanb4t/codegraph-go/internal/wtindex"
@@ -285,8 +284,11 @@ func TestServeServerPathsIgnoresHomeCodegraph(t *testing.T) {
 
 // TestServeStopsOnAStoreItCannotRead covers a store whose metadata cannot
 // be read as the server starts. The command returns the error of the
-// startup sync and writes nothing to standard output, so no handshake
-// starts.
+// startup sync, so it stops before the handshake.
+//
+// The test compares with that error and does not accept any error: after
+// another test of this binary ran the server, a server that starts here
+// also returns an error, because standard input is closed.
 func TestServeStopsOnAStoreItCannotRead(t *testing.T) {
 	dir := setupIndexedFixture(t)
 	storeDir := filepath.Join(dir, codegraphDirName, storeDirName)
@@ -299,16 +301,15 @@ func TestServeStopsOnAStoreItCannotRead(t *testing.T) {
 			t.Fatalf("overwrite %s: %v", manifest, err)
 		}
 	}
-
-	stdout, stderr, err := execCmd("serve", "--mcp", "-p", dir)
-
-	if err == nil {
-		t.Fatalf("serve --mcp started on a store that it cannot read (stderr %q)", stderr)
+	var discard bytes.Buffer
+	want := serveReconcile(dir, &discard)
+	if want == nil {
+		t.Fatal("the startup sync passed on a store that it cannot read")
 	}
-	if errors.Is(err, graphstore.ErrStoreLocked) || errors.Is(err, indexer.ErrStoreNewer) {
-		t.Errorf("serve --mcp = %v, want the error of a store that cannot be read", err)
-	}
-	if stdout != "" {
-		t.Errorf("standard output = %q, want nothing before the handshake", stdout)
+
+	_, stderr, err := execCmd("serve", "--mcp", "-p", dir)
+
+	if err == nil || err.Error() != want.Error() {
+		t.Fatalf("serve --mcp = %v, want the error of the startup sync: %v (stderr %q)", err, want, stderr)
 	}
 }
