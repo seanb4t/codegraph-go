@@ -763,7 +763,7 @@ IF the store of the main working tree records a revision that differs from the r
 
 ### Requirement: The revision grows with each change of the indexer
 
-The revision of a binary SHALL come from a committed record that a generator writes. WHEN the Go sources of the indexer or the versions of the tree-sitter modules differ from the ones that the record was written for, the generator SHALL raise the revision, and its check SHALL fail until the record is written again. The check SHALL also fail for a record that is not above the record of the base branch.
+The revision of a binary SHALL come from a committed record that a generator writes. WHEN the Go sources of the indexer or the versions of the tree-sitter modules differ from the ones that the record was written for, the generator SHALL raise the revision, and its check SHALL fail until the record is written again. The check SHALL also fail for a record with a lower revision than the record of the base branch, and for one with another hash than that record and a revision that is not higher.
 
 #### Scenario: A changed source file
 
@@ -835,6 +835,16 @@ The revision of a binary SHALL come from a committed record that a generator wri
 - **WHEN** the record holds a current hash and the revision 6, the record of the base branch holds the revision 7, and the check runs with that base record
 - **THEN** the check fails
 - **AND** a run of the generator with that base record writes the revision 8
+
+#### Scenario: A record that equals the base record
+
+- **WHEN** the record holds a current hash and the revision 7, the record of the base branch holds the same hash and the revision 7, and the check runs with that base record
+- **THEN** the check passes
+
+#### Scenario: A changed indexer above the base record
+
+- **WHEN** the record holds a current hash and the revision 8, the record of the base branch holds another hash and the revision 7, and the check runs with that base record
+- **THEN** the check passes
 
 #### Scenario: A record with a conflict
 
