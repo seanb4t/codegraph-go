@@ -1,3 +1,0 @@
-kind: Fixes
-body: A bare call such as helper() no longer gets a call edge to a method of the same name in Go, Rust, Python, TypeScript, JavaScript and PHP.
-time: 2026-12-22T21:17:54.616107-05:00

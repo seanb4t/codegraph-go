@@ -1,3 +1,0 @@
-kind: Breaking
-body: An older codegraph refuses to sync an index that a newer codegraph wrote, and status reports the indexer revisions in index.builtWithExtractionVersion and index.currentExtractionVersion.
-time: 2026-12-22T17:32:10.863747-05:00
