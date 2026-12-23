@@ -1,5 +1,5 @@
 // Package storetest holds helpers for tests that compare stores or that
-// prepare the metadata of one. Only tests import it.
+// prepare the metadata or the nodes of one. Only tests import it.
 package storetest
 
 import (
