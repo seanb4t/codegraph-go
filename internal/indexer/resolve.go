@@ -72,4 +72,6 @@ func stampCapabilities(meta *schema.Meta) {
 	// The C and C++ extractor marks prototypes, their parameter keys and
 	// the internal linkage of a static function.
 	meta.HasCPrototypes = true
+	// The indexer of this binary wrote the graph.
+	meta.ExtractorRevision = schema.ExtractorRevision
 }

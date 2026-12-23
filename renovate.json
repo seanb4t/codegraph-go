@@ -59,16 +59,17 @@
       }
     },
     {
-      "description": "THIRD_PARTY_NOTICES.txt names each Go module version, so a Go update regenerates it. The self-hosted worker must allow this exact command.",
+      "description": "THIRD_PARTY_NOTICES.txt names each Go module version, and the indexer revision record covers the tree-sitter module versions, so a Go update regenerates both. The self-hosted worker must allow this exact command.",
       "matchManagers": [
         "gomod"
       ],
       "postUpgradeTasks": {
         "commands": [
-          "bash -c 'export MISE_EXEC_AUTO_INSTALL=false && mise trust -q && mise install go task uv go:github.com/google/go-licenses/v2 && mise exec -- task licenses:notices'"
+          "bash -c 'export MISE_EXEC_AUTO_INSTALL=false && mise trust -q && mise install go task uv go:github.com/google/go-licenses/v2 && mise exec -- task licenses:notices indexer:revision'"
         ],
         "fileFilters": [
-          "THIRD_PARTY_NOTICES.txt"
+          "THIRD_PARTY_NOTICES.txt",
+          "internal/schema/extractor_revision_gen.go"
         ],
         "executionMode": "branch"
       }

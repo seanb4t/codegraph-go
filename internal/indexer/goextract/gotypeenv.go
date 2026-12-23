@@ -1,6 +1,7 @@
 package goextract
 
 import (
+	"strconv"
 	"strings"
 
 	tree_sitter "github.com/tree-sitter/go-tree-sitter"
@@ -18,7 +19,11 @@ func structName(typ string) string {
 }
 
 // structFieldsOf returns the environment of a struct_type's fields, so a
-// method body can type `s.field` through its receiver.
+// method body can type `s.field` through its receiver. A field whose type
+// is a struct with no name, or a pointer to one, gets the type
+// namelessStructType, and the fields of that struct go into ex.fields
+// under it. Each struct_type is walked one time, also when its
+// declaration names several fields.
 func (ex *extractor) structFieldsOf(structType *tree_sitter.Node) *TypeEnv {
 	env := NewTypeEnv(nil)
 	list := FirstNamedChildOfKind(structType, "field_declaration_list")
@@ -33,6 +38,13 @@ func (ex *extractor) structFieldsOf(structType *tree_sitter.Node) *TypeEnv {
 		typ := ""
 		if t := fd.ChildByFieldName("type"); t != nil {
 			typ = t.Utf8Text(ex.src)
+			if t.Kind() == "pointer_type" && t.NamedChildCount() > 0 {
+				t = t.NamedChild(0)
+			}
+			if t.Kind() == "struct_type" {
+				typ = namelessStructType(t)
+				ex.fields[typ] = ex.structFieldsOf(t)
+			}
 		}
 		for j := uint(0); j < fd.NamedChildCount(); j++ {
 			if c := fd.NamedChild(j); c.Kind() == "field_identifier" {
@@ -41,6 +53,70 @@ func (ex *extractor) structFieldsOf(structType *tree_sitter.Node) *TypeEnv {
 		}
 	}
 	return env
+}
+
+// namelessStructPrefix starts the type of a field whose type is a struct
+// with no name. No Go type has a name with `#`, so pass 2 finds no type
+// for it.
+const namelessStructPrefix = "#struct@"
+
+// namelessStructType is the type of a field whose type is the struct_type
+// n, a struct with no name: a key of extractor.fields, from the byte
+// where n starts.
+func namelessStructType(n *tree_sitter.Node) string {
+	return namelessStructPrefix + strconv.FormatUint(uint64(n.StartByte()), 10)
+}
+
+// IsNamelessStruct reports whether typ is the type of a Go field whose
+// type is a struct with no name (namelessStructType). The type is known,
+// and no node has its name.
+func IsNamelessStruct(typ string) bool {
+	return strings.HasPrefix(typ, namelessStructPrefix)
+}
+
+// elementTypes returns the index type and the element type of the Go type
+// text typ when typ is a slice, an array or a map: int and T for []T and
+// [4]T, K and V for map[K]V. Both are "" for any other type.
+func elementTypes(typ string) (index, elem string) {
+	typ = TypeName(typ)
+	open := 0
+	if strings.HasPrefix(typ, "map[") {
+		open = len("map")
+	} else if !strings.HasPrefix(typ, "[") {
+		return "", ""
+	}
+	depth := 0
+	for i := open; i < len(typ); i++ {
+		switch typ[i] {
+		case '[':
+			depth++
+		case ']':
+			depth--
+		}
+		if depth > 0 {
+			continue
+		}
+		elem = strings.TrimSpace(typ[i+1:])
+		if open == 0 {
+			return "int", elem
+		}
+		return strings.TrimSpace(typ[open+1 : i]), elem
+	}
+	return "", ""
+}
+
+// rangeTypes returns the types of the first and the second variable of a
+// range over a value of the Go type text typ: the index and the element
+// of a slice or an array, the key and the value of a map, and the element
+// of a channel. A type is "" when the text does not show it.
+func rangeTypes(typ string) (first, second string) {
+	typ = TypeName(typ)
+	for _, prefix := range []string{"<-chan ", "chan "} {
+		if elem, ok := strings.CutPrefix(typ, prefix); ok {
+			return elem, ""
+		}
+	}
+	return elementTypes(typ)
 }
 
 // bodyEnv returns the environment of one function or method body: the
@@ -64,7 +140,7 @@ func (ex *extractor) bodyEnv(decl *tree_sitter.Node) *TypeEnv {
 	}
 	params, _ := collectParams(decl, ex.src)
 	for _, p := range params {
-		env.Declare(p.Name, p.Type)
+		env.Declare(p.Name, paramBodyType(p))
 	}
 	body := decl.ChildByFieldName("body")
 	if body == nil {
@@ -110,22 +186,45 @@ func (ex *extractor) bodyEnv(decl *tree_sitter.Node) *TypeEnv {
 				env.DeclareIn(id.Utf8Text(ex.src), t, uint32(n.EndByte()), ScopeEnd(n, "go"))
 			}
 		case "range_clause":
-			if left := n.ChildByFieldName("left"); left != nil {
-				for i := uint(0); i < left.NamedChildCount(); i++ {
-					if id := left.NamedChild(i); id.Kind() == "identifier" {
-						env.DeclareIn(id.Utf8Text(ex.src), "", uint32(n.StartByte()), ScopeEnd(n, "go"))
-					}
+			left := n.ChildByFieldName("left")
+			if left == nil {
+				return true
+			}
+			// The right side is read before the variables are declared:
+			// in `for _, m := range m` it names the outer m.
+			var types [2]string
+			if right := n.ChildByFieldName("right"); right != nil {
+				types[0], types[1] = rangeTypes(ex.exprType(env, right))
+			}
+			for i := uint(0); i < left.NamedChildCount(); i++ {
+				id := left.NamedChild(i)
+				if id.Kind() != "identifier" {
+					continue
 				}
+				typ := ""
+				if i < uint(len(types)) {
+					typ = types[i]
+				}
+				env.DeclareIn(id.Utf8Text(ex.src), typ, uint32(n.EndByte()), ScopeEnd(n, "go"))
 			}
 		case "func_literal":
 			params, _ := collectParams(n, ex.src)
 			for _, p := range params {
-				env.DeclareIn(p.Name, p.Type, uint32(n.StartByte()), uint32(n.EndByte()))
+				env.DeclareIn(p.Name, paramBodyType(p), uint32(n.StartByte()), uint32(n.EndByte()))
 			}
 		}
 		return true
 	})
 	return env
+}
+
+// paramBodyType returns the type that the parameter p has inside the body:
+// a variadic parameter `p ...T` is a []T there.
+func paramBodyType(p Param) string {
+	if p.Variadic && p.Type != "" {
+		return "[]" + p.Type
+	}
+	return p.Type
 }
 
 // exprType returns the static type of expression n when the syntax or the
@@ -162,12 +261,23 @@ func (ex *extractor) exprType(env *TypeEnv, n *tree_sitter.Node) string {
 		return typ
 	case "selector_expression":
 		operand, field := n.ChildByFieldName("operand"), n.ChildByFieldName("field")
-		if operand != nil && field != nil && operand.Kind() == "identifier" {
-			if typ, _ := env.LookupAt(operand.Utf8Text(ex.src), uint32(operand.StartByte())); typ != "" {
+		if operand != nil && field != nil {
+			if typ := ex.exprType(env, operand); typ != "" {
 				if fields := ex.fields[structName(typ)]; fields != nil {
 					t, _ := fields.Lookup(field.Utf8Text(ex.src))
 					return t
 				}
+			}
+		}
+	case "index_expression":
+		if operand := n.ChildByFieldName("operand"); operand != nil {
+			_, elem := elementTypes(ex.exprType(env, operand))
+			return TypeName(elem)
+		}
+	case "slice_expression":
+		if operand := n.ChildByFieldName("operand"); operand != nil {
+			if index, elem := elementTypes(ex.exprType(env, operand)); index == "int" {
+				return "[]" + elem
 			}
 		}
 	case "parenthesized_expression":

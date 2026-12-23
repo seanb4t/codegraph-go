@@ -135,6 +135,9 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # The depth of 2 also fetches the first parent of the checked-out
+          # commit, which the indexer revision drift guard reads.
+          fetch-depth: 2
 
       - name: Set up tools
         uses: ./.github/actions/setup-tools
@@ -185,6 +188,15 @@ jobs:
       # generates from the live Cobra tree.
       - name: CLI reference drift guard (DOCS-05)
         run: task docs:cli:drift
+
+      # internal/schema/extractor_revision_gen.go still passes the rules of
+      # the task against its base. The base is the first parent of the
+      # checked-out commit: the base branch for the merge commit of a pull
+      # request, and the commit before for a push.
+      - name: Indexer revision drift guard
+        env:
+          REVISION_BASE: HEAD^1
+        run: task indexer:revision:drift
 
       # The committed THIRD_PARTY_NOTICES.txt still matches the Go modules
       # in go.mod and the packages in web/build/, and go-licenses finds a

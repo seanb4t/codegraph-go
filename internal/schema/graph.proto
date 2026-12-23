@@ -367,6 +367,12 @@ message Meta {
   // unchanged files that lack them.
   bool has_c_prototypes = 17;
 
+  // extractor_revision is schema.ExtractorRevision of the indexer that
+  // wrote this graph. Absent or 0 means a graph from before the field.
+  // `sync` rebuilds a graph with a lower revision than the binary from
+  // scratch once, and refuses one with a higher revision.
+  uint32 extractor_revision = 18;
+
   // Reserved now, for future graph-level provenance (a central server,
   // CI-distributed indexes) so it lands at a pre-agreed number instead of
   // colliding with whatever the next organic field would be — mirroring

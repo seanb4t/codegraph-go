@@ -22,6 +22,32 @@ vars:
         [ "$have" = "$want" ] || { echo "$tool on PATH is ${have:-missing}, not the mise.toml pin $want: run tasks with mise activate, or as mise exec -- task <target>" >&2; exit 1; }
       done
 
+  # run_indexrev ARGS... runs tools/indexrev with ARGS. The base ref is
+  # INDEXREV_BASE, or origin/main when that variable is empty. If the base
+  # ref is an ancestor of HEAD and holds the record, the record of that ref
+  # is the -base of the run. A branch that does not hold the base ref gets no
+  # base. A base ref from INDEXREV_BASE must name a commit.
+  INDEXREV_LIB: |
+    run_indexrev() {
+      local base="${INDEXREV_BASE:-origin/main}"
+      local record=internal/schema/extractor_revision_gen.go
+      if [ -n "${INDEXREV_BASE:-}" ] && ! git rev-parse --verify --quiet "${base}^{commit}" >/dev/null; then
+        echo "::error::indexrev: REVISION_BASE ${base} names no commit of this clone, so the record has no base to compare with — fetch that ref, or set REVISION_BASE to a ref that exists" >&2
+        return 1
+      fi
+      if git merge-base --is-ancestor "${base}" HEAD 2>/dev/null && git cat-file -e "${base}:${record}" 2>/dev/null; then
+        local scratch
+        scratch=$(mktemp -d)
+        trap "rm -rf '${scratch}'" EXIT
+        git show "${base}:${record}" > "${scratch}/base.go"
+        echo "indexrev: the base record is ${record} at ${base}"
+        go run ./tools/indexrev "$@" -base "${scratch}/base.go"
+      else
+        echo "indexrev: no base record (${base} is not an ancestor of HEAD, or it holds no record)"
+        go run ./tools/indexrev "$@"
+      fi
+    }
+
   # run_gotestsum NAME GO-TEST-ARGS... runs go test through gotestsum. It writes
   # test-results/NAME.xml (JUnit) and NAME.json, then prints the 20 slowest
   # tests. It does not pass --rerun-fails, so a failed test is never rerun:
@@ -626,6 +652,51 @@ tasks:
         fi
 
         echo "docs:cli:drift: docs/CLI-REFERENCE.md byte-identical to a fresh regeneration (temporary file only — source tree untouched)"
+
+  indexer:revision:
+    desc: >-
+      Writes internal/schema/extractor_revision_gen.go, the record of the
+      indexer revision, via tools/indexrev. It leaves a record that passes
+      the rules of indexer:revision:drift as it is. For each other record it
+      writes the hash of the current inputs and a revision that is one above
+      the higher of the committed record and the record of the base ref. The
+      base ref is REVISION_BASE, or origin/main without it. The task fails
+      when REVISION_BASE is set and names no commit.
+    env:
+      INDEXREV_BASE: '{{.REVISION_BASE}}'
+    preconditions:
+      - sh: command -v go
+        msg: "go not found — indexer:revision runs the generator via go run."
+      - sh: command -v git
+        msg: "git not found — indexer:revision reads the base record via git show."
+    cmds:
+      - |
+        set -euo pipefail
+        {{.INDEXREV_LIB}}
+        run_indexrev
+
+  indexer:revision:drift:
+    desc: >-
+      The drift guard of the indexer revision record. It writes nothing. It
+      fails when the record does not match the indexer sources and the
+      tree-sitter module versions, when its revision is below the record of
+      the base ref, or when its hash differs from that record and its
+      revision is not above it. The base ref is REVISION_BASE, or
+      origin/main without it. The guard also fails when REVISION_BASE is set
+      and names no commit. It reports the number of source files and modules
+      that it hashed, and fails when either is 0.
+    env:
+      INDEXREV_BASE: '{{.REVISION_BASE}}'
+    preconditions:
+      - sh: command -v go
+        msg: "go not found — indexer:revision:drift runs the generator via go run."
+      - sh: command -v git
+        msg: "git not found — indexer:revision:drift reads the base record via git show."
+    cmds:
+      - |
+        set -euo pipefail
+        {{.INDEXREV_LIB}}
+        run_indexrev -check
 
   changie:
     desc: >-

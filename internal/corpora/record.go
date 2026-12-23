@@ -35,10 +35,11 @@ var goldenVolatileKeys = map[string]bool{
 	"dbSizeBytes": true,
 }
 
-// statusVolatileKeys are the four ADDITIONAL host-or-timing-specific
-// query.StatusResult keys this package strips on top of
-// goldenVolatileKeys. StripVolatile is a superset of the golden suite's
-// policy — a strictly broader policy, not the same policy applied twice:
+// statusVolatileKeys are the ADDITIONAL query.StatusResult keys this
+// package strips on top of goldenVolatileKeys. Each one is specific to a
+// host, to a moment or to a build. StripVolatile is a superset of the
+// golden suite's policy — a strictly broader policy, not the same policy
+// applied twice:
 //
 //   - projectPath, indexPath — host-local absolute filesystem paths; a
 //     published, committed record must not leak a developer's or CI
@@ -47,15 +48,20 @@ var goldenVolatileKeys = map[string]bool{
 //     nested object whenever a mismatch is detected.
 //   - stale — a point-in-time watcher/daemon signal with no meaning once
 //     the measurement is committed to git.
+//   - builtWithExtractionVersion, currentExtractionVersion — the indexer
+//     revision, which grows with each change of the indexer, also with a
+//     change that leaves the graph of a corpus as it is.
 //
 // A reader who expects only the golden suite's three keys to disappear
-// will be surprised these four vanish too, which is exactly why this is
+// will be surprised these vanish too, which is exactly why this is
 // spelled out here rather than left implicit.
 var statusVolatileKeys = map[string]bool{
-	"projectPath":      true,
-	"indexPath":        true,
-	"worktreeMismatch": true,
-	"stale":            true,
+	"projectPath":                true,
+	"indexPath":                  true,
+	"worktreeMismatch":           true,
+	"stale":                      true,
+	"builtWithExtractionVersion": true,
+	"currentExtractionVersion":   true,
 }
 
 // isVolatileKey reports whether StripVolatile removes key: every name in

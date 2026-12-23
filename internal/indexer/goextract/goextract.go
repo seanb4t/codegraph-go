@@ -102,7 +102,8 @@ type extractor struct {
 	result  *FileResult
 	alloc   *nodeid.Allocator
 
-	// fields maps each struct type declared in the file to the
+	// fields maps each struct type declared in the file, and each struct
+	// with no name that is the type of a field (namelessStructType), to the
 	// environment of its fields, and env is the type environment of the
 	// function body under extraction (design D17), or nil outside a body.
 	fields map[string]*TypeEnv

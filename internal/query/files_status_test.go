@@ -445,19 +445,19 @@ func TestStatus(t *testing.T) {
 		}
 	})
 
-	t.Run("version/extraction fields derive from schema.SchemaVersion", func(t *testing.T) {
+	t.Run("version derives from schema.SchemaVersion, and the extraction fields from schema.ExtractorRevision", func(t *testing.T) {
 		wantVersion := fmt.Sprintf("%d", schema.SchemaVersion)
 		if got.Version != wantVersion {
 			t.Fatalf("Status.Version: got %q, want %q (schema.SchemaVersion-derived)", got.Version, wantVersion)
 		}
-		if got.Index.BuiltWithExtractionVersion != schema.SchemaVersion {
-			t.Fatalf("Status.Index.BuiltWithExtractionVersion: got %d, want schema.SchemaVersion=%d", got.Index.BuiltWithExtractionVersion, schema.SchemaVersion)
+		if got.Index.BuiltWithExtractionVersion != schema.ExtractorRevision {
+			t.Fatalf("Status.Index.BuiltWithExtractionVersion: got %d, want schema.ExtractorRevision=%d", got.Index.BuiltWithExtractionVersion, schema.ExtractorRevision)
 		}
-		if got.Index.CurrentExtractionVersion != schema.SchemaVersion {
-			t.Fatalf("Status.Index.CurrentExtractionVersion: got %d, want schema.SchemaVersion=%d", got.Index.CurrentExtractionVersion, schema.SchemaVersion)
+		if got.Index.CurrentExtractionVersion != schema.ExtractorRevision {
+			t.Fatalf("Status.Index.CurrentExtractionVersion: got %d, want schema.ExtractorRevision=%d", got.Index.CurrentExtractionVersion, schema.ExtractorRevision)
 		}
 		if got.Index.ReindexRecommended {
-			t.Fatal("Status.Index.ReindexRecommended: got true, want false for a freshly-indexed fixture at the current schema version")
+			t.Fatal("Status.Index.ReindexRecommended: got true, want false for a freshly-indexed fixture at the current schema version and indexer revision")
 		}
 	})
 

@@ -1,0 +1,12 @@
+schema: spec-driven-reviewed
+created: 2026-12-22
+goal: |
+  Issue 344 asks that a call through a name that a Rust `use` declaration imports resolves to its definition. The plan gives it a proposal and a capability matrix line.
+  What the module key of a Rust file is: "Real Rust paths as keys".
+  Glob imports and re-exports in the first change: "Neither, file follow-ups".
+  The false edge of a bare call to a same-file method: "Own issue and fix PR".
+  Two packages of one repository with the same library name: "Accept, name it as a limit".
+  A sync after a change of `Cargo.toml` with no change to a Rust file, which is wrong on `main` for `go.mod` too: "File a bug, keep #344 narrow".
+  The rows of the plan review of round 1: "Fix all 19 now".
+  A sync that keeps an inheritance edge to a removed node, which is wrong on `main` for Python and TypeScript: "Own issue and fix PR".
+  The TOML line helpers of the Codex configuration editor and the manifest scan: "Share the helpers".

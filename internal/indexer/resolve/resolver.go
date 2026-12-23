@@ -219,8 +219,10 @@ func baseTypeName(typ string) string {
 // in when it came from a deferred fill, the same-file declaration whose
 // scope holds the reference (D15), the module an alias names, the
 // module a simple-name import names, the caller's own module, and the
-// module a qualifier names. It returns the module the type belongs to,
-// which is also the module to wait on when the type is missing.
+// module a qualifier names. In a Go file, a qualifier that names an
+// import decides the module, and no other module is tried. It returns the
+// module the type belongs to, which is also the module to wait on when
+// the type is missing.
 func (rs *resolver) findType(r goextract.FileResult, alias, typ, writtenIn string, line, col int32) (symbols.Candidate, string, bool) {
 	base := baseTypeName(typ)
 	if base == "" {
@@ -231,6 +233,13 @@ func (rs *resolver) findType(r goextract.FileResult, alias, typ, writtenIn strin
 		waitModule = writtenIn
 		if c, ok := rs.typeIn(r, writtenIn, base); ok {
 			return c, writtenIn, true
+		}
+	} else if r.Language == "go" {
+		if qualifier, _, ok := strings.Cut(goextract.TypeName(typ), "."); ok {
+			if mod, ok := r.Imports[qualifier]; ok {
+				c, found := rs.typeIn(r, mod, base)
+				return c, mod, found
+			}
 		}
 	}
 	if alias == "" && !strings.ContainsAny(goextract.TypeName(typ), ".:") {
@@ -439,7 +448,8 @@ const IncludeModule = "\x00include"
 // a receiver of unknown type. A receiver is unknown when it has no type,
 // when its type is the deferred type of a call, or when it is a bare name
 // that names no type, as a package variable does. A receiver of a type
-// of another package, as http.Client, is known.
+// of another package, as http.Client, is known, and so is a receiver
+// whose type is a struct with no name.
 func (rs *resolver) isUnknownReceiverWrite(r goextract.FileResult, ref goextract.UnresolvedRef) bool {
 	if r.Language != "go" || !ref.Member || !goextract.IsWriteAccess(ref.Access) {
 		return false
@@ -448,7 +458,7 @@ func (rs *resolver) isUnknownReceiverWrite(r goextract.FileResult, ref goextract
 	switch {
 	case recv == "" || isDeferred(recv):
 		return true
-	case ref.PkgAlias != "" || strings.Contains(recv, "."):
+	case ref.PkgAlias != "" || strings.Contains(recv, "."), goextract.IsNamelessStruct(recv):
 		return false
 	}
 	return !rs.view.IsTypeName(recv)
