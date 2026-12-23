@@ -5296,7 +5296,7 @@ SOFTWARE.
 ----------------------------------------
 
 Name: @tanstack/svelte-table
-Version: 9.3.2
+Version: 9.3.3
 License: MIT
 Source: https://github.com/TanStack/table.git
 
@@ -5354,7 +5354,7 @@ SOFTWARE.
 ----------------------------------------
 
 Name: @tanstack/table-core
-Version: 9.3.1
+Version: 9.3.3
 License: MIT
 Source: https://github.com/TanStack/table.git
 
