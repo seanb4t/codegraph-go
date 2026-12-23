@@ -24,7 +24,7 @@
 		"@sveltejs/ts-content-mapper": "^0.2.1",
 		"@sveltejs/vite-plugin-svelte": "^7.3.3",
 		"@tailwindcss/vite": "4.3.5",
-		"@tanstack/svelte-table": "9.3.2",
+		"@tanstack/svelte-table": "9.3.3",
 		"@tanstack/svelte-virtual": "3.14.4",
 		"@testing-library/jest-dom": "8.0.0",
 		"@testing-library/svelte": "5.4.2",
