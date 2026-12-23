@@ -1,5 +1,5 @@
 // Package storetest holds helpers for tests that compare stores or that
-// prepare the metadata of one. Only tests import it.
+// prepare the metadata or the nodes of one. Only tests import it.
 package storetest
 
 import (
@@ -92,6 +92,29 @@ func SetExtractorRevision(t testing.TB, storeDir string, revision uint32) {
 	}
 	if err := w.PutMeta(changed); err != nil {
 		t.Fatalf("PutMeta: %v", err)
+	}
+	if err := w.Commit(); err != nil {
+		t.Fatalf("Commit: %v", err)
+	}
+}
+
+// PutNode writes node into the store at storeDir and changes nothing else.
+// A test uses it to make a store that holds a node no source file declares.
+func PutNode(t testing.TB, storeDir string, node *schema.Node) {
+	t.Helper()
+
+	store, err := graphstore.Open(storeDir)
+	if err != nil {
+		t.Fatalf("graphstore.Open: %v", err)
+	}
+	defer store.Close()
+
+	w, err := store.NewWriter()
+	if err != nil {
+		t.Fatalf("NewWriter: %v", err)
+	}
+	if err := w.PutNode(node); err != nil {
+		t.Fatalf("PutNode: %v", err)
 	}
 	if err := w.Commit(); err != nil {
 		t.Fatalf("Commit: %v", err)
