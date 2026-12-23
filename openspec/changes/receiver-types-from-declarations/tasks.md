@@ -2,8 +2,8 @@
 
 ## 1. The preconditions and the store
 
-- [ ] 1.1 Make sure that the indexer revision of #492 and the fix of #476 are on the branch. If one of them is missing, stop the implementation. Verify with `test -f internal/schema/extractor_revision_gen.go && rg -q 'func namelessStructType' internal/indexer/goextract/gotypeenv.go`. Covers: none
-- [ ] 1.2 Add `string declared_type = 23` and `string declared_type_module = 24` to `Node` in `internal/schema/graph.proto`, with a comment that names the kinds and the languages that set them, and run `task proto:gen`. Verify with `mise exec -- task proto:drift`. Covers: A field or a variable records its type as data
+- [x] 1.1 Make sure that the indexer revision of #492 and the fix of #476 are on the branch. If one of them is missing, stop the implementation. Verify with `test -f internal/schema/extractor_revision_gen.go && rg -q 'func namelessStructType' internal/indexer/goextract/gotypeenv.go`. Covers: none
+- [x] 1.2 Add `string declared_type = 23` and `string declared_type_module = 24` to `Node` in `internal/schema/graph.proto`, with a comment that names the kinds and the languages that set them, and run `task proto:gen`. Verify with `mise exec -- task proto:drift`. Covers: A field or a variable records its type as data
 
 ## 2. Pass 1 records the types
 

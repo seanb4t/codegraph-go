@@ -166,9 +166,20 @@ type Node struct {
 	// parameter names, comments, spacing or default arguments. A prototype
 	// matches a definition when the two keys are equal. It is empty for
 	// every other language.
-	CParamKey     string `protobuf:"bytes,22,opt,name=c_param_key,json=cParamKey,proto3" json:"c_param_key,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	CParamKey string `protobuf:"bytes,22,opt,name=c_param_key,json=cParamKey,proto3" json:"c_param_key,omitempty"`
+	// declared_type is the type of a field, a variable or a constant as the
+	// source writes it, with its pointer, slice and map marks. For a type
+	// imported under another local name it holds the exported name. Go,
+	// TypeScript, JavaScript and Java set it. It is empty when the
+	// declaration shows no type. The resolver reads it to find the receiver
+	// type of a call through the declaration. No output shows it.
+	DeclaredType string `protobuf:"bytes,23,opt,name=declared_type,json=declaredType,proto3" json:"declared_type,omitempty"`
+	// declared_type_module is the module key where the head type of
+	// declared_type resolves: the module an import names, or else the
+	// module of the declaring file. It is set when declared_type is set.
+	DeclaredTypeModule string `protobuf:"bytes,24,opt,name=declared_type_module,json=declaredTypeModule,proto3" json:"declared_type_module,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *Node) Reset() {
@@ -351,6 +362,20 @@ func (x *Node) GetPrototype() bool {
 func (x *Node) GetCParamKey() string {
 	if x != nil {
 		return x.CParamKey
+	}
+	return ""
+}
+
+func (x *Node) GetDeclaredType() string {
+	if x != nil {
+		return x.DeclaredType
+	}
+	return ""
+}
+
+func (x *Node) GetDeclaredTypeModule() string {
+	if x != nil {
+		return x.DeclaredTypeModule
 	}
 	return ""
 }
@@ -1201,7 +1226,7 @@ var File_internal_schema_graph_proto protoreflect.FileDescriptor
 
 const file_internal_schema_graph_proto_rawDesc = "" +
 	"\n" +
-	"\x1binternal/schema/graph.proto\x12\fcodegraph.v1\"\xbc\x05\n" +
+	"\x1binternal/schema/graph.proto\x12\fcodegraph.v1\"\x93\x06\n" +
 	"\x04Node\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04kind\x18\x02 \x01(\tR\x04kind\x12\x12\n" +
@@ -1230,7 +1255,9 @@ const file_internal_schema_graph_proto_rawDesc = "" +
 	"\x10return_type_name\x18\x13 \x01(\tR\x0ereturnTypeName\x12\x16\n" +
 	"\x06nested\x18\x14 \x01(\bR\x06nested\x12\x1c\n" +
 	"\tprototype\x18\x15 \x01(\bR\tprototype\x12\x1e\n" +
-	"\vc_param_key\x18\x16 \x01(\tR\tcParamKeyJ\x04\b2\x10<\"\x88\x01\n" +
+	"\vc_param_key\x18\x16 \x01(\tR\tcParamKey\x12#\n" +
+	"\rdeclared_type\x18\x17 \x01(\tR\fdeclaredType\x120\n" +
+	"\x14declared_type_module\x18\x18 \x01(\tR\x12declaredTypeModuleJ\x04\b2\x10<\"\x88\x01\n" +
 	"\x05Param\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x12\n" +
 	"\x04type\x18\x02 \x01(\tR\x04type\x12\x1a\n" +
