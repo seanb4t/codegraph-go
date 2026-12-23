@@ -205,7 +205,7 @@ func (ex *extractor) bodyEnv(decl *tree_sitter.Node) *TypeEnv {
 				if i < uint(len(types)) {
 					typ = types[i]
 				}
-				env.DeclareIn(id.Utf8Text(ex.src), typ, uint32(n.StartByte()), ScopeEnd(n, "go"))
+				env.DeclareIn(id.Utf8Text(ex.src), typ, uint32(n.EndByte()), ScopeEnd(n, "go"))
 			}
 		case "func_literal":
 			params, _ := collectParams(n, ex.src)

@@ -174,3 +174,40 @@ func wire(v *Version) { v.Deleted = target }
 	}
 	g.requireOnlyCall(t, g.node(t, file, goextract.KindMethod, "Unref", ""), g.node(t, file, goextract.KindFunction, "target", ""))
 }
+
+// TestGoRangeVariableStartsAfterItsClause checks that a range variable
+// does not hide a variable of the same name inside its own range
+// expression.
+func TestGoRangeVariableStartsAfterItsClause(t *testing.T) {
+	const file = "a.go"
+	g := indexTree(t, map[string]string{
+		"go.mod": "module x\n\ngo 1.24\n",
+		file: `package x
+
+type Inner struct{}
+
+func (i *Inner) Offset(n int) int { return n }
+
+type Outer struct{ Items []*Inner }
+
+func (o *Outer) Offset(count int) int { return count }
+
+func inRangeExpression(x *Outer) {
+	for _, x := range x.Items[x.Offset(0):] {
+		_ = x
+	}
+}
+
+func inBody(x *Outer) {
+	for _, x := range x.Items {
+		x.Offset(0)
+	}
+}
+`,
+	})
+
+	outerOffset := g.node(t, file, goextract.KindMethod, "Offset", "(count int) int")
+	innerOffset := g.node(t, file, goextract.KindMethod, "Offset", "(n int) int")
+	g.requireOnlyCall(t, g.node(t, file, goextract.KindFunction, "inRangeExpression", ""), outerOffset)
+	g.requireOnlyCall(t, g.node(t, file, goextract.KindFunction, "inBody", ""), innerOffset)
+}
