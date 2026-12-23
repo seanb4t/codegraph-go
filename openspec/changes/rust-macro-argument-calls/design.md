@@ -28,7 +28,9 @@ A prototype ran on ripgrep 16.0.0 and on serde_json 1.0.157. `explore.md` holds 
 
 For a macro invocation that D3 selects, the extractor parses the bytes of its `token_tree` again as Rust, with the parse limited to that byte range. Arguments in parentheses or brackets are an expression, and the grammar accepts an expression at the top level of a file only as a statement. So the range holds one more byte after the closing delimiter, and that byte is a semicolon.
 
-The extractor keeps one copy of the file for these parses. It makes the copy at the first macro invocation of a file, one byte longer than the file. For each parse it writes the semicolon at the byte after the token tree, parses the range, and puts the old byte back. The bytes inside the range are never changed.
+The extractor keeps one copy of the file for these parses. It makes the copy at the first macro invocation of a file, with the length of the file. For each parse it writes the semicolon at the byte after the token tree, parses the range, and puts the old byte back. The bytes inside the range are never changed.
+
+A token tree that ends at the last byte of the file has no byte after it. For that one invocation the extractor parses a second copy that is one byte longer. So a file of exactly `MaxSourceBytes` bytes stays inside the size limit of D2 for each other invocation.
 
 If the root of the tree has an error or a missing node, the extractor drops the whole tree. It never uses a part of a tree with an error.
 
@@ -69,7 +71,7 @@ The extractor finds invocations in two places: where the call walk of a function
 
 ### D4: The call walk reads the parsed arguments
 
-`collectCalls` gets one more case: at a `macro_invocation` that D3 selects, it walks the tree of D1 with the same visitor and the same caller. `recordCall` is not changed. A macro invocation inside the arguments is a `macro_invocation` node of the parsed tree, so the same case reads it, one level deeper.
+`collectCalls` gets one more case: at a `macro_invocation` that D3 selects, it walks the tree of D1 with the same visitor and the same caller, in the environment of D5. `recordCall` is not changed. A macro invocation inside the arguments is a `macro_invocation` node of the parsed tree, so the same case reads it, one level deeper.
 
 The token tree of the first parse holds no `call_expression` and no `macro_invocation`, so no call is recorded twice.
 
@@ -77,17 +79,25 @@ A reference from macro arguments is an ordinary call reference. Pass 2 resolves 
 
 ### D5: The names that the arguments declare
 
-`bodyEnv` in `internal/indexer/mainstream/rustextract/typeenv.go` walks a body and declares each closure parameter, `let` binding and `for` pattern. It gets the same case as D4: at a `macro_invocation` that D3 selects, it walks the parsed tree with the same visitor. A name that the arguments declare is then in the environment before the calls are read.
+`bodyEnv` in `internal/indexer/mainstream/rustextract/typeenv.go` walks a body and declares each closure parameter, `let` binding and `for` pattern whose pattern is one name. That declaration walk moves into one method that takes an environment and a node. `bodyEnv` calls it on the body of the function, where it finds no name in macro arguments, because a token tree holds no closure, no `let` and no `for` node.
 
-The environment of a body has one scope today, and this stays. A name that macro arguments declare counts for the whole body, as a `let` of the body does.
+At a `macro_invocation` that D3 selects, the call walk makes a child of the current environment, with `goextract.NewTypeEnv` and the current environment as the parent. It calls the declaration walk on the parsed tree with the child, and then it reads the calls of that tree with the child. The child is current for that tree only. A macro invocation inside the arguments gets a child of that child.
 
-Each invocation is parsed once. The extractor keeps the tree of an invocation by the start byte of its token tree while it extracts one function, and closes each tree after the calls of that function are read.
+So a name that the arguments declare is known to the calls in those arguments and to no other call. It hides a name of the body there, as a closure parameter does in Rust. No lookup outside the arguments changes, so each plain call keeps the receiver type that it has today.
 
-Alternative: no declaration from the arguments, as in the prototype. `goextract.Receiver` then takes a name that is not declared as a candidate type, and a call on a local with the name of a type gets a wrong edge.
+The call walk meets the invocations in a closure and in a nested function too (D3), and it declares their names in the same way. The stop of `bodyEnv` at a nested function hides none of them.
+
+The call walk parses each invocation one time and closes the tree after it read the calls. The extractor keeps no tree.
+
+Alternatives:
+
+- No declaration from the arguments, as in the prototype. `goextract.Receiver` then takes a name that is not declared as a candidate type, and a call on a local with the name of a type gets a wrong edge.
+- The names of the arguments in the one scope of the body. `TypeEnv.Lookup` gives no type for a name with two declarations that disagree. A closure parameter in macro arguments with the name of a typed parameter then takes the edge of a plain call away.
+- A declaration with the byte span of the token tree (`DeclareIn`) and a lookup by position (`LookupAt`). Each lookup of the Rust extractor then changes, also for a plain call.
 
 ### D6: A macro at the top level of a file
 
-After the functions, the extractor goes over the children of the root. A child that is a `macro_invocation`, or an `expression_statement` that holds only one, is read as D3 and D4 say, with the id of the file node as the caller. The environment starts empty and gets the names of D5. There is no `self` type.
+After the functions, the extractor goes over the children of the root. A child that is a `macro_invocation`, or an `expression_statement` that holds only one, is read as D3 and D4 say, with the id of the file node as the caller. The environment of the file is empty, and each invocation gets its child environment as D5 says. There is no `self` type.
 
 The file node exists for each file, and a `contains` edge and an `imports` edge already have it as their source. Pass 2 takes the file of a reference from its file result, so it needs no change for a caller that is a file node. The prototype shows `callers`, `callees`, `impact` and `node` with a file as the caller (A9 of `explore.md`).
 
@@ -122,7 +132,9 @@ The implementation starts after the implementation of #492 is on `main`. The cha
 
 - The parser seam and its size limit: `Parser` and `MaxSourceBytes` in `internal/parser/parser.go`, `Parse` in `internal/parser/cgo/parser_cgo.go`. `RangeParser` follows them.
 - The call walk and the call reference: `collectCalls` and `recordCall` in `internal/indexer/mainstream/rustextract/rustextract.go`. The macro case uses both as they are.
-- The environment walk: `bodyEnv` in `internal/indexer/mainstream/rustextract/typeenv.go`.
+- The environment walk: `bodyEnv` in `internal/indexer/mainstream/rustextract/typeenv.go`. Its declaration walk becomes one method, which `bodyEnv`, the macro case of D4 and the file root of D6 call. No second copy of the closure, `let` and `for` rules exists.
+- The scope of an invocation: `NewTypeEnv` with a parent in `internal/indexer/goextract/typeenv.go`.
+- The weekly fuzz run: `.github/workflows/fuzz.yml` and the task `test:fuzz`.
 - The code of D1, D3 and D6 goes into `internal/indexer/mainstream/rustextract/macroargs.go` (new).
 - A pipeline test of a Rust file: `indexTree` as `internal/indexer/rustself_test.go` uses it.
 - A sync test that compares with a fresh index: `internal/indexer/sync_cinclude_test.go`.
@@ -145,6 +157,8 @@ The implementation starts after the implementation of #492 is on `main`. The cha
 - A macro outside the skip list that reads `name(args)` as something that is no call. The extractor writes a call edge for it.
 - The first argument of `matches!` and of the two assertion forms of it. It is an expression, and the extractor reads none of these invocations.
 - A macro in a `const` or `static` initializer, and a macro in an inline `mod` block. A plain call there gets no edge today.
-- The scope of a name that macro arguments declare. It counts for the whole body, as each `let` of the body does today.
+- A closure parameter, a `let` binding or a `for` pattern that is no single name, such as `|(i, item)|` or `|&item|`. The extractor declares no name for it, inside a macro as outside one.
+- A call on the result of a function whose written return type is `Self`. Pass 2 finds no type of that name, inside a macro as outside one.
+- An invocation that ends at the last byte of a file of exactly `MaxSourceBytes` bytes. The range parse refuses the longer copy, and that invocation gives no edge.
 - A call to an imported name and a method call on a receiver of unknown type. They resolve no better inside a macro than outside one.
 - A path that only a macro can write, such as `$crate::name`, and a name that a macro builds from parts.

@@ -48,7 +48,7 @@ WHEN the arguments of a Rust macro invocation are in parentheses or brackets and
 
 #### Scenario: A path call with a type
 
-- **WHEN** a file declares `Line` with the associated function `new`, and a function `built` holds `assert_eq!(Line::new(1).width(), 1);`
+- **WHEN** a file declares `Line` with the associated function `fn new(end: usize) -> Line`, and a function `built` holds `assert_eq!(Line::new(1).width(), 1);`
 - **THEN** `codegraph callees built` lists `new` and `width`
 
 ### Requirement: Macro arguments that are not Rust give no edge
@@ -121,7 +121,7 @@ WHEN the last segment of the name of an invoked Rust macro is `cfg`, `stringify`
 
 ### Requirement: A name that macro arguments declare is a local
 
-WHEN macro arguments that the indexer reads declare a name as a closure parameter, as a `let` binding or as a `for` pattern, the indexer SHALL treat that name as a local for the calls in those arguments. A written type or a typed initializer SHALL give the receiver its type. A name with no known type SHALL NOT resolve as a type or a module of that name.
+WHEN macro arguments that the indexer reads declare a name with a pattern that is one name, as a closure parameter, a `let` binding or a `for` pattern, the indexer SHALL treat it as a local for the calls in those arguments, also in a nested function. A written type or a typed initializer SHALL give the receiver its type. A name with no known type SHALL NOT resolve as a type or a module of that name. The declaration SHALL NOT change the type of a name outside those arguments.
 
 #### Scenario: A closure parameter with a written type
 
@@ -142,6 +142,26 @@ WHEN macro arguments that the indexer reads declare a name as a closure paramete
 
 - **WHEN** a file declares a struct `item` with the method `width`, and a function `looped` holds `run!({ for item in rows() { item.width(); } });`
 - **THEN** no call edge from `looped` targets `item.width`
+
+#### Scenario: A closure parameter with the name of a typed parameter
+
+- **WHEN** a file declares `Line` with the method `width`, and a function `shadowed` with the parameter `line: &Line` holds `line.width();` and `run!(|line| line.trim());`
+- **THEN** `codegraph callers width` lists `shadowed`
+
+#### Scenario: Two invocations declare one name with two types
+
+- **WHEN** a file declares `Line` with the method `width` and `Page` with the method `count`, and a function `both` holds `run!(|l: &Line| l.width());` and `run!(|l: &Page| l.count());`
+- **THEN** `codegraph callees both` lists `width` and `count`
+
+#### Scenario: A typed closure parameter in a nested function
+
+- **WHEN** a file declares `Line` with the method `width`, and a function `outer` holds a nested function `inner` whose body holds `run!(|l: &Line| l.width());`
+- **THEN** `codegraph callers width` lists `outer`
+
+#### Scenario: A closure parameter with the name of a type in a nested function
+
+- **WHEN** a file declares a struct `item` with the method `width`, and a function `outer` holds a nested function `inner` whose body holds `run!(|item| item.width());`
+- **THEN** no call edge from `outer` targets `item.width`
 
 ### Requirement: A call in a macro at the top level of a file has the file as its caller
 

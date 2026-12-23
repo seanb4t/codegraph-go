@@ -16,7 +16,6 @@ A prototype adds 41 call edges to ripgrep, about 4% of its call edges, and 79 to
 - A name that is declared inside macro arguments, such as a closure parameter, is a local for the calls there.
 - A macro invocation that is an item at the top level of a file has no function around it. A call in its arguments gets the file as its caller. `codegraph callers` can then list a file, which it does not do for any language today.
 - The capability matrix names what the extractor reads in macro arguments and what it does not read.
-- The first sync after the upgrade rebuilds each store one time, through the indexer revision of #492.
 
 Out of scope:
 
