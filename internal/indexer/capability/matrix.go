@@ -99,6 +99,8 @@ var matrix = map[string]CapabilityEntry{
 		Routing:    CoverageFull,
 		Gaps: []string{
 			"The value of a composite-literal element is not recorded as a read. A keyed element still records its write to the field.",
+			"The type of a field is known only in the file that declares its struct. A method call through a field of a struct from another file of the package stays unresolved.",
+			"A package variable has no type in the index. A method call on a package variable stays unresolved.",
 		},
 	},
 
