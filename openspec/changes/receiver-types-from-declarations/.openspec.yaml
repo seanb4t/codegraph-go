@@ -1,0 +1,12 @@
+schema: spec-driven-reviewed
+created: 2026-12-22
+goal: |
+  #483 and #485 in one proposal: "One change for both".
+  Where the declared type of a field or a variable lives: "Type field on nodes". Its form: "Type text plus module".
+  Languages: "All eight extractors". After the finding that five extractors write no field or variable node: "Two changes". This change covers Go, TypeScript, JavaScript and Java.
+  A variable of another Go package: "Yes, exported variables".
+  The link that a sync needs between a caller and a field: "A references edge". A lookup that fails: "Yes, wait names".
+  A field that a superclass declares: "Where pass 2 walks owners".
+  The rebuild of old stores: "Wait for #492".
+  Nodes for the fields of a Go struct with no name, and promoted fields: "Yes, both".
+  A variable whose initializer is a call: "A later change".
