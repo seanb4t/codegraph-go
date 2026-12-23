@@ -31,7 +31,7 @@
 		"@types/node": "^26.6.12",
 		"bits-ui": "^2.24.3",
 		"jsdom": "31.3.0",
-		"rollup-plugin-license": "3.7.2",
+		"rollup-plugin-license": "3.8.0",
 		"svelte": "^5.63.0",
 		"svelte-check": "^4.8.1",
 		"tailwind-variants": "^4.1.0",
