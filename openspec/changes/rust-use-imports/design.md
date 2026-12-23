@@ -1,0 +1,198 @@
+# Design
+
+## Context
+
+See `proposal.md` for the reason. Four facts of the code shape the approach.
+
+- The Rust extractor reads one file. It gets the module key of the file and its path, and nothing about other files (`internal/indexer/mainstream/rustextract/rustextract.go`).
+- Discovery asks a language for one descriptor for the index root, and then for the module key of each file (`internal/indexer/discover/discoverexclusion.go`). Today the Rust key comes from the `Cargo.toml` of the root only (`internal/indexer/extract/languages_rust.go`).
+- Pass 2 resolves a reference through `FileResult.Imports`, a map from an alias to a module key. A call that does not resolve leaves one wait: a module key and a name. A later sync that declares that name in that module parses the waiting file again (`internal/indexer/resolve/resolver.go`, `internal/indexer/sync.go`).
+- A node id holds the path of its file, not its module key. Two files with one key give no id twice.
+
+The project adds no dependency and runs no Cargo command. The implementation needs the indexer revision of issue #492 and the fix of issue #511 on its branch.
+
+## Goals / Non-Goals
+
+**Goals:**
+
+- A `use` path, and a path in a call or a type, names the same file that the Rust compiler reads for it, for the layouts that Cargo finds with no extra attribute.
+- A reading that the indexer cannot make gives a miss. It never gives an edge to another declaration of the same name.
+- A sync after a change to Rust files gives the graph of a full index.
+- Pass 2 changes for Rust only.
+
+**Non-Goals:**
+
+- The module tree that the `mod` declarations of a crate build. The place of a file gives its module path.
+- A change to the `imports` references and the package nodes that a `use` leaf gives today.
+- A new rule for the sync.
+
+## Decisions
+
+### D1: The module key of a Rust file
+
+The key is the crate of the file and then its module path, with `::` between the names.
+
+1. The package of a file is the nearest directory above it, up to the index root, whose `Cargo.toml` has a `[package]` section with a `name`. A file with no package keeps its path as its key, as a Rust file does today in a tree with no root manifest.
+2. The library name `L` of a package is the `name` of its `[lib]` section, or else the package name with each `-` as `_`.
+3. A package has source directories, and each one has a crate key:
+
+   | source directory | crate key | root files |
+   |---|---|---|
+   | the directory of the `path` of `[lib]`, or else `src` | `L` | that path, or else `src/lib.rs` |
+   | `src` | `L` | `src/main.rs` |
+   | the directory of the `path` of a `[[bin]]`, `[[test]]`, `[[bench]]` or `[[example]]` section | `L/<directory>` | that path |
+   | `src/bin`, `tests`, `benches`, `examples` | `L/<directory>` | none, unless a section names one |
+
+   A directory that is also the library directory keeps the key `L`, and the path that a section names there is one more root file. `<directory>` is the path of the directory under the package.
+4. A file belongs to the longest source directory that holds it. A file of a package in no source directory, such as `build.rs`, keeps its path as its key.
+5. A root file has the crate key as its module key. Each other file has the crate key, then `::`, then its path under the source directory with `::` for each `/`, with no `.rs`, and with no last `mod`.
+
+So `crates/ignore/src/walk.rs` gets `ignore::walk`, `src/text/mod.rs` gets `L::text`, and `tests/json.rs` gets `L/tests::json`. A crate key with a `/` is one that no `use` path can name, which is right: no other crate can import a binary, a test, a bench or an example.
+
+The key depends only on the path of the file and on the manifests above it. It does not depend on which other Rust files exist.
+
+Alternatives. The keys of today, with a search for the file of each `use` path in pass 2: the search needs the crate of each file anyway, and the stored waits need a key that a later file can match. The keys of today, with a match by name in the crate: it guesses, and the second goal forbids that. A read of each `mod` declaration to build the real module tree: it needs a pass over all files before the first key exists, and the layout rules above give a key to each file of both measured repositories with no two files on one key.
+
+### D2: Reading the manifests
+
+- The Rust descriptor is always present. It holds the index root and a cache from a directory to what its `Cargo.toml` says. The module key function walks from the directory of the file up to the root and reads each manifest one time. It adds no walk of the tree, so the exclusions of discovery hold.
+- The reader is the line scan of `readRustDescriptor`, with more fields. It reads the section headers, the `name` of `[package]`, the `name` and the `path` of `[lib]`, and the `path` of each `[[bin]]`, `[[test]]`, `[[bench]]` and `[[example]]` section. It moves to `internal/indexer/extract/rustmanifest.go` (new).
+- The scan does not read a dotted key such as `lib.path`, an inline table, a string on several lines, or the `autobins` family of settings. A manifest in one of these forms gives a key that names no file of another package, so imports miss and no edge is wrong.
+- `ModulePath` of the descriptor gives the package name of the root manifest, or an empty string. Discovery reads that value for Go only.
+- The module key function has one caller, the file loop of discovery, so the cache needs no lock.
+
+Alternatives. `cargo metadata` gives the exact targets, and the project runs no Cargo command. A TOML library reads each form, and the project adds no dependency for a few fields.
+
+### D3: The names that the declarations of a file give
+
+The extractor builds one table for a file: a local name and the full path that it stands for. It lives in `internal/indexer/mainstream/rustextract/names.go` (new).
+
+- A `use` declaration at the top level, with or without `pub`: one entry for each leaf. A leaf in a list gets the path of the list before it. `as` gives the local name, and `self` in a list names the path of the list. A glob leaf and an `as _` leaf give no entry.
+- `extern crate a as b;` gives `b` the path `a`.
+- `mod x;` with no body gives `x` the key of the file and then `::x`.
+
+The first name of each path becomes a full path:
+
+| first name | becomes |
+|---|---|
+| `crate` | the crate key of the file, which is its module key up to the first `::` |
+| `self` | the module key of the file |
+| `super` | the module key of the file with its last name removed, one name for each `super` |
+| a name that a `mod` or an `extern crate` declaration of the file gives | the path of that declaration |
+| any other name | itself: the name of a crate |
+
+A `super` in a file whose key is one name gives no entry. The `imports` references of today stay as they are.
+
+### D4: A reference carries its full path
+
+The extractor writes each reference that uses a name of the table in the form that pass 2 reads for the other languages. Each module path that a reference names is also an entry of `FileResult.Imports` with itself as its value, as `internal/indexer/csharpextract/csharpextract.go` does for a qualified name.
+
+- **A bare call.** The reference of a called name that is in the table gets the last name of its path as its name and the path before it as its alias. The path must have two names or more, and the function must declare no local of that name. This is the form that `internal/indexer/pyextract/pyextract.go` gives a `from m import f as g`.
+- **A path call.** The extractor makes the path before the last `::` a full path with the table of D3. The reference gets that path as its alias and as its receiver type. This is the form that `goextract.Receiver` in `internal/indexer/goextract/typeenv.go` gives an imported name: pass 2 reads it as a type first and as a module second. A path of one name that is no entry of the table, such as `Line` in `Line::new()`, gets the same form. `Self`, a path with type arguments and a path in angle brackets stay as today.
+- **A type.** The extractor declares a name with a type for a parameter, a `let` declaration, a closure parameter and a struct expression. A type whose first name is in the table, or is `crate`, `self` or `super`, gets the full path in place of the written one. The reference marks and the type arguments around it stay. A type of one name that is not in the table stays as written.
+- **The trait of an `impl` block.** The `embeds` reference gets the name of the trait and the module of its path as its alias.
+
+The type of an `impl` block stays as written, so an `impl` block in another file than its type gives its type no method, as today.
+
+### D5: Pass 2 reads a Rust path
+
+A new predicate beside `implicitThis` in `internal/indexer/resolve/resolver.go` names the languages whose aliases are paths. It is true for Rust only.
+
+- **A type** (`findType`). A type text with a path names the type of that name in the module of that path, and no other. A type text of one name names the declaration of the file that is in scope, and no other. The lookup by an import of the same name and the lookup in the whole module do not run. The first step, the module in which a filled return type was written, does not change.
+- **A path call.** A path that names a type sends the call to the members of that type. Any other path is a module, and the candidates are the declarations of that name in that module with the methods removed, through `bareTargets` of the fix of #511. A Rust module and a Rust type cannot have the same path, so the order of the two readings changes no result.
+- **A bare call of an imported name** takes the existing branch for an alias. Its candidates lose their methods in the same way.
+- **The waits.** A path call that resolves by neither reading waits on the module of each reading: the path for a function, and the path before its last name for a method of a type. `callOutcome` gets a second wait, and `internal/indexer/resolve/calls.go` and `internal/indexer/resolve/units.go` store both. A wait on the key of the file itself is left out, because a declaration that the file gains makes the sync parse the file.
+
+Alternatives. The form of Python and TypeScript alone, `Imports[local] = module`: one alias cannot say whether the last name of `use a::b` is a module or an item, and Rust code uses both forms on most lines. The raw path in `Imports` with a split at each site that reads the map: it changes each of those sites for each language. A view method that says whether a module exists, to choose one reading at once: a later sync can add that module, so the file must wait on both readings anyway.
+
+### D6: A bare name stays in its file
+
+With D1, `src/lib.rs` and `src/main.rs` of one package have the same key. For Rust, the last step of a bare call and of a bare reference keeps only the candidates of the file itself. A name that the file imports resolves through D4 before that step. Each Rust file had a key of its own before this change, except a pair such as `a.rs` and `a/mod.rs`, so no edge of today goes away.
+
+### D7: The sync
+
+`internal/indexer/sync.go` does not change. A sync counts a name as new under the module key of the file that declares it. Each miss of D5 waits on that pair:
+
+| the reference | resolves after | the wait |
+|---|---|---|
+| a call of an imported function | the module gains the function | the module, the function |
+| a path call, read as a module | the module gains the function | the path, the function |
+| a path call, read as a type | the file of the type gains the method, or the module gains the type with its method | the path before its last name, the method |
+| a method call on a value of an imported type | the same | the module of the type, the method |
+| the trait of an `impl` block | the module gains the trait | the module, the trait |
+
+A file that goes away takes its nodes with it, and the sync already parses each file that had an edge to one of them. A file that moves is a file that goes away and a file that appears.
+
+The model of `TestSyncEqualsFreshIndex` in `internal/indexer/sync_property_test.go` gets Rust files with imports, so each generated sequence of edits compares a sync with a fresh index.
+
+A change of `Cargo.toml` alone moves the keys of files that the sync does not parse. The store holds no key to compare, and the same gap exists for `go.mod` today. Issue #518 covers it.
+
+### D8: The capability matrix and the rebuild
+
+- The Rust entry of `internal/indexer/capability/matrix.go` loses the gap that says `use` declarations never give imports. It gains one gap that names what resolves through a path and each limit of the section `Not covered`. `docs/LANGUAGE-CAPABILITY-MATRIX.md` and the package comment of `internal/indexer/mainstream/rustextract/types.go` say the same.
+- The module key of each Rust file changes, so a store of an older release holds stale keys. The change edits files under `internal/indexer`, so `task indexer:revision` gives a new indexer revision, and the first sync of the new release rebuilds each store one time, as #492 specifies.
+
+## Risks / Trade-offs
+
+- [A manifest edit with no source edit leaves a store behind] → Issue #518. Until its fix, `codegraph index --force` gives the new keys. The matrix names the limit.
+- [The line scan misreads a manifest] → The key then names no file of another package, so the result is a miss. The matrix names the forms that the scan reads.
+- [A file keeps more waits] → An import of a crate outside the repository never resolves, so its wait stays. The task that measures both corpora records the count of unresolved names before and after.
+- [Two root files of one package declare the same name] → A path such as `crate::run` from a module can name either one, and pass 2 picks one. Section `Not covered` names it.
+- [The numbers of the benchmark and the golden files of Rust change] → The change adds edges and changes each Rust module key. The golden task records the new files, and no golden of another language changes.
+- [A path of one name, such as `Vec::new()`, is now read as a crate root too] → No file has the key `Vec`, so the result is a miss, and the wait names `Vec` in place of the key of the file.
+
+## Migration Plan
+
+No flag and no command. The new indexer revision rebuilds each store on its first sync. A rollback is a revert of the change: the older release refuses the newer store and names both ways out, as #492 specifies.
+
+## Requirement map
+
+| Requirement | Decision |
+|---|---|
+| A Rust path names the files of the crate that a manifest declares | D1, D2, D3 |
+| A call to an imported Rust function gets its call edge | D3, D4, D5 |
+| A Rust call through an imported module or type gets its call edge | D3, D4, D5 |
+| A Rust call with a full path gets its call edge | D4, D5 |
+| An imported Rust type resolves where a type is written | D4, D5 |
+| A Rust import that the indexer does not follow gives no edge | D3, D5 |
+| A bare Rust name resolves in its file and through its imports only | D6 |
+| A sync resolves Rust imports as a full index does | D7 |
+
+## Reuse
+
+- The manifest reader in `internal/indexer/extract/rustmanifest.go` (new) follows the line scan of `readRustDescriptor` in `internal/indexer/extract/languages_rust.go`, which moves there.
+- The descriptor that carries state for the module key function follows `internal/indexer/extract/languages_typescript.go`, which reads its settings one time for a root.
+- The table of names in `internal/indexer/mainstream/rustextract/names.go` (new) follows the walk of `emitUseTree` in `internal/indexer/mainstream/rustextract/rustextract.go`, and the origin map of `internal/indexer/pyextract/pyextract.go`.
+- A module path as an entry of `FileResult.Imports` with itself as its value follows `internal/indexer/csharpextract/csharpextract.go`.
+- The alias that is also the receiver type follows `goextract.Receiver` in `internal/indexer/goextract/typeenv.go`.
+- The predicate for path aliases follows `implicitThis` in `internal/indexer/resolve/resolver.go`, and the method filter is `bareTargets` of the same file.
+- The sync test follows `TestCIncludeSyncEquivalence` in `internal/indexer/sync_cinclude_test.go`, and the property model is the one of `internal/indexer/sync_property_test.go`.
+- The scenario tests use `indexTree` as `internal/indexer/rustself_test.go` does.
+
+## Invariants
+
+- I1: The module key of a Rust file depends only on its path and on the `Cargo.toml` files above it. Other Rust files, and the order of the calls, do not change it. Enforced: `internal/indexer/extract/rustmanifest.go`. Test: `TestRustModuleKeyProperty`.
+- I2: The manifest scan does not fail on any bytes, and each crate key that it gives holds no `::`. Enforced: `internal/indexer/extract/rustmanifest.go`. Test: `TestRustManifestScanProperty`.
+- I3: A sync leaves the same nodes, edges and unresolved names as a fresh index of the same tree, for each sequence of adds, edits and deletes of Rust files that import from each other. Enforced: `internal/indexer/resolve/resolver.go`. Test: `TestSyncEqualsFreshIndex`.
+- I4: A call through a module path never gets an edge to a method. Enforced: `internal/indexer/resolve/resolver.go`. Test: `TestRustPathCalls`.
+- I5: A tree with no Rust file gives the same graph as before the change. Enforced: `internal/indexer/resolve/resolver.go`. Test: `TestLinkUnitsMatchGolden`.
+
+## Not covered
+
+- A glob import. Issue #512 covers it.
+- A path through a `pub use`, a `pub extern crate ... as`, or a private `use` of another module. Issue #513 covers it.
+- A `use` path whose first name comes from another `use` declaration of the file, such as `use a::b;` after `use crate::a;`. The first name is read as the name of a crate, so the path misses.
+- A module that a `#[path]` attribute or an `include!` places, and a module that a macro generates. The file gets the key of its place on disk.
+- A `use` declaration in a function body, and each item of an inline `mod` block. The extractor does not read them today.
+- A crate outside the repository, and a crate of the repository that a dependency line gives another name with `package = "..."`.
+- Two packages of one repository with the same library name. An import of that name has the declarations of both as candidates. The operator accepted this limit.
+- Two root files of one package that declare the same name, such as `run` in `src/lib.rs` and in `src/main.rs`. A path to that name from a module of the package can name either one. A sync that adds the second one keeps the edge to the first one, and a full index can pick the other.
+- A change of `Cargo.toml` with no change to a Rust file. Issue #518 covers it.
+- A `Cargo.toml` above the index root. A file whose package is above the root keeps its path as its key.
+- A manifest that writes `[lib]` or a target as a dotted key or an inline table, and a package that turns off target discovery with `autobins`, `autotests`, `autobenches` or `autoexamples`.
+- A module of a test, a bench, an example or a binary that Cargo finds with no section in the manifest. `mod common;` in `tests/a.rs` names `tests/a/common.rs` in the key, and the file is `tests/common/mod.rs`, so `common::setup()` misses. A path that starts with `crate` resolves there.
+- A path that starts with `crate` in `src/bin/x/main.rs`. It names the directory `src/bin`, and the module is in `src/bin/x`, so it misses.
+- An `impl` block in another file than its type. Its methods do not join the type today. A sync could not follow them, because the wait of a method call names the module of the type.
+- A method call on the result of a function whose return type is a type that the file of the function imports. The type is looked up in the module of that file.
+- A path with type arguments, such as `Vec::<u8>::new()`, and a path in angle brackets, such as `<T as Trait>::f()`.
+- A local that shadows an imported name in one block only. The extractor keeps one set of locals for a function, so the import is hidden in the whole function.
