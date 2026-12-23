@@ -1,0 +1,7 @@
+schema: spec-driven-reviewed
+created: 2026-12-23
+goal: |
+  Issue 522 asks to correct two requirements of the main specs, so that they match the extractor revision code.
+  How the spec text changes: "you need to do a proper change to edit a spec, archives stay archives".
+  How the change reaches main: "One PR".
+  A test of the server's startup sync on a store from an older indexer: "Add one test".
