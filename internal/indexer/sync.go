@@ -127,8 +127,9 @@ func Sync(repoRoot, storeDir string, opts Options) (Stats, error) {
 	// mtimeRefresh (WR-03) collects files whose stat metadata (mtime/size)
 	// differs from the stored File record but whose recomputed content
 	// hash still matches — a touch, a git checkout with no real content
-	// change, or a mtime-only editor save. These are NOT reparsed (their
-	// content is unchanged), but the stored File record's stale
+	// change, or a mtime-only editor save. These are NOT reparsed for
+	// their content (it is unchanged), though one can be reparsed as a
+	// dependent. The stored File record's stale
 	// mtime/size must still be refreshed to the current on-disk values;
 	// otherwise every subsequent Sync re-fails this cheap stat check for
 	// the same file, forever, and pays the full contentHash read+hash cost
@@ -770,10 +771,18 @@ func Sync(repoRoot, storeDir string, opts Options) (Stats, error) {
 		return Stats{}, err
 	}
 	// WR-03: also persist the mtime/size-only refresh for any file whose
-	// stat metadata was stale but content hash matched — these files are
-	// not part of fileRecords (they were never reparsed), so they need
-	// their own PutFile pass here.
+	// stat metadata was stale but content hash matched. A file that this
+	// sync reparsed as a dependent is in fileRecords: its staged record
+	// holds the current stat metadata and its new unresolved names, and
+	// the refresh must not replace it.
+	stagedPaths := make(map[string]struct{}, len(fileRecords))
+	for _, f := range fileRecords {
+		stagedPaths[f.GetPath()] = struct{}{}
+	}
 	for _, f := range mtimeRefresh {
+		if _, ok := stagedPaths[f.GetPath()]; ok {
+			continue
+		}
 		if err := w.PutFile(f); err != nil {
 			w.Close()
 			return Stats{}, err

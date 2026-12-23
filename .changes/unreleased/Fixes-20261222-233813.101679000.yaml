@@ -1,0 +1,3 @@
+kind: Fixes
+body: A sync no longer loses the pending names of a file that was touched and parsed again as a dependent, so its edges come back with the file that declares them.
+time: 2026-12-22T23:38:13.101679-05:00

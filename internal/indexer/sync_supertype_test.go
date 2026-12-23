@@ -72,6 +72,12 @@ func TestSupertypeFileSyncEquivalence(t *testing.T) {
 			after:  []string{"a.py A"},
 		},
 		{
+			name: "A touched Python subclass loses its base file, and the file comes back", files: pyTree, file: "b.py",
+			before: []string{"a.py A"},
+			rounds: [][]syncStep{{drop("a.py"), edit("b.py", pyChild)}, {edit("a.py", pyBase)}},
+			after:  []string{"a.py A"},
+		},
+		{
 			name: "The file of a TypeScript interface is deleted",
 			files: map[string]string{
 				"a.ts": "export interface A {}\n",
