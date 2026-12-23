@@ -250,10 +250,13 @@ func (ex *extractor) collectStructEmbeds(structID string, structType *tree_sitte
 }
 
 // emitStructFields emits a field node for each explicitly named field of
-// a struct_type, owned by the struct through a contains edge. An embedded
-// field has no field_identifier, so it stays an embeds reference only, and
-// the blank identifier declares nothing.
-func (ex *extractor) emitStructFields(structID, structName string, structType *tree_sitter.Node) {
+// a struct_type, owned through a contains edge by ownerID, the struct or
+// the field whose type the struct is. An embedded field has no
+// field_identifier, so it stays an embeds reference only, and the blank
+// identifier declares nothing. A field whose type is a struct with no
+// name, or a pointer to one, records no type and owns the fields of that
+// struct.
+func (ex *extractor) emitStructFields(ownerID, ownerName string, structType *tree_sitter.Node) {
 	list := FirstNamedChildOfKind(structType, "field_declaration_list")
 	if list == nil {
 		return
@@ -263,7 +266,12 @@ func (ex *extractor) emitStructFields(structID, structName string, structType *t
 		if fd.Kind() != "field_declaration" {
 			continue
 		}
-		declaredType, declaredModule := ex.declaredType(fd.ChildByFieldName("type"))
+		typeNode := fd.ChildByFieldName("type")
+		nested := namelessStruct(typeNode)
+		declaredType, declaredModule := "", ""
+		if nested == nil {
+			declaredType, declaredModule = ex.declaredType(typeNode)
+		}
 		for j := uint(0); j < fd.NamedChildCount(); j++ {
 			c := fd.NamedChild(j)
 			if c.Kind() != "field_identifier" {
@@ -273,7 +281,7 @@ func (ex *extractor) emitStructFields(structID, structName string, structType *t
 			if name == "_" {
 				continue
 			}
-			qualifiedName := structName + "." + name
+			qualifiedName := ownerName + "." + name
 			id := ex.alloc.Declare(KindField, qualifiedName, "", c.StartByte())
 			start, end := fd.StartPosition(), fd.EndPosition()
 			ex.result.Nodes = append(ex.result.Nodes, ExtractedNode{Node: &schema.Node{
@@ -294,8 +302,11 @@ func (ex *extractor) emitStructFields(structID, structName string, structType *t
 				DeclaredTypeModule: declaredModule,
 			}})
 			ex.result.IntraEdges = append(ex.result.IntraEdges, IntraEdge{Edge: &schema.Edge{
-				Source: structID, Target: id, Kind: RefKindContains, Provenance: "ast",
+				Source: ownerID, Target: id, Kind: RefKindContains, Provenance: "ast",
 			}})
+			if nested != nil {
+				ex.emitStructFields(id, qualifiedName, nested)
+			}
 		}
 	}
 }

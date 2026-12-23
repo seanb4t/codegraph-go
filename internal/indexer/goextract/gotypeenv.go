@@ -38,12 +38,9 @@ func (ex *extractor) structFieldsOf(structType *tree_sitter.Node) *TypeEnv {
 		typ := ""
 		if t := fd.ChildByFieldName("type"); t != nil {
 			typ = t.Utf8Text(ex.src)
-			if t.Kind() == "pointer_type" && t.NamedChildCount() > 0 {
-				t = t.NamedChild(0)
-			}
-			if t.Kind() == "struct_type" {
-				typ = namelessStructType(t)
-				ex.fields[typ] = ex.structFieldsOf(t)
+			if nested := namelessStruct(t); nested != nil {
+				typ = namelessStructType(nested)
+				ex.fields[typ] = ex.structFieldsOf(nested)
 			}
 		}
 		for j := uint(0); j < fd.NamedChildCount(); j++ {
@@ -59,6 +56,21 @@ func (ex *extractor) structFieldsOf(structType *tree_sitter.Node) *TypeEnv {
 // with no name. No Go type has a name with `#`, so pass 2 finds no type
 // for it.
 const namelessStructPrefix = "#struct@"
+
+// namelessStruct returns the struct type with no name that the type node
+// t is, or that t points to, and nil for each other type.
+func namelessStruct(t *tree_sitter.Node) *tree_sitter.Node {
+	if t == nil {
+		return nil
+	}
+	if t.Kind() == "pointer_type" && t.NamedChildCount() > 0 {
+		t = t.NamedChild(0)
+	}
+	if t.Kind() != "struct_type" {
+		return nil
+	}
+	return t
+}
 
 // namelessStructType is the type of a field whose type is the struct_type
 // n, a struct with no name: a key of extractor.fields, from the byte
