@@ -263,6 +263,7 @@ func (ex *extractor) emitStructFields(structID, structName string, structType *t
 		if fd.Kind() != "field_declaration" {
 			continue
 		}
+		declaredType, declaredModule := ex.declaredType(fd.ChildByFieldName("type"))
 		for j := uint(0); j < fd.NamedChildCount(); j++ {
 			c := fd.NamedChild(j)
 			if c.Kind() != "field_identifier" {
@@ -288,6 +289,9 @@ func (ex *extractor) emitStructFields(structID, structName string, structType *t
 				EndCol:        int32(end.Column),
 				Visibility:    visibilityFor(name),
 				IsExported:    isExported(name),
+
+				DeclaredType:       declaredType,
+				DeclaredTypeModule: declaredModule,
 			}})
 			ex.result.IntraEdges = append(ex.result.IntraEdges, IntraEdge{Edge: &schema.Edge{
 				Source: structID, Target: id, Kind: RefKindContains, Provenance: "ast",
@@ -501,9 +505,10 @@ func (ex *extractor) emitConstVarSpec(kind string, spec *tree_sitter.Node) {
 	// no "field" node at all (the pre-existing ratified skip named at
 	// this package's KindFile-block doc comment), so a field has no
 	// FromID to anchor a type_of ref on.
+	written := spec.ChildByFieldName("type")
 	var typeNode *tree_sitter.Node
 	if kind == KindVariable {
-		typeNode = spec.ChildByFieldName("type")
+		typeNode = written
 	}
 	var values []*tree_sitter.Node
 	if v := spec.ChildByFieldName("value"); v != nil {
@@ -528,6 +533,14 @@ func (ex *extractor) emitConstVarSpec(kind string, spec *tree_sitter.Node) {
 		if name == "_" {
 			continue
 		}
+		// A name records the written type of its spec, or else the type
+		// that its own initializer shows.
+		declaredType, declaredModule := ex.declaredType(written)
+		if written == nil && len(values) == names {
+			if typ, t := ex.initializerType(values[k]); t != nil {
+				declaredType, declaredModule = typ, ex.headTypeModule(t)
+			}
+		}
 		id := ex.alloc.Declare(kind, name, "", c.StartByte())
 		ex.result.Nodes = append(ex.result.Nodes, ExtractedNode{Node: &schema.Node{
 			Id:            id,
@@ -542,6 +555,9 @@ func (ex *extractor) emitConstVarSpec(kind string, spec *tree_sitter.Node) {
 			EndCol:        int32(end.Column),
 			Visibility:    visibilityFor(name),
 			IsExported:    isExported(name),
+
+			DeclaredType:       declaredType,
+			DeclaredTypeModule: declaredModule,
 		}})
 		ex.result.IntraEdges = append(ex.result.IntraEdges, IntraEdge{Edge: &schema.Edge{
 			Source: ex.fileID, Target: id, Kind: "contains", Provenance: "ast",
