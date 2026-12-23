@@ -1,5 +1,25 @@
 # Changelog
 
+## [v0.21.0](https://github.com/seanb4t/codegraph-go/releases/tag/v0.21.0) — 2026-12-23
+
+### Breaking
+
+- An older codegraph refuses to sync an index that a newer codegraph wrote, and status reports the indexer revisions in index.builtWithExtractionVersion and index.currentExtractionVersion.
+
+### Features
+
+- After an upgrade that changed the indexer, the first sync rebuilds the index one time, so the whole graph comes from the new version.
+
+### Fixes
+
+- Read-only queries that run in parallel on one index no longer fail with `store lock held`: a query now waits up to 5 seconds for the store, at random intervals.
+- Rust: a call through `Self::` inside an `impl` block now gets a call edge, so `callers` and `impact` list it.
+- Go: a method of a generic type now belongs to its type, and a call on a value of a generic type gets a call edge, so `callers` and `impact` list it.
+- Go: a method call through an element of a slice, array or map whose type is written out, through a `range` variable over one of these or over a channel, or through a field of a struct with no name now gets a call edge, when the struct is declared in the same file.
+- A bare call such as helper() no longer gets a call edge to a method of the same name in Go, Rust, Python, TypeScript, JavaScript and PHP.
+- A sync no longer keeps an inheritance edge to a base class, interface or embedded type whose file was deleted or moved.
+- A sync no longer loses the pending names of a file that was touched and parsed again as a dependent, so its edges come back with the file that declares them.
+
 ## [v0.20.2](https://github.com/seanb4t/codegraph-go/releases/tag/v0.20.2) — 2026-12-22
 
 ### Dependencies
