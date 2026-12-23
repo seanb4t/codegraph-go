@@ -91,10 +91,9 @@ func viaAnonStruct(d *DB) { d.mu.versions.Inc(1) }
 
 func viaAnonPointerStruct(d *DB) { d.mu.deep.set.Inc(1) }
 
-func viaSharedNamelessStruct(d *DB) {
-	d.left.set.Inc(1)
-	d.right.set.Inc(1)
-}
+func viaLeftNamelessStruct(d *DB) { d.left.set.Inc(1) }
+
+func viaRightNamelessStruct(d *DB) { d.right.set.Inc(1) }
 
 func viaFieldIndex(d *DB) { d.sets[0].Inc(1) }
 
@@ -118,7 +117,7 @@ func sliceIndexIsNotAKey(m []Key, sets []*Set) {
 		"viaRange", "viaMapRangeValue", "viaChanRange", "viaIndexLocal",
 		"viaNestedField", "viaAnonStruct", "viaAnonPointerStruct",
 		"viaFieldIndex", "viaFieldRange", "viaVariadic", "viaSubslice",
-		"viaSharedNamelessStruct",
+		"viaLeftNamelessStruct", "viaRightNamelessStruct",
 		// The one variable of a range over a slice is the index, so the
 		// call there is through the element of the other slice.
 		"sliceIndexIsNotAKey",
