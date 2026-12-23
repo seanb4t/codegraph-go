@@ -20,6 +20,10 @@ context: |
   - MIT licensed. Upstream attribution lives only in NOTICE; LICENSE stays verbatim.
   - Tests cover only code this repo owns. Never test third-party behavior (git, GitHub,
     changie, GoReleaser, cobra, ...).
+  - The `review-ready` label on a pull request starts a CodeRabbit review, which is
+    costly and limited by rate. Add the label only after every other gate has passed
+    on the head of the pull request. Never add it to a pull request that changes only
+    specs or docs.
   - Out of scope: hosted platform features, cloud-API embeddings.
 
   Explore: in Claude Code, /sb-agent-skills:explore runs an exploration and keeps its record.
