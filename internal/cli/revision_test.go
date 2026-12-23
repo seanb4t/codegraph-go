@@ -122,6 +122,31 @@ func TestServeReconcileSkipsANewerStore(t *testing.T) {
 	}
 }
 
+// TestServeReconcileRebuildsAnOlderStore covers a server that starts on a
+// store from an older indexer. The store holds a node that no source file
+// declares, and no file changed, so an incremental sync keeps that node.
+// The startup sync rebuilds the store.
+func TestServeReconcileRebuildsAnOlderStore(t *testing.T) {
+	dir := setupIndexedFixture(t)
+	storeDir := filepath.Join(dir, codegraphDirName, storeDirName)
+	fresh := storetest.ExportNormalized(t, storeDir, true)
+
+	storetest.PutNode(t, storeDir, &schema.Node{Id: "function:Stale:pkga/pkga.go", Kind: "function", Name: "Stale", FilePath: "pkga/pkga.go"})
+	storetest.SetExtractorRevision(t, storeDir, schema.ExtractorRevision-1)
+	if older := storetest.ExportNormalized(t, storeDir, true); bytes.Equal(older, fresh) {
+		t.Fatal("the store of the older indexer equals the store of a fresh index")
+	}
+
+	var stderr bytes.Buffer
+	if err := serveReconcile(dir, &stderr); err != nil {
+		t.Fatalf("serveReconcile: %v (stderr %q)", err, stderr.String())
+	}
+
+	if rebuilt := storetest.ExportNormalized(t, storeDir, true); !bytes.Equal(rebuilt, fresh) {
+		t.Error("after the startup sync, the store differs from the store of a fresh index")
+	}
+}
+
 // awaitRefusedSyncs waits until the standard logger holds n lines of a sync
 // that the watcher's daemon ran and that refused the store.
 func awaitRefusedSyncs(t *testing.T, logged *syncWriter, n int) {

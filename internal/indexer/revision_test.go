@@ -128,7 +128,7 @@ func TestSyncRebuildsAnOlderStore(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			root, storeDir := indexedRevisionTree(t)
 			stale := &schema.Node{Id: "function:Stale:pkg/a.go", Kind: "function", Name: "Stale", FilePath: "pkg/a.go"}
-			putNode(t, storeDir, stale)
+			storetest.PutNode(t, storeDir, stale)
 			storetest.SetExtractorRevision(t, storeDir, c.revision)
 
 			stats, err := Sync(root, storeDir, Options{})
@@ -178,7 +178,7 @@ func TestSyncRebuildsAStoreThatChangesBeforeTheLock(t *testing.T) {
 			// No file calls into extra.go, so an incremental sync reparses it alone.
 			writeFile(t, filepath.Join(root, "pkg", "extra.go"), "package pkg\n\nfunc Extra() { _ = 1 }\n")
 			setSyncBeforeLockHook(t, func() {
-				putNode(t, storeDir, &schema.Node{Id: "function:Stale:pkg/a.go", Kind: "function", Name: "Stale", FilePath: "pkg/a.go"})
+				storetest.PutNode(t, storeDir, &schema.Node{Id: "function:Stale:pkg/a.go", Kind: "function", Name: "Stale", FilePath: "pkg/a.go"})
 				clearMetaFlag(t, storeDir, c.change)
 			})
 
@@ -224,26 +224,6 @@ func TestSyncLeavesAStoreThatBecomesUnreadableBeforeTheLock(t *testing.T) {
 		if got, err := os.ReadFile(manifest); err != nil || string(got) != damage {
 			t.Errorf("the sync replaced the store: %s reads %q, %v", manifest, got, err)
 		}
-	}
-}
-
-// putNode writes node into the store at storeDir.
-func putNode(t *testing.T, storeDir string, node *schema.Node) {
-	t.Helper()
-	store, err := graphstore.Open(storeDir)
-	if err != nil {
-		t.Fatalf("graphstore.Open: %v", err)
-	}
-	defer store.Close()
-	w, err := store.NewWriter()
-	if err != nil {
-		t.Fatalf("NewWriter: %v", err)
-	}
-	if err := w.PutNode(node); err != nil {
-		t.Fatalf("PutNode: %v", err)
-	}
-	if err := w.Commit(); err != nil {
-		t.Fatalf("Commit: %v", err)
 	}
 }
 
