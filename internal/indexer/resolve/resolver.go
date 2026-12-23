@@ -2,6 +2,7 @@ package resolve
 
 import (
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -321,6 +322,25 @@ func (rs *resolver) sameFile(r goextract.FileResult, name string, line, col int3
 
 func callableKind(kind string) bool {
 	return kind == goextract.KindFunction || kind == goextract.KindMethod
+}
+
+// bareCallable reports whether a bare call in lang can name a callable
+// of kind. A method needs a receiver, so a bare call names one only in
+// a language where the call takes the receiver of its caller.
+func bareCallable(lang, kind string) bool {
+	return kind == goextract.KindFunction || kind == goextract.KindMethod && implicitThis(lang)
+}
+
+// bareTargets returns the candidates of cands that a bare call in lang
+// can name: all of them in a language with an implicit receiver, and
+// the ones that are no method in each other language.
+func bareTargets(lang string, cands []symbols.Candidate) []symbols.Candidate {
+	if implicitThis(lang) {
+		return cands
+	}
+	return slices.DeleteFunc(slices.Clone(cands), func(c symbols.Candidate) bool {
+		return c.Kind == goextract.KindMethod
+	})
 }
 
 // resolveRef resolves a reference that is not a call: an embeds,
@@ -715,7 +735,7 @@ func (rs *resolver) resolveCall(r goextract.FileResult, ref goextract.Unresolved
 			if symbols.IsCStructTag(r.Language, kind) {
 				return false
 			}
-			return callableKind(kind) || symbols.IsTypeKind(kind) || goextract.IsDataKind(kind)
+			return bareCallable(r.Language, kind) || symbols.IsTypeKind(kind) || goextract.IsDataKind(kind)
 		})
 		if len(local) > 0 && local[0].Node.Nested {
 			return rs.choose(r, ref, local, argTypes, r.ImportPath)
@@ -733,7 +753,7 @@ func (rs *resolver) resolveCall(r goextract.FileResult, ref goextract.Unresolved
 		if symbols.LinksIncludes(r.Language) {
 			return rs.definitionOf(rs.throughIncludes(r, ref, argTypes))
 		}
-		return rs.choose(r, ref, rs.view.CandidatesIn(r.ImportPath, ref.Name), argTypes, r.ImportPath)
+		return rs.choose(r, ref, bareTargets(r.Language, rs.view.CandidatesIn(r.ImportPath, ref.Name)), argTypes, r.ImportPath)
 	}
 }
 

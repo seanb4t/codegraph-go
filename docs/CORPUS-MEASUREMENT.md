@@ -65,7 +65,7 @@ Do NOT hand-edit this file.
 - **License:** Apache-2.0
 - **Tracked files:** 2547
 - **Edges by kind:**
-  - calls: 11232
+  - calls: 11207
   - contains: 14961
   - embeds: 155
   - extends: 131
@@ -124,7 +124,7 @@ Do NOT hand-edit this file.
 - **License:** Apache-2.0
 - **Tracked files:** 130
 - **Edges by kind:**
-  - calls: 445
+  - calls: 444
   - contains: 1052
   - extends: 38
   - implements: 0
