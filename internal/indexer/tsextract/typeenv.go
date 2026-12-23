@@ -23,13 +23,7 @@ func (ex *extractor) fieldsOf(body *tree_sitter.Node) *goextract.TypeEnv {
 			if name == nil {
 				continue
 			}
-			typ := ""
-			if t := m.ChildByFieldName("type"); t != nil {
-				typ = annotationType(t, ex.src)
-			} else if v := m.ChildByFieldName("value"); v != nil {
-				typ = ex.exprType(env, v)
-			}
-			env.Declare(name.Utf8Text(ex.src), typ)
+			env.Declare(name.Utf8Text(ex.src), ex.declaratorType(env, m, false))
 		case "method_definition":
 			if n := m.ChildByFieldName("name"); n == nil || n.Utf8Text(ex.src) != "constructor" {
 				continue
@@ -77,13 +71,7 @@ func (ex *extractor) bodyEnv(fields *goextract.TypeEnv, typeName string, sig, bo
 			if name == nil || name.Kind() != "identifier" {
 				return true
 			}
-			typ := ""
-			if t := n.ChildByFieldName("type"); t != nil {
-				typ = annotationType(t, ex.src)
-			} else if v := n.ChildByFieldName("value"); v != nil {
-				typ = ex.exprType(env, v)
-			}
-			env.DeclareIn(name.Utf8Text(ex.src), typ, uint32(n.EndByte()), goextract.ScopeEnd(n, ex.language))
+			env.DeclareIn(name.Utf8Text(ex.src), ex.declaratorType(env, n, false), uint32(n.EndByte()), goextract.ScopeEnd(n, ex.language))
 		case "for_in_statement":
 			if left := n.ChildByFieldName("left"); left != nil && left.Kind() == "identifier" {
 				env.DeclareIn(left.Utf8Text(ex.src), "", uint32(n.StartByte()), uint32(n.EndByte()))

@@ -1,0 +1,85 @@
+package tsextract
+
+import (
+	tree_sitter "github.com/tree-sitter/go-tree-sitter"
+
+	"github.com/seanb4t/codegraph-go/internal/indexer/goextract"
+)
+
+// declaratorType returns the type of the declarator or field definition
+// d: its annotation, or else the type of its initializer. With newOnly,
+// only a new expression counts as an initializer.
+func (ex *extractor) declaratorType(env *goextract.TypeEnv, d *tree_sitter.Node, newOnly bool) string {
+	if t := d.ChildByFieldName("type"); t != nil {
+		return annotationType(t, ex.src)
+	}
+	v := d.ChildByFieldName("value")
+	if v == nil || (newOnly && v.Kind() != "new_expression") {
+		return ""
+	}
+	return ex.exprType(env, v)
+}
+
+// declaredType returns what the data node of the declarator or field
+// definition d records: its type, and the module key where the head type
+// resolves. A head type that the file imports under another local name is
+// written with the name that its module exports.
+func (ex *extractor) declaredType(d *tree_sitter.Node) (typ, module string) {
+	typ = ex.declaratorType(goextract.NewTypeEnv(nil), d, true)
+	if typ == "" {
+		return "", ""
+	}
+	var written, qualifier, name *tree_sitter.Node
+	if t := d.ChildByFieldName("type"); t != nil {
+		if t.Kind() == "type_annotation" && t.NamedChildCount() > 0 {
+			written = t.NamedChild(0)
+			qualifier, name = headType(written)
+		}
+	} else if v := d.ChildByFieldName("value"); v != nil {
+		qualifier, name = headType(v.ChildByFieldName("constructor"))
+	}
+	switch {
+	case qualifier != nil:
+		if target, ok := ex.result.Imports[qualifier.Utf8Text(ex.src)]; ok {
+			return typ, target
+		}
+	case name != nil:
+		local := name.Utf8Text(ex.src)
+		origin, imported := ex.namedImportOrigin[local]
+		if !imported {
+			break
+		}
+		if origin != local {
+			if written == nil {
+				typ = origin
+			} else {
+				typ = string(ex.src[written.StartByte():name.StartByte()]) + origin + string(ex.src[name.EndByte():written.EndByte()])
+			}
+		}
+		return typ, ex.result.Imports[local]
+	}
+	return typ, ex.result.ImportPath
+}
+
+// headType returns the name node of the head type of the type or
+// constructor expression t, and the node of its qualifier, or nil for
+// none. The head type of `T[]` and of `Map<K, V>` is `T` and `Map`.
+func headType(t *tree_sitter.Node) (qualifier, name *tree_sitter.Node) {
+	for t != nil {
+		switch t.Kind() {
+		case "identifier", "type_identifier":
+			return nil, t
+		case "array_type", "parenthesized_type":
+			t = t.NamedChild(0)
+		case "generic_type":
+			t = t.ChildByFieldName("name")
+		case "nested_type_identifier":
+			return t.ChildByFieldName("module"), t.ChildByFieldName("name")
+		case "member_expression":
+			return t.ChildByFieldName("object"), t.ChildByFieldName("property")
+		default:
+			return nil, nil
+		}
+	}
+	return nil, nil
+}

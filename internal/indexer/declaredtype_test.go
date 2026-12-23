@@ -68,6 +68,67 @@ func NewPool() *Set { return nil }
 func pair() (*Set, *Set) { return nil, nil }
 `
 
+const tsDeclaredHolder = `import { Remote } from "./remote";
+import { Counter as Local } from "./counter";
+import * as ns from "./counter";
+
+class Counter {}
+
+function make(): any { return null; }
+
+class Holder {
+  counter: Counter;
+  inferred = new Counter();
+  remote: Remote;
+  renamed: Local[];
+  spaced: ns.Counter;
+  count = 0;
+}
+
+const annotated: Counter = make();
+const inferred = new Counter();
+const viaAlias = new Local();
+const viaSpace = new ns.Counter();
+const called = make();
+const limit = 10;
+const loose = make() as Counter;
+const { left, right }: Holder = make();
+`
+
+const jsDeclaredHolder = `import { Remote } from "./remote";
+import { Counter as Local } from "./counter";
+
+class Counter {}
+
+function make() { return null; }
+
+class Holder {
+  inferred = new Counter();
+  remote = new Remote();
+  count = 0;
+}
+
+const inferred = new Counter();
+const viaAlias = new Local();
+const called = make();
+const limit = 10;
+const { left, right } = make();
+`
+
+const javaDeclaredHolder = `package p;
+
+import q.Remote;
+
+public class Holder {
+    Counter counter;
+    static Counter typed = new Counter();
+    Counter[] many;
+    Remote remote;
+    q.Remote qualified;
+    int count;
+}
+`
+
 // TestDeclaredTypeOnDataNodes checks the type and the module that the node
 // of a field, a variable or a constant records, one case for each scenario
 // of the two requirements, and that the type is no part of the node id.
@@ -104,6 +165,53 @@ func TestDeclaredTypeOnDataNodes(t *testing.T) {
 			{"a variable with a name", dbFile, goextract.KindVariable, "alias", "", ""},
 			{"the first name of a spec with one call", dbFile, goextract.KindVariable, "first", "", ""},
 			{"the second name of a spec with one call", dbFile, goextract.KindVariable, "second", "", ""},
+		}},
+		{"typescript", map[string]string{
+			"src/counter.ts": "export class Counter {}\n",
+			"src/remote.ts":  "export class Remote {}\n",
+			"src/holder.ts":  tsDeclaredHolder,
+		}, []declaredCase{
+			{"a field with an annotation", "src/holder.ts", goextract.KindField, "counter", "Counter", "src/holder"},
+			{"a field with a new initializer", "src/holder.ts", goextract.KindField, "inferred", "Counter", "src/holder"},
+			{"a field of a type that the file imports", "src/holder.ts", goextract.KindField, "remote", "Remote", "src/remote"},
+			{"a field of a type under another local name", "src/holder.ts", goextract.KindField, "renamed", "Counter[]", "src/counter"},
+			{"a field of a type of a namespace import", "src/holder.ts", goextract.KindField, "spaced", "ns.Counter", "src/counter"},
+			{"a field with a literal", "src/holder.ts", goextract.KindField, "count", "", ""},
+			{"a constant with an annotation", "src/holder.ts", goextract.KindConstant, "annotated", "Counter", "src/holder"},
+			{"a constant with a new initializer", "src/holder.ts", goextract.KindConstant, "inferred", "Counter", "src/holder"},
+			{"a constant with new of another local name", "src/holder.ts", goextract.KindConstant, "viaAlias", "Counter", "src/counter"},
+			{"a constant with new through a namespace import", "src/holder.ts", goextract.KindConstant, "viaSpace", "Counter", "src/counter"},
+			{"a constant with a call", "src/holder.ts", goextract.KindConstant, "called", "", ""},
+			{"a constant with a literal", "src/holder.ts", goextract.KindConstant, "limit", "", ""},
+			{"a constant with an as expression", "src/holder.ts", goextract.KindConstant, "loose", "", ""},
+			{"the first name of a destructuring declarator", "src/holder.ts", goextract.KindConstant, "left", "", ""},
+			{"the second name of a destructuring declarator", "src/holder.ts", goextract.KindConstant, "right", "", ""},
+		}},
+		{"javascript", map[string]string{
+			"src/counter.js": "export class Counter {}\n",
+			"src/remote.js":  "export class Remote {}\n",
+			"src/holder.js":  jsDeclaredHolder,
+		}, []declaredCase{
+			{"a field with a new initializer", "src/holder.js", goextract.KindField, "inferred", "Counter", "src/holder"},
+			{"a field with new of a type that the file imports", "src/holder.js", goextract.KindField, "remote", "Remote", "src/remote"},
+			{"a field with a literal", "src/holder.js", goextract.KindField, "count", "", ""},
+			{"a constant with a new initializer", "src/holder.js", goextract.KindConstant, "inferred", "Counter", "src/holder"},
+			{"a constant with new of another local name", "src/holder.js", goextract.KindConstant, "viaAlias", "Counter", "src/counter"},
+			{"a constant with a call", "src/holder.js", goextract.KindConstant, "called", "", ""},
+			{"a constant with a literal", "src/holder.js", goextract.KindConstant, "limit", "", ""},
+			{"the first name of a destructuring declarator", "src/holder.js", goextract.KindConstant, "left", "", ""},
+		}},
+		{"java", map[string]string{
+			"p/Counter.java": "package p;\n\npublic class Counter {}\n",
+			"q/Remote.java":  "package q;\n\npublic class Remote {}\n",
+			"p/Holder.java":  javaDeclaredHolder,
+		}, []declaredCase{
+			{"an instance field", "p/Holder.java", goextract.KindField, "counter", "Counter", "p"},
+			{"a static field with an initializer", "p/Holder.java", goextract.KindField, "typed", "Counter", "p"},
+			{"a field with an array type", "p/Holder.java", goextract.KindField, "many", "Counter[]", "p"},
+			{"a field of a type that the file imports", "p/Holder.java", goextract.KindField, "remote", "Remote", "q"},
+			{"a field of a type with a package qualifier", "p/Holder.java", goextract.KindField, "qualified", "q.Remote", "q"},
+			{"a field of a built-in type", "p/Holder.java", goextract.KindField, "count", "int", "p"},
 		}},
 	}
 	for _, group := range groups {

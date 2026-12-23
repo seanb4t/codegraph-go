@@ -48,6 +48,7 @@ func (ex *extractor) emitFields(typeID, typeName string, body *tree_sitter.Node,
 func (ex *extractor) emitField(typeID, typeName, name, vis string, fd, nameNode *tree_sitter.Node) string {
 	qualifiedName := typeName + "." + name
 	id := ex.alloc.Declare(goextract.KindField, qualifiedName, "", nameNode.StartByte())
+	declaredType, declaredModule := ex.declaredType(fd.ChildByFieldName("type"))
 	start, end := fd.StartPosition(), fd.EndPosition()
 	ex.result.Nodes = append(ex.result.Nodes, goextract.ExtractedNode{Node: &schema.Node{
 		Id:            id,
@@ -62,6 +63,9 @@ func (ex *extractor) emitField(typeID, typeName, name, vis string, fd, nameNode 
 		EndCol:        int32(end.Column),
 		Visibility:    vis,
 		IsExported:    vis == "public",
+
+		DeclaredType:       declaredType,
+		DeclaredTypeModule: declaredModule,
 	}})
 	ex.result.IntraEdges = append(ex.result.IntraEdges, goextract.IntraEdge{Edge: &schema.Edge{
 		Source: typeID, Target: id, Kind: goextract.RefKindContains, Provenance: "ast",
