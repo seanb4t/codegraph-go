@@ -1,0 +1,3 @@
+kind: Fixes
+body: A sync no longer keeps an inheritance edge to a base class, interface or embedded type whose file was deleted or moved.
+time: 2026-12-22T22:16:48.822538-05:00

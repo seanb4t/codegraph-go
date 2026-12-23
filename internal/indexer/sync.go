@@ -200,8 +200,9 @@ func syncIncremental(repoRoot, storeDir string, opts Options, start time.Time) (
 	// mtimeRefresh (WR-03) collects files whose stat metadata (mtime/size)
 	// differs from the stored File record but whose recomputed content
 	// hash still matches — a touch, a git checkout with no real content
-	// change, or a mtime-only editor save. These are NOT reparsed (their
-	// content is unchanged), but the stored File record's stale
+	// change, or a mtime-only editor save. These are NOT reparsed for
+	// their content (it is unchanged), though one can be reparsed as a
+	// dependent. The stored File record's stale
 	// mtime/size must still be refreshed to the current on-disk values;
 	// otherwise every subsequent Sync re-fails this cheap stat check for
 	// the same file, forever, and pays the full contentHash read+hash cost
@@ -355,10 +356,18 @@ func syncIncremental(repoRoot, storeDir string, opts Options, start time.Time) (
 	prunePaths = append(prunePaths, deleted...)
 	sort.Strings(prunePaths)
 
+	// deletedIDs holds the ids of goneIDs that a deleted file owned. A
+	// modified file can emit its nodes again, and a deleted file cannot.
+	deletedIDs := make(map[string]struct{})
 	for _, path := range prunePaths {
-		if err := pruneFileSubgraph(r0, w, path, goneIDs, &nodesRemoved, &edgesRemoved); err != nil {
+		owned := make(map[string]struct{})
+		if err := pruneFileSubgraph(r0, w, path, owned, &nodesRemoved, &edgesRemoved); err != nil {
 			w.Close()
 			return Stats{}, err
+		}
+		maps.Copy(goneIDs, owned)
+		if slices.Contains(deleted, path) {
+			maps.Copy(deletedIDs, owned)
 		}
 		if err := w.DeleteFileSubgraph(path); err != nil {
 			w.Close()
@@ -396,12 +405,13 @@ func syncIncremental(repoRoot, storeDir string, opts Options, start time.Time) (
 	// need it: the dependents of a pruned node, here, the files that
 	// emit a shared node, or the importers of a package node, below. A
 	// sync with none of them builds none. It holds the calls, contains,
-	// references and imports edges, and each reader keeps to its own
-	// kinds.
+	// references, imports and inheritance edges, and each reader keeps to
+	// its own kinds.
 	var revCache map[string][]*schema.Edge
 	reverse := func() (map[string][]*schema.Edge, error) {
 		if revCache == nil {
-			rev, err := buildReverseAdjacency(r0, goextract.RefKindCalls, goextract.RefKindContains, goextract.RefKindReferences, goextract.RefKindImports)
+			rev, err := buildReverseAdjacency(r0, goextract.RefKindCalls, goextract.RefKindContains, goextract.RefKindReferences, goextract.RefKindImports,
+				goextract.RefKindEmbeds, goextract.EdgeKindExtends, goextract.EdgeKindImplements)
 			if err != nil {
 				return nil, err
 			}
@@ -418,10 +428,9 @@ func syncIncremental(repoRoot, storeDir string, opts Options, start time.Time) (
 			return Stats{}, err
 		}
 		for id := range goneIDs {
+			_, deletedFile := deletedIDs[id]
 			for _, edge := range rev[id] {
-				// A caller and a reader depend on a pruned node. A
-				// contains edge into a pruned method adds no dependent.
-				if edge.Kind != goextract.RefKindCalls && edge.Kind != goextract.RefKindReferences {
+				if !dependsOnTarget(edge, deletedFile) {
 					continue
 				}
 				srcNode, err := r0.GetNode(edge.Source)
@@ -835,10 +844,18 @@ func syncIncremental(repoRoot, storeDir string, opts Options, start time.Time) (
 		return Stats{}, err
 	}
 	// WR-03: also persist the mtime/size-only refresh for any file whose
-	// stat metadata was stale but content hash matched — these files are
-	// not part of fileRecords (they were never reparsed), so they need
-	// their own PutFile pass here.
+	// stat metadata was stale but content hash matched. A file that this
+	// sync reparsed as a dependent is in fileRecords: its staged record
+	// holds the current stat metadata and its new unresolved names, and
+	// the refresh must not replace it.
+	stagedPaths := make(map[string]struct{}, len(fileRecords))
+	for _, f := range fileRecords {
+		stagedPaths[f.GetPath()] = struct{}{}
+	}
 	for _, f := range mtimeRefresh {
+		if _, ok := stagedPaths[f.GetPath()]; ok {
+			continue
+		}
 		if err := w.PutFile(f); err != nil {
 			w.Close()
 			return Stats{}, err
@@ -932,6 +949,25 @@ func buildReverseAdjacency(r graphstore.Reader, kinds ...string) (map[string][]*
 		return nil, err
 	}
 	return rev, nil
+}
+
+// dependsOnTarget reports whether a sync must parse the file of the
+// source of e again after it pruned the target of e. A caller and a
+// reader always depend on the target. A type with a declared supertype
+// depends on it when deletedFile is true, which says that a deleted file
+// owned the target: the supertype is gone. A supertype of a modified file
+// comes back with the same id, and filesResolvingToChangedSets finds the
+// subtypes of one that does not. A contains edge into a pruned method adds
+// no dependent, and a synthesized edge has no reference in a file to
+// resolve again.
+func dependsOnTarget(e *schema.Edge, deletedFile bool) bool {
+	switch e.Kind {
+	case goextract.RefKindCalls, goextract.RefKindReferences:
+		return true
+	case goextract.RefKindEmbeds, goextract.EdgeKindExtends, goextract.EdgeKindImplements:
+		return deletedFile && !isSynthesizedEdge(e)
+	}
+	return false
 }
 
 // addSharedIDs adds to shared each node id of r that has no file: an id
