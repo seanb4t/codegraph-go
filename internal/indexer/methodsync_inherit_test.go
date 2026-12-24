@@ -23,9 +23,8 @@ type methodChain struct {
 	extra                               map[string]string
 	// edge is the kind of the edge from the reader to the method.
 	edge string
-	// keepDerived leaves out the edits of Derived, and keepMid the step
-	// that removes the file of Mid.
-	keepDerived, keepMid bool
+	// keepMid leaves out the step that removes the file of Mid.
+	keepMid bool
 }
 
 func methodChains() []methodChain {
@@ -101,14 +100,11 @@ func methodChains() []methodChain {
 		edge: goextract.RefKindCalls,
 	}
 	// The node of a partial class belongs to no file. The part in
-	// Mid.Part.cs holds no base class and no method go. An edit of Derived
-	// is left out: a sync that reparses a file outside the partial class
-	// loses the edges from that file to the class, whatever the edit is.
+	// Mid.Part.cs holds no base class and no method go.
 	csPartial := cs
 	csPartial.name = "csharp partial class"
 	csPartial.mid = strings.Replace(cs.mid, "public class", "public partial class", 1)
 	csPartial.midGo = strings.Replace(cs.midGo, "public class", "public partial class", 1)
-	csPartial.keepDerived = true
 	csPartial.extra = map[string]string{"Mid.Part.cs": "namespace P;\n\npublic partial class Mid\n{\n    public void other() {}\n}\n"}
 	golang := methodChain{
 		name: "go", basePath: "base.go", midPath: "mid.go", derivedPath: "derived.go",
@@ -215,7 +211,7 @@ func TestInheritedMethodSyncEquivalence(t *testing.T) {
 				{"has it again", set(c.basePath, c.baseGo), c.callsGo(c.basePath)},
 			}},
 		} {
-			if c.keepDerived && tc.name == "the subclass overrides the method" || c.keepMid && tc.name == "the middle class goes and comes back" {
+			if c.keepMid && tc.name == "the middle class goes and comes back" {
 				continue
 			}
 			t.Run(c.name+"/"+tc.name, func(t *testing.T) { runInheritSteps(t, files, tc.steps, nil) })

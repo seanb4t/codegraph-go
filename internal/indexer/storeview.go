@@ -31,7 +31,8 @@ type storeView struct {
 // A stored symbol goes under the key that Builder.AddResults would give
 // it: the module its file declares (File.declared_module_key) when it
 // declares one, and otherwise the file's ImportPath in discovered, which
-// its language's extract.LanguageSpec.ModuleKey computed on this run.
+// its language's extract.LanguageSpec.ModuleKey computed on this run. A
+// type with parts in several files goes under the key of each of them.
 // Only the nodes that symbols.Reachable admits become symbols, as in
 // AddResults, so a nested declaration, an unexported TypeScript
 // declaration and an overload set stay out, and collisions route
@@ -103,7 +104,9 @@ func loadStoreView(r graphstore.Reader, discovered map[string]discover.Discovere
 		if !symbols.BareNameCandidate(n.Kind) || n.Kind == goextract.KindOverloadSet {
 			continue
 		}
-		if symbols.Reachable(n, fileExports[n.FilePath]) {
+		// A type that several files declare parts of has no file path. The
+		// contains edges below give its modules.
+		if n.FilePath != "" && symbols.Reachable(n, fileExports[n.FilePath]) {
 			b.Add(moduleOf[n.FilePath], n)
 		}
 	}
@@ -142,10 +145,16 @@ func loadStoreView(r graphstore.Reader, discovered map[string]discover.Discovere
 			b.AddStoredInclude(e)
 		case e.Kind == "contains", e.Kind == "embeds", e.Kind == goextract.EdgeKindExtends, e.Kind == goextract.EdgeKindImplements:
 			b.AddStoredEdge(e)
-			if e.Kind == "contains" {
-				if member := b.Node(e.Target); member != nil && b.Kind(e.Source) != goextract.KindFile && b.Kind(e.Source) != "" {
-					b.AddMember(e.Source, member)
-				}
+			if e.Kind != "contains" {
+				continue
+			}
+			member := b.Node(e.Target)
+			switch kind := b.Kind(e.Source); {
+			case member == nil || kind == "":
+			case kind != goextract.KindFile:
+				b.AddMember(e.Source, member)
+			case member.FilePath == "" && symbols.IsTypeKind(member.Kind):
+				b.Add(moduleOf[fileOf[e.Source]], member)
 			}
 		}
 	}

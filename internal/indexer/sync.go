@@ -441,11 +441,20 @@ func syncIncremental(repoRoot, storeDir string, opts Options, start time.Time) (
 					w.Close()
 					return Stats{}, err
 				}
-				path := srcNode.GetFilePath()
-				if _, already := changedSet[path]; already {
-					continue
+				paths := []string{srcNode.GetFilePath()}
+				if paths[0] == "" {
+					// A shared node owns the edge, so each file that
+					// emits the node is a dependent.
+					if paths, err = sharedIDEmitters(r0, rev, edge.Source); err != nil {
+						w.Close()
+						return Stats{}, err
+					}
 				}
-				dependentPaths[path] = struct{}{}
+				for _, path := range paths {
+					if _, already := changedSet[path]; !already {
+						dependentPaths[path] = struct{}{}
+					}
+				}
 			}
 		}
 	}
@@ -1543,8 +1552,22 @@ func filesResolvingToChangedSets(r0 graphstore.Reader, discovered map[string]dis
 	}
 	defer eit.Close()
 	set := make(map[string]struct{})
+	add := func(path string) {
+		_, isChanged := changed[path]
+		_, isDependent := dependents[path]
+		if !isChanged && !isDependent {
+			set[path] = struct{}{}
+		}
+	}
+	// An edge that a shared node owns resolves again in each file that
+	// emits the node: a file whose file node has a contains edge to it.
+	sharedOwners := make(map[string]struct{})
+	partsOf := make(map[string][]string)
 	for eit.Next() {
 		e := eit.Edge()
+		if e.Kind == goextract.RefKindContains && fileOf[e.Target] == "" && nodeid.KindOf(e.Source) == goextract.KindFile {
+			partsOf[e.Target] = append(partsOf[e.Target], fileOf[e.Source])
+		}
 		// A contains edge is resolved by its source's name: a method
 		// names its receiver type. Every other edge is resolved by its
 		// target's name.
@@ -1564,18 +1587,18 @@ func filesResolvingToChangedSets(r0 graphstore.Reader, discovered map[string]dis
 			continue
 		}
 		if path == "" {
+			sharedOwners[resolve.EdgeOwnerID(e)] = struct{}{}
 			continue
 		}
-		if _, ok := changed[path]; ok {
-			continue
-		}
-		if _, ok := dependents[path]; ok {
-			continue
-		}
-		set[path] = struct{}{}
+		add(path)
 	}
 	if err := eit.Err(); err != nil {
 		return nil, err
+	}
+	for id := range sharedOwners {
+		for _, path := range partsOf[id] {
+			add(path)
+		}
 	}
 	return sortedKeys(set), nil
 }
