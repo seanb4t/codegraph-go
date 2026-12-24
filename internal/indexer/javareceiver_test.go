@@ -119,6 +119,21 @@ func TestJavaReceiverThroughDeclarations(t *testing.T) {
 		}
 	})
 
+	t.Run("a pattern variable after its if statement", func(t *testing.T) {
+		use := func(condition string) map[string]string {
+			return map[string]string{
+				"p/Counter.java": "package p;\n\npublic class Counter { public void bump(int n) {} }\n",
+				"p/Other.java":   "package p;\n\npublic class Other { public void bump(int n) {} }\n",
+				"p/Base.java":    "package p;\n\npublic class Base { protected Counter c; }\n",
+				"p/Use.java":     "package p;\n\nclass Use extends Base {\n  void run(Object o) {\n    if (" + condition + ") {\n      return;\n    }\n    c.bump(1);\n  }\n}\n",
+			}
+		}
+		// Under a negation the pattern variable is in scope after the
+		// statement, and it hides the field that Use inherits.
+		requireReceiverCase(t, receiverCase{files: use("!(o instanceof Other c)"), caller: "p/Use.java Use.run"})
+		requireReceiverCase(t, receiverCase{files: use("o instanceof Other c"), caller: "p/Use.java Use.run", want: "p/Counter.java Counter.bump"})
+	})
+
 	t.Run("a static field of a class of another package", func(t *testing.T) {
 		requireReceiverCase(t, receiverCase{
 			files: map[string]string{

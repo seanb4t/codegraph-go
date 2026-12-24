@@ -25,7 +25,8 @@ func (ex *extractor) recordedType(typ string, t *tree_sitter.Node) (string, stri
 }
 
 // headTypeModule returns the module key where the head type of the type
-// node t resolves. The head type of `[]*T`, `map[K]*T` and `*T` is `T`. A
+// node t resolves. The head type of `[]*T`, `[...]T`, `map[K]*T`,
+// `chan T` and `*T` is `T`. A
 // head type with a package qualifier resolves in the module that the
 // import names, and each other type in the module of the file. It returns
 // false for a qualifier that names no import of the file.
@@ -34,9 +35,9 @@ func (ex *extractor) headTypeModule(t *tree_sitter.Node) (string, bool) {
 		switch t.Kind() {
 		case "pointer_type", "parenthesized_type":
 			t = t.NamedChild(0)
-		case "slice_type", "array_type":
+		case "slice_type", "array_type", "implicit_length_array_type":
 			t = t.ChildByFieldName("element")
-		case "map_type":
+		case "map_type", "channel_type":
 			t = t.ChildByFieldName("value")
 		case "generic_type":
 			t = t.ChildByFieldName("type")

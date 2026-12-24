@@ -36,7 +36,8 @@ type storeIndex struct {
 	// binding are the stored binding edges.
 	binding []*schema.Edge
 	// readers maps a data symbol id to the paths of the files that refer
-	// to it, one entry per references edge.
+	// to it, one entry per references edge. It also maps the id of a type
+	// to the files that read it as an embedded struct of a receiver.
 	readers map[string][]string
 	// supers maps a type id to the targets of its embeds, extends and
 	// implements edges that a declaration writes.
@@ -152,7 +153,7 @@ func (x *storeIndex) load() error {
 			if resolve.IsBindingEdge(e) {
 				x.binding = append(x.binding, e)
 			}
-			if isDataID(e.Target) {
+			if isDataID(e.Target) || readsEmbedded(e) {
 				x.readers[e.Target] = append(x.readers[e.Target], x.pathOf[e.Source])
 			}
 		}
@@ -164,4 +165,10 @@ func (x *storeIndex) load() error {
 	}
 	x.loaded = true
 	return nil
+}
+
+// readsEmbedded reports whether the references edge e is the read of a
+// type that a step of a receiver names as an embedded struct.
+func readsEmbedded(e *schema.Edge) bool {
+	return e.GetMetadata()[goextract.MetaAccess] == goextract.AccessRead && symbols.IsTypeKind(nodeid.KindOf(e.Target))
 }

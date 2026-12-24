@@ -237,6 +237,43 @@ func TestGoReceiverThroughDeclarations(t *testing.T) {
 			caller: "store/use.go use",
 		},
 		{
+			scenario: "a parameter of a generic type of another package with a qualified type argument",
+			files: map[string]string{
+				"go.mod":      mod,
+				"box/box.go":  "package box\n\ntype Box[K comparable, V any] struct{}\n\nfunc (b *Box[K, V]) Inc(n int) {}\n",
+				"item/it.go":  "package item\n\ntype Items []int\n",
+				"tool/box.go": "package tool\n\ntype Box[K comparable, V any] struct{}\n\nfunc (b *Box[K, V]) Inc(n int) {}\n",
+				"tool/use.go": "package tool\n\nimport (\n\t\"example.com/m/box\"\n\t\"example.com/m/item\"\n)\n\nfunc generic(c *box.Box[string, item.Items]) { c.Inc(1) }\n",
+			},
+			caller: "tool/use.go generic", want: "box/box.go Box.Inc",
+		},
+		{
+			scenario: "a field of that file whose package qualifier is no import name",
+			files: map[string]string{
+				"go.mod":         mod,
+				"store/store.go": "package store\n\nimport \"example.com/dep/v2\"\n\ntype DB struct{ db *dep.DB }\n\nfunc (d *DB) Get() {}\n\nfunc use(d *DB) { d.db.Get() }\n",
+			},
+			caller: "store/store.go use",
+		},
+		{
+			scenario: "a parameter whose package qualifier is no import name",
+			files: map[string]string{
+				"go.mod":         mod,
+				"store/store.go": "package store\n\nimport \"example.com/dep/v2\"\n\ntype DB struct{}\n\nfunc (d *DB) Get() {}\n\nfunc use(d *dep.DB) { d.Get() }\n",
+			},
+			caller: "store/store.go use",
+		},
+		{
+			scenario: "a variable with the name of a method of the package",
+			files: map[string]string{
+				"go.mod":   mod,
+				"p/a.go":   "package p\n\ntype Set struct{}\n\nfunc (s *Set) Inc(n int) {}\n\nvar counter *Set\n",
+				"p/b.go":   "package p\n\ntype Stats struct{}\n\nfunc (s *Stats) counter() int { return 0 }\n",
+				"p/use.go": "package p\n\nfunc use() { counter.Inc(1) }\n",
+			},
+			caller: "p/use.go use", want: "p/a.go Set.Inc",
+		},
+		{
 			scenario: "a field of a generic type of another package",
 			files: map[string]string{
 				"go.mod":      mod,

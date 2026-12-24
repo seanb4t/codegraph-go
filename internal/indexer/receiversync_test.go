@@ -331,6 +331,50 @@ func TestReceiverDeclarationSyncEquivalence(t *testing.T) {
 			},
 		},
 		{
+			scenario: "a struct of another package that the type of a field embeds is declared later",
+			files: map[string]string{
+				"use.go":   use,
+				"types.go": pkg + "type DB struct{ set *Set }\n",
+				"set.go":   pkg + "import \"example.com/syncfixture/b\"\n\ntype Set struct{ b.Base }\n",
+				"b/doc.go": "package b\n",
+			},
+			steps: []inheritStep{
+				{name: "Base is declared", files: map[string]*string{"b/base.go": text("package b\n\ntype Base struct{}\n\nfunc (b *Base) Inc(n int) {}\n")},
+					check: callsOnly(caller, "b/base.go Base.Inc")},
+				{name: "Base is removed", files: map[string]*string{"b/base.go": nil},
+					check: callsOnly(caller)},
+			},
+		},
+		{
+			scenario: "a struct gains the embedded struct that a receiver names",
+			files: map[string]string{
+				"use.go":  pkg + "func use(d *DB) { d.Base.set.Inc(1) }\n",
+				"set.go":  pkg + set,
+				"base.go": pkg + "type Base struct{ set *Set }\n",
+				"db.go":   pkg + "type DB struct{}\n",
+			},
+			steps: []inheritStep{
+				{name: "DB embeds Base", files: map[string]*string{"db.go": text(pkg + "type DB struct{ Base }\n")},
+					check: callsOnly(caller, "set.go Set.Inc")},
+				{name: "DB drops Base", files: map[string]*string{"db.go": text(pkg + "type DB struct{}\n")},
+					check: callsOnly(caller)},
+			},
+		},
+		{
+			scenario: "a struct drops the embedded struct whose method a call names",
+			files: map[string]string{
+				"use.go":  pkg + "func use(d *DB) { d.Base.Inc(1) }\n",
+				"base.go": pkg + "type Base struct{}\n\nfunc (b *Base) Inc(n int) {}\n",
+				"db.go":   pkg + "type DB struct{ Base }\n",
+			},
+			steps: []inheritStep{
+				{name: "DB drops Base", files: map[string]*string{"db.go": text(pkg + "type DB struct{}\n")},
+					check: callsOnly(caller)},
+				{name: "DB embeds Base again", files: map[string]*string{"db.go": text(pkg + "type DB struct{ Base }\n")},
+					check: callsOnly(caller, "base.go Base.Inc")},
+			},
+		},
+		{
 			scenario: "a struct two levels up drops its embedded struct",
 			files: map[string]string{
 				"use.go":   use,

@@ -644,6 +644,14 @@ func syncIncremental(repoRoot, storeDir string, opts Options, start time.Time) (
 			w.Close()
 			return Stats{}, err
 		}
+		// A file of a wave can change its owner facts too: a supertype
+		// that it waited on resolves now.
+		owners, err := ownerDependents(deps, results, wavePaths, inBatch)
+		if err != nil {
+			w.Close()
+			return Stats{}, err
+		}
+		waiting = mergeSortedPaths(waiting, owners)
 		if len(shared) != before {
 			more, err := emitters()
 			if err != nil {

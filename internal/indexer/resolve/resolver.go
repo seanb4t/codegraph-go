@@ -224,12 +224,15 @@ func baseTypeName(typ string) string {
 }
 
 // findType finds the type node that typ names from file r, in the
-// language's lookup order (D17, D18): the module the type was written
-// in when it came from a deferred fill, the same-file declaration whose
-// scope holds the reference (D15), the module an alias names, the
-// module a simple-name import names, the caller's own module, and the
-// module a qualifier names. In a Go file, a qualifier that names an
-// import decides the module, and no other module is tried. It returns the
+// language's lookup order: the module the type was written in when it
+// came from a deferred fill, the module that the qualifier of typ names
+// through an import where a qualifier names a module
+// (qualifierNamesModule), the same-file declaration whose scope holds
+// the reference, the module an alias names, the module a simple-name
+// import names, the caller's own module, and the module of a qualifier
+// in each other language. In a Go file, the qualifier of a type decides:
+// a qualifier that names an import gives the only module, and a
+// qualifier that names no import gives no type. It returns the
 // module the type belongs to, which is also the module to wait on when
 // the type is missing.
 func (rs *resolver) findType(r goextract.FileResult, alias, typ, writtenIn string, line, col int32) (symbols.Candidate, string, bool) {
@@ -243,12 +246,16 @@ func (rs *resolver) findType(r goextract.FileResult, alias, typ, writtenIn strin
 		if c, ok := rs.typeIn(r, writtenIn, base); ok {
 			return c, writtenIn, true
 		}
-	} else if r.Language == "go" {
-		if qualifier, _, ok := strings.Cut(goextract.TypeName(typ), "."); ok {
-			if mod, ok := r.Imports[qualifier]; ok {
-				c, found := rs.typeIn(r, mod, base)
-				return c, mod, found
+	} else if qualifier := typeQualifier(typ); qualifier != "" && qualifierNamesModule(r.Language) {
+		mod, imported := r.Imports[qualifier]
+		if imported {
+			if c, ok := rs.typeIn(r, mod, base); ok {
+				return c, mod, true
 			}
+			waitModule = mod
+		}
+		if r.Language == "go" {
+			return symbols.Candidate{}, waitModule, false
 		}
 	}
 	if alias == "" && !strings.ContainsAny(goextract.TypeName(typ), ".:") {
@@ -288,6 +295,33 @@ func (rs *resolver) findType(r goextract.FileResult, alias, typ, writtenIn strin
 		}
 	}
 	return symbols.Candidate{}, waitModule, false
+}
+
+// qualifierNamesModule reports whether the qualifier of a type written in
+// lang names a module: a package in Go, and a namespace import in
+// TypeScript and JavaScript. In a language such as Java, the qualifier is
+// most often a class around the type.
+func qualifierNamesModule(lang string) bool {
+	switch lang {
+	case "go", "typescript", "tsx", "javascript":
+		return true
+	}
+	return false
+}
+
+// typeQualifier returns the qualifier of the type text typ: `pkg` for
+// `*pkg.T[other.A]` and `ns` for `ns.T<A>`. The type arguments are no
+// part of it. It returns "" for a type with no qualifier.
+func typeQualifier(typ string) string {
+	name := goextract.TypeName(typ)
+	if i := strings.IndexAny(name, "[<"); i >= 0 {
+		name = name[:i]
+	}
+	i := strings.LastIndexAny(name, ".:")
+	if i <= 0 {
+		return ""
+	}
+	return strings.TrimRight(name[:i], ":")
 }
 
 // sameFile returns the declarations named name in file r that are
@@ -364,6 +398,12 @@ func (rs *resolver) resolveRef(r goextract.FileResult, ref goextract.UnresolvedR
 	if typeOnly {
 		want = symbols.IsTypeKind
 	}
+	return rs.resolveName(r, ref, want)
+}
+
+// resolveName resolves the name of ref as resolveRef does, among the
+// declarations whose kind want accepts.
+func (rs *resolver) resolveName(r goextract.FileResult, ref goextract.UnresolvedRef, want func(kind string) bool) (string, bool) {
 	var cands []symbols.Candidate
 	if ref.PkgAlias == "" {
 		cands = rs.sameFile(r, ref.Name, ref.Line, ref.Col, want)

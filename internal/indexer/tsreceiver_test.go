@@ -282,6 +282,19 @@ func TestTSReceiverOfWrittenForms(t *testing.T) {
 				"src/use.ts":  "import * as vars from './vars'\n\nfunction ns() { vars.typed.bump(1) }\n",
 			},
 			caller: "src/use.ts ns", want: "src/decl.ts Counter.bump"},
+		{scenario: "a field of a generic type with a union as its type argument",
+			files: map[string]string{
+				"src/box.ts":    "export class Box<T> { open(n: number) {} }\n",
+				"src/holder.ts": "import { Box } from './box'\n\nexport class Holder { box: Box<string | null> = new Box() }\n",
+				"src/use.ts":    "import { Holder } from './holder'\n\nfunction generic(h: Holder) { h.box.open(1) }\n",
+			},
+			caller: "src/use.ts generic", want: "src/box.ts Box.open"},
+		{scenario: "a field of that file whose type a namespace import qualifies",
+			files: map[string]string{
+				"src/ns.ts":  counters,
+				"src/use.ts": "import * as ns from './ns'\n\n" + counters + "export class Spaced {\n  spaced: ns.Counter = new ns.Counter()\n  run() { this.spaced.bump(1) }\n}\n",
+			},
+			caller: "src/use.ts Spaced.run", want: "src/ns.ts Counter.bump"},
 	}
 	for _, c := range cases {
 		t.Run(c.scenario, func(t *testing.T) { requireReceiverCase(t, c) })

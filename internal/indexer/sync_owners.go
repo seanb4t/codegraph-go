@@ -27,10 +27,12 @@ import (
 // and after, and the supertypes they name, with all their stored
 // ancestors. These files are dependents:
 //
-//   - a file that refers to a field of an affected type
+//   - a file that refers to a field of an affected type, or whose
+//     receiver names an affected type as an embedded struct
 //   - a file with an unresolved name that is the name of a field of such
-//     a path, or of a stored field of an affected type, because that
-//     field can now resolve it
+//     a path, of a stored field of an affected type or of a supertype of
+//     such a path, because that field or embedded struct can now resolve
+//     it
 //   - a file that refers to a field or a variable whose recorded type
 //     names an affected type, or a stored subtype of one, because a call
 //     through it looks for its method on that type
@@ -84,6 +86,8 @@ func ownerDependents(idx *storeIndex, results []goextract.FileResult, paths []st
 			}
 			for name := range f.supers {
 				typeNames[name] = true
+				// A step of a Go receiver can name an embedded struct.
+				fieldNames[name] = true
 			}
 			for _, field := range f.fields {
 				fieldNames[field.name] = true
@@ -118,6 +122,9 @@ func ownerDependents(idx *storeIndex, results []goextract.FileResult, paths []st
 		}
 	}
 	for id := range types {
+		for _, p := range idx.readers[id] {
+			add(p)
+		}
 		for _, f := range idx.members[id] {
 			fieldNames[idx.names[f]] = true
 			for _, p := range idx.readers[f] {

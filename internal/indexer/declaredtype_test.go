@@ -282,7 +282,8 @@ func TestTypesThatRecordNothing(t *testing.T) {
 		{"go", map[string]string{
 			"go.mod": "module example.com/m\n\ngo 1.24\n",
 			"p/p.go": "package p\n\nimport \"example.com/dep/v2\"\n\nvar atLimit " + atLimit + "\n\nvar past " + past + "\n\n" +
-				"var first, second " + past + "\n\nvar lit = " + past + "{}\n\ntype DB struct {\n\tdb *dep.DB\n\tlong " + past + "\n}\n",
+				"var first, second " + past + "\n\nvar lit = " + past + "{}\n\ntype DB struct {\n\tdb *dep.DB\n\tlong " + past + "\n\tsent chan dep.DB\n}\n\n" +
+				"var table = [...]dep.DB{}\n",
 		}, []declaredCase{
 			{"a type at the limit", "p/p.go", goextract.KindVariable, "atLimit", atLimit, "example.com/m/p"},
 			{"a type past the limit", "p/p.go", goextract.KindVariable, "past", "", ""},
@@ -290,6 +291,8 @@ func TestTypesThatRecordNothing(t *testing.T) {
 			{"a literal of a type past the limit", "p/p.go", goextract.KindVariable, "lit", "", ""},
 			{"a field of a type past the limit", "p/p.go", goextract.KindField, "long", "", ""},
 			{"a qualifier that names no import", "p/p.go", goextract.KindField, "db", "", ""},
+			{"a channel of a type whose qualifier names no import", "p/p.go", goextract.KindField, "sent", "", ""},
+			{"an array literal of a type whose qualifier names no import", "p/p.go", goextract.KindVariable, "table", "", ""},
 		}},
 		{"typescript", map[string]string{
 			"src/h.ts": "import { " + past + " as Short } from \"./other\";\n" +

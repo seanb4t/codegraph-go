@@ -78,6 +78,13 @@ func TestReceiverReadsOfDeclarations(t *testing.T) {
 			reads: map[string]string{"DB.mu": read, "DB.mu.versions": read}, calls: "Set.Inc",
 		},
 		{
+			scenario: "a chain that names an embedded struct",
+			files: map[string]string{"go.mod": mod, "types.go": "package p\n\ntype Set struct{}\n\nfunc (s *Set) Inc(n int) {}\n\ntype Base struct{ set *Set }\n\ntype DB struct{ Base }\n",
+				"use.go": "package p\n\nfunc named(d *DB) { d.Base.set.Inc(1) }\n"},
+			callerFile: "use.go", caller: "named",
+			reads: map[string]string{"Base": read, "Base.set": read}, calls: "Set.Inc",
+		},
+		{
 			scenario:   "a chain in the file of the struct",
 			files:      map[string]string{"go.mod": mod, "types.go": types + "\nfunc chain(d *DB) { d.mu.versions.Inc(1) }\n"},
 			callerFile: "types.go", caller: "chain",

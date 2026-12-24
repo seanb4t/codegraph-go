@@ -102,8 +102,9 @@ func (rs *resolver) fillReceiver(r goextract.FileResult, ref goextract.Unresolve
 // fillVar reads the name of the module that alias names in r, or of the
 // module of r for an empty alias. A type of that name wins. With no type,
 // the name is a variable or a constant, chosen as a read of the name
-// chooses it. In Java, a bare name with no variable is a field of the
-// enclosing type or of a superclass.
+// chooses it among the declarations that are no method: a method needs a
+// receiver, so the name of a value is never one. In Java, a bare name
+// with no variable is a field of the enclosing type or of a superclass.
 func (rs *resolver) fillVar(r goextract.FileResult, ref goextract.UnresolvedRef, alias, name string) receiverFill {
 	module := r.ImportPath
 	if alias != "" {
@@ -119,7 +120,10 @@ func (rs *resolver) fillVar(r goextract.FileResult, ref goextract.UnresolvedRef,
 		return receiverFill{ownerID: c.ID, ok: true}
 	}
 	read := goextract.UnresolvedRef{Name: name, PkgAlias: alias, Line: ref.Line, Col: ref.Col}
-	if id, ok := rs.resolveRef(r, read, false); ok {
+	value := func(kind string) bool {
+		return kind != goextract.KindFile && kind != goextract.KindOverloadSet && kind != goextract.KindMethod
+	}
+	if id, ok := rs.resolveName(r, read, value); ok {
 		if n := rs.view.Node(id); n != nil && (n.Kind == goextract.KindVariable || n.Kind == goextract.KindConstant) {
 			return rs.fromNode(n, nil)
 		}
@@ -145,7 +149,7 @@ func (rs *resolver) fillMember(r goextract.FileResult, ref goextract.UnresolvedR
 	}
 	if r.Language == "go" {
 		// A step can name a struct that the owner embeds, which has no
-		// field node.
+		// field node. The call then reads the struct.
 		embedded := ""
 		rs.h.WalkSupertypes(ownerID, func(sup string) bool {
 			if rs.view.Name(sup) == name {
@@ -154,7 +158,7 @@ func (rs *resolver) fillMember(r goextract.FileResult, ref goextract.UnresolvedR
 			return embedded != ""
 		})
 		if embedded != "" {
-			return receiverFill{ownerID: embedded, read: owner.read, ok: true}
+			return receiverFill{ownerID: embedded, read: append(slices.Clip(owner.read), embedded), ok: true}
 		}
 	}
 	return receiverFill{read: owner.read, waitModule: module, waitName: name}
@@ -207,7 +211,8 @@ func (rs *resolver) recordedType(r goextract.FileResult, module, name, file stri
 // namesOneType reports whether the recorded type text typ names one type
 // whose members a value of typ has. A slice, an array, a map, a channel,
 // a function, a tuple, a union and an intersection do not: their values
-// have none of the members of a type that the text holds.
+// have none of the members of a type that the text holds. The type
+// arguments of a generic type do not count.
 func namesOneType(typ string) bool {
 	t := strings.TrimLeft(strings.TrimSpace(typ), "*&")
 	for _, prefix := range []string{"[", "map[", "chan ", "chan<-", "<-chan ", "func(", "("} {
@@ -215,7 +220,29 @@ func namesOneType(typ string) bool {
 			return false
 		}
 	}
-	return !strings.HasSuffix(t, "[]") && !strings.ContainsAny(t, "|&")
+	return !strings.HasSuffix(t, "[]") && !outsideBrackets(t, "|&")
+}
+
+// outsideBrackets reports whether t holds one of chars outside each pair
+// of brackets.
+func outsideBrackets(t, chars string) bool {
+	depth := 0
+	for i, c := range t {
+		switch c {
+		case '<', '(', '[', '{':
+			depth++
+		case '>', ')', ']', '}':
+			// The `>` of `=>` closes nothing.
+			if c != '>' || i == 0 || t[i-1] != '=' {
+				depth--
+			}
+		default:
+			if depth <= 0 && strings.ContainsRune(chars, c) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // RecordedTypeName returns the name of the one type that the recorded

@@ -85,7 +85,7 @@ func (ex *extractor) bodyEnv(fields *goextract.TypeEnv, typeName string, decl *t
 				env.DeclareIn(name.Utf8Text(ex.src), typ, uint32(n.StartByte()), goextract.ScopeEnd(n, "java"))
 			}
 		case "instanceof_expression":
-			end := goextract.ScopeEnd(n, "java")
+			end := instanceofScopeEnd(n)
 			if name := n.ChildByFieldName("name"); name != nil {
 				env.DeclareIn(name.Utf8Text(ex.src), "", uint32(n.EndByte()), end)
 			}
@@ -141,6 +141,31 @@ func (ex *extractor) bodyEnv(fields *goextract.TypeEnv, typeName string, decl *t
 		return true
 	})
 	return env
+}
+
+// instanceofScopeEnd returns the byte where the scope of a pattern
+// variable of the instanceof expression n ends. A pattern under a `!` in
+// the condition of an if statement stays in scope after that statement,
+// so its scope ends where the scope around the statement ends.
+func instanceofScopeEnd(n *tree_sitter.Node) uint32 {
+	negated := false
+	for p := n.Parent(); p != nil; p = p.Parent() {
+		switch p.Kind() {
+		case "parenthesized_expression", "binary_expression":
+		case "unary_expression":
+			if op := p.ChildByFieldName("operator"); op != nil && op.Kind() == "!" {
+				negated = true
+			}
+		case "if_statement":
+			if negated {
+				return goextract.ScopeEnd(p, "java")
+			}
+			return uint32(p.EndByte())
+		default:
+			return goextract.ScopeEnd(n, "java")
+		}
+	}
+	return goextract.ScopeEnd(n, "java")
 }
 
 // declarePatternNames declares each variable of the patterns under root,
