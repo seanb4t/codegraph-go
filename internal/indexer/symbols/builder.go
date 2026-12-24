@@ -202,8 +202,8 @@ func (b *Builder) AddStoredEdge(e *schema.Edge) {
 // AddResults adds decls, the declarations of some files, in the order
 // given: every node to the node lookups, the reachable ones as symbols
 // under their file's module key, the members of each type from the file's
-// contains edges, and the method arities. A file with an error declares no
-// symbol.
+// contains edges and from the methods that other files declare for it, and
+// the method arities. A file with an error declares no symbol.
 //
 // When several declarations hold a node with one id, the view gets one
 // node that merges them (mergeCopy). The merge runs over all of decls
@@ -237,6 +237,19 @@ func (b *Builder) AddResults(decls []Declarations) {
 	for _, decl := range decls {
 		if decl.Err == nil {
 			b.addSymbols(decl)
+		}
+	}
+	// The type of an outside member can be in any file, so this loop needs
+	// the symbols of all of them.
+	for _, decl := range decls {
+		if decl.Err != nil {
+			continue
+		}
+		for _, m := range decl.OutsideMembers {
+			owner, ok := d.typeIn(decl.ImportPath, m.TypeName)
+			if member := d.nodes[m.ID]; ok && member != nil {
+				b.AddMember(owner.ID, member)
+			}
 		}
 	}
 }

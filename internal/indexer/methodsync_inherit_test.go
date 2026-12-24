@@ -23,8 +23,9 @@ type methodChain struct {
 	extra                               map[string]string
 	// edge is the kind of the edge from the reader to the method.
 	edge string
-	// keepDerived leaves out the edits of Derived.
-	keepDerived bool
+	// keepDerived leaves out the edits of Derived, and keepMid the step
+	// that removes the file of Mid.
+	keepDerived, keepMid bool
 }
 
 func methodChains() []methodChain {
@@ -122,7 +123,20 @@ func methodChains() []methodChain {
 		edge:  goextract.RefKindCalls,
 		extra: map[string]string{"go.mod": "module example.com/m\n\ngo 1.27\n"},
 	}
-	return []methodChain{ts, tsValue, py, pyUnknown, java, javaBare, javaSet, cs, csPartial, golang}
+	// The three types are in types.go, and each class file holds only the
+	// method.
+	goSplitChain := golang
+	goSplitChain.name = "go methods outside the file of their type"
+	goSplitChain.base, goSplitChain.mid, goSplitChain.derived = "package m\n", "package m\n", "package m\n"
+	goSplitChain.baseGo = "package m\n\nfunc (Base) run() {}\n"
+	goSplitChain.midGo = "package m\n\nfunc (Mid) run() {}\n"
+	goSplitChain.derivedGo = "package m\n\nfunc (Derived) run() {}\n"
+	goSplitChain.keepMid = true
+	goSplitChain.extra = map[string]string{
+		"go.mod":   "module example.com/m\n\ngo 1.27\n",
+		"types.go": "package m\n\ntype Base struct{}\n\ntype Mid struct{ Base }\n\ntype Derived struct{ Mid }\n",
+	}
+	return []methodChain{ts, tsValue, py, pyUnknown, java, javaBare, javaSet, cs, csPartial, golang, goSplitChain}
 }
 
 // callsGo returns a step check: the reader of c has an edge to the method
@@ -201,7 +215,7 @@ func TestInheritedMethodSyncEquivalence(t *testing.T) {
 				{"has it again", set(c.basePath, c.baseGo), c.callsGo(c.basePath)},
 			}},
 		} {
-			if c.keepDerived && tc.name == "the subclass overrides the method" {
+			if c.keepDerived && tc.name == "the subclass overrides the method" || c.keepMid && tc.name == "the middle class goes and comes back" {
 				continue
 			}
 			t.Run(c.name+"/"+tc.name, func(t *testing.T) { runInheritSteps(t, files, tc.steps, nil) })
