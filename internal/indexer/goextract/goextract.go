@@ -923,10 +923,10 @@ func (ex *extractor) recordCall(fromID string, call *tree_sitter.Node) {
 		if field == nil {
 			return
 		}
-		pkgAlias, receiverType := ex.receiver(ex.env, operand)
+		pkgAlias, receiverType, path := ex.callReceiver(ex.env, operand)
 		ex.result.Unresolved = append(ex.result.Unresolved, UnresolvedRef{
 			FromID: fromID, Name: field.Utf8Text(ex.src), PkgAlias: pkgAlias, Kind: RefKindCalls, Line: line, Col: col, EndLine: EndLine(call), EndCol: EndCol(call),
-			ReceiverType: receiverType, ArgCount: args.Count(), HasSpread: args.Spread, ArgTypes: args.Types,
+			ReceiverType: receiverType, ReceiverPath: path, ArgCount: args.Count(), HasSpread: args.Spread, ArgTypes: args.Types,
 		})
 	}
 }

@@ -138,13 +138,13 @@ Pass 2 resolves each file with its own resolver, in parallel. The fill reads onl
 
 ### D6: The receiver path gives the references edges
 
-Each call reference gets a second text beside the type of its receiver: the receiver path. It is the receiver expression as member forms and variable forms. Pass 1 writes it also where a table of the file gives the type: the fields table in Go, and the fields of the class for `this.f` in TypeScript, JavaScript and Java. A receiver with no field and no variable in it has an empty path.
+Each call reference gets a second text beside the type of its receiver: the receiver path. It is the receiver expression as member forms and variable forms. Pass 1 writes it also where a table of the file gives the type: the fields table in Go, and the fields of the class for `this.f` in TypeScript, JavaScript and Java. A receiver with no field and no variable in it has an empty path. A bare receiver name that the body does not declare has the path of a variable form, because it can name a variable of the module. That path is the fallback of D5: pass 2 fills it when the name is no type.
 
 Pass 2 fills the path of each call with the function of D5, also for a call whose receiver type pass 1 knows. The type of such a call still comes from pass 1 (I2). For each field and variable node that the fill read, pass 2 writes one references edge from the caller to the node. The edge carries the access role read, `MetaAccess` with `AccessRead`, as the edges of `throughBindings` and of `dataRefMetadata` do. `CollapseEdges` then merges it with a write of the same field by the same caller, and two calls of one caller through one field give one edge. The edge belongs to the file of the caller, as its call edges do.
 
 So one writer gives the edge for a call in the file of the field and for a call in another file.
 
-Pass 2 writes the edge also for a call whose method lookup then fails. The sync needs it. Take a call `d.set.Inc(1)` with a field `set *Set`, where `Set` has no method `Inc`. The file with the field then changes the type to `*Other`, which has `Inc`. No name is new, so only the edge to the field brings the calling file into the sync.
+A fill of the path that stops at a missing name gives the file the wait name of D7, also when the call resolves in another way. Pass 2 writes the edge also for a call whose method lookup then fails. The sync needs it. Take a call `d.set.Inc(1)` with a field `set *Set`, where `Set` has no method `Inc`. The file with the field then changes the type to `*Other`, which has `Inc`. No name is new, so only the edge to the field brings the calling file into the sync.
 
 A sync follows the edge in two ways:
 
