@@ -22,8 +22,15 @@ const (
 )
 
 var (
-	inheritLangs  = []string{"py", "ts", "java"}
-	inheritFields = []string{"alpha", "beta"}
+	// A class of the languages in inheritFieldLangs has the fields of its
+	// base classes. In each language, a class has their methods.
+	inheritFieldLangs  = []string{"py", "ts", "java"}
+	inheritMethodLangs = []string{"py", "ts", "java", "cs", "go"}
+	inheritMembers     = []string{"alpha", "beta"}
+	// A reader calls a method through a value of a known class, through
+	// its own instance as a subclass, or through a value of unknown type
+	// in a method of a subclass.
+	inheritReceivers = []string{"value", "self", "unknown"}
 )
 
 // inheritClass is one class of the model. A class extends only classes of
@@ -31,18 +38,23 @@ var (
 type inheritClass struct {
 	Present bool
 	Bases   []int
-	Fields  []string
+	Members []string
 }
 
-// inheritReader is a file that reads Field through the class Class.
+// inheritReader is a file that reads the field Member, or calls the
+// method Member, through the class Class. Receiver is one of
+// inheritReceivers, and only a call has it.
 type inheritReader struct {
-	Class int
-	Field string
+	Class    int
+	Member   string
+	Receiver string
 }
 
 // inheritTree is the tree that TestSyncEqualsFreshIndex_Inheritance
-// writes to disk. All its files are in one language.
+// writes to disk. All its files are in one language. Methods tells whether
+// the members of its classes are methods or fields.
 type inheritTree struct {
+	Methods bool
 	Lang    string
 	Classes [inheritClasses]inheritClass
 	Readers [inheritReaders]inheritReader
@@ -50,12 +62,16 @@ type inheritTree struct {
 
 // drawInheritTree draws a tree in which each class extends the class
 // before it, at most one class is absent and one class declares each
-// field. A long chain with a gap is the tree in which one edit reaches
+// member. A long chain with a gap is the tree in which one edit reaches
 // the most unchanged files, and independent draws seldom make one. A
-// field that many classes declare hides a missed reader, because a sync
+// member that many classes declare hides a missed reader, because a sync
 // that adds a name reparses each file that waits for that name.
-func drawInheritTree(t *rapid.T) *inheritTree {
-	m := &inheritTree{Lang: rapid.SampledFrom(inheritLangs).Draw(t, "lang")}
+func drawInheritTree(t *rapid.T, methods bool) *inheritTree {
+	langs := inheritFieldLangs
+	if methods {
+		langs = inheritMethodLangs
+	}
+	m := &inheritTree{Methods: methods, Lang: rapid.SampledFrom(langs).Draw(t, "lang")}
 	// rapid favors the first values, so the classes in the middle of the
 	// chain come first. -1 leaves no class absent.
 	absent := rapid.SampledFrom([]int{1, 2, 0, 3, -1}).Draw(t, "absent")
@@ -65,45 +81,49 @@ func drawInheritTree(t *rapid.T) *inheritTree {
 			m.Classes[i].Bases = []int{i - 1}
 		}
 	}
-	for _, f := range inheritFields {
+	for _, member := range inheritMembers {
 		owner := &m.Classes[rapid.IntRange(0, inheritClasses-1).Draw(t, "owner")]
-		owner.Fields = append(owner.Fields, f)
+		owner.Members = append(owner.Members, member)
 	}
 	for i := range m.Readers {
-		m.Readers[i] = drawReader(t)
+		m.Readers[i] = m.drawReader(t)
 	}
 	return m
 }
 
-// drawBases draws the base classes of class i: at most two in Python and
-// at most one in the other languages.
+// drawBases draws the base classes of class i: at most two in Python and Go
+// and at most one in the other languages.
 func (m *inheritTree) drawBases(t *rapid.T, i int) []int {
 	if i == 0 {
 		return nil
 	}
 	most := 1
-	if m.Lang == "py" {
+	if m.Lang == "py" || m.Lang == "go" {
 		most = min(i, 2)
 	}
 	return rapid.SliceOfNDistinct(rapid.IntRange(0, i-1), 0, most, rapid.ID).Draw(t, "bases")
 }
 
-func drawFields(t *rapid.T) []string {
-	return rapid.SliceOfNDistinct(rapid.SampledFrom(inheritFields), 0, len(inheritFields), rapid.ID).Draw(t, "fields")
+func drawMembers(t *rapid.T) []string {
+	return rapid.SliceOfNDistinct(rapid.SampledFrom(inheritMembers), 0, len(inheritMembers), rapid.ID).Draw(t, "members")
 }
 
-func drawReader(t *rapid.T) inheritReader {
-	return inheritReader{
-		Class: inheritClasses - 1 - rapid.IntRange(0, inheritClasses-1).Draw(t, "depth"),
-		Field: rapid.SampledFrom(inheritFields).Draw(t, "field"),
+func (m *inheritTree) drawReader(t *rapid.T) inheritReader {
+	r := inheritReader{
+		Class:  inheritClasses - 1 - rapid.IntRange(0, inheritClasses-1).Draw(t, "depth"),
+		Member: rapid.SampledFrom(inheritMembers).Draw(t, "member"),
 	}
+	if m.Methods {
+		r.Receiver = rapid.SampledFrom(inheritReceivers).Draw(t, "receiver")
+	}
+	return r
 }
 
 // edit draws one edit of the tree and returns its description.
 func (m *inheritTree) edit(t *rapid.T) string {
 	i := rapid.IntRange(0, inheritClasses-1).Draw(t, "edited")
 	c := &m.Classes[i]
-	switch rapid.SampledFrom([]string{"restore", "remove", "bases", "fields", "reader"}).Draw(t, "op") {
+	switch rapid.SampledFrom([]string{"restore", "remove", "bases", "members", "reader"}).Draw(t, "op") {
 	case "restore":
 		for j := range m.Classes {
 			m.Classes[j].Present = true
@@ -115,12 +135,12 @@ func (m *inheritTree) edit(t *rapid.T) string {
 	case "bases":
 		c.Bases = m.drawBases(t, i)
 		return fmt.Sprintf("set the bases of C%d to %v", i, c.Bases)
-	case "fields":
-		c.Fields = drawFields(t)
-		return fmt.Sprintf("set the fields of C%d to %v", i, c.Fields)
+	case "members":
+		c.Members = drawMembers(t)
+		return fmt.Sprintf("set the members of C%d to %v", i, c.Members)
 	}
 	r := i % inheritReaders
-	m.Readers[r] = drawReader(t)
+	m.Readers[r] = m.drawReader(t)
 	return fmt.Sprintf("set R%d to %+v", r, m.Readers[r])
 }
 
@@ -163,37 +183,125 @@ func (m *inheritTree) renderClass(name string, c inheritClass) string {
 			fmt.Fprintf(&b, "from %s import %s\n", strings.ToLower(base), base)
 		}
 		fmt.Fprintf(&b, "\n\nclass %s(%s):\n    pass\n", name, strings.Join(bases, ", "))
-		for _, f := range c.Fields {
-			fmt.Fprintf(&b, "    %s = 0\n", f)
+		for _, member := range c.Members {
+			if m.Methods {
+				fmt.Fprintf(&b, "\n    def %s(self):\n        pass\n", member)
+			} else {
+				fmt.Fprintf(&b, "    %s = 0\n", member)
+			}
 		}
 	case "ts":
 		for _, base := range bases {
 			fmt.Fprintf(&b, "import { %s } from './%s';\n", base, strings.ToLower(base))
 		}
 		fmt.Fprintf(&b, "\nexport class %s%s {\n", name, extends)
-		for _, f := range c.Fields {
-			fmt.Fprintf(&b, "  %s = 0;\n", f)
+		for _, member := range c.Members {
+			if m.Methods {
+				fmt.Fprintf(&b, "  %s() {}\n", member)
+			} else {
+				fmt.Fprintf(&b, "  %s = 0;\n", member)
+			}
 		}
 		b.WriteString("}\n")
 	case "java":
 		fmt.Fprintf(&b, "package p;\n\npublic class %s%s {\n", name, extends)
-		for _, f := range c.Fields {
-			fmt.Fprintf(&b, "    protected int %s;\n", f)
+		for _, member := range c.Members {
+			if m.Methods {
+				fmt.Fprintf(&b, "    void %s() {}\n", member)
+			} else {
+				fmt.Fprintf(&b, "    protected int %s;\n", member)
+			}
 		}
 		b.WriteString("}\n")
+	case "cs":
+		if len(bases) > 0 {
+			extends = " : " + bases[0]
+		}
+		fmt.Fprintf(&b, "namespace P;\n\npublic class %s%s\n{\n", name, extends)
+		for _, member := range c.Members {
+			fmt.Fprintf(&b, "    public void %s() {}\n", member)
+		}
+		b.WriteString("}\n")
+	case "go":
+		fmt.Fprintf(&b, "package prop\n\ntype %s struct {\n", name)
+		for _, base := range bases {
+			fmt.Fprintf(&b, "\t%s\n", base)
+		}
+		b.WriteString("}\n")
+		for _, member := range c.Members {
+			fmt.Fprintf(&b, "\nfunc (%s) %s() {}\n", name, member)
+		}
 	}
 	return b.String()
 }
 
 func (m *inheritTree) renderReader(name string, r inheritReader) string {
 	class := fmt.Sprintf("C%d", r.Class)
+	if m.Methods {
+		return m.renderCaller(name, class, r)
+	}
 	switch m.Lang {
 	case "py":
-		return fmt.Sprintf("from %s import %s\n\n\nclass %s(%s):\n    def use(self):\n        return self.%s\n", strings.ToLower(class), class, name, class, r.Field)
+		return fmt.Sprintf("from %s import %s\n\n\nclass %s(%s):\n    def use(self):\n        return self.%s\n", strings.ToLower(class), class, name, class, r.Member)
 	case "ts":
-		return fmt.Sprintf("import { %s } from './%s';\n\nexport function use%s(d: %s) {\n  return d.%s;\n}\n", class, strings.ToLower(class), name, class, r.Field)
+		return fmt.Sprintf("import { %s } from './%s';\n\nexport function use%s(d: %s) {\n  return d.%s;\n}\n", class, strings.ToLower(class), name, class, r.Member)
 	}
-	return fmt.Sprintf("package p;\n\npublic class %s {\n    int use(%s d) {\n        return d.%s;\n    }\n}\n", name, class, r.Field)
+	return fmt.Sprintf("package p;\n\npublic class %s {\n    int use(%s d) {\n        return d.%s;\n    }\n}\n", name, class, r.Member)
+}
+
+// renderCaller renders a reader that calls a method.
+func (m *inheritTree) renderCaller(name, class string, r inheritReader) string {
+	file := strings.ToLower(class)
+	// A reader that calls through a value is no subclass of class.
+	param, recv := "", "this"
+	switch m.Lang {
+	case "py":
+		base := class
+		recv = "self"
+		switch r.Receiver {
+		case "value":
+			base, param, recv = "", ", d: "+class, "d"
+		case "unknown":
+			param, recv = ", d", "d"
+		}
+		return fmt.Sprintf("from %s import %s\n\n\nclass %s(%s):\n    def use(self%s):\n        %s.%s()\n", file, class, name, base, param, recv, r.Member)
+	case "go":
+		embedded := class
+		recv = "r"
+		switch r.Receiver {
+		case "value":
+			embedded, param, recv = "", "d "+class, "d"
+		case "unknown":
+			param, recv = "d any", "d"
+		}
+		return fmt.Sprintf("package prop\n\ntype %s struct{ %s }\n\nfunc (r %s) use(%s) { %s.%s() }\n", name, embedded, name, param, recv, r.Member)
+	case "ts":
+		extends := " extends " + class
+		switch r.Receiver {
+		case "value":
+			extends, param, recv = "", "d: "+class, "d"
+		case "unknown":
+			param, recv = "d: any", "d"
+		}
+		return fmt.Sprintf("import { %s } from './%s';\n\nexport class %s%s {\n  use(%s) {\n    %s.%s();\n  }\n}\n", class, file, name, extends, param, recv, r.Member)
+	case "cs":
+		extends := " : " + class
+		switch r.Receiver {
+		case "value":
+			extends, param, recv = "", class+" d", "d"
+		case "unknown":
+			param, recv = "dynamic d", "d"
+		}
+		return fmt.Sprintf("namespace P;\n\npublic class %s%s\n{\n    void Use(%s)\n    {\n        %s.%s();\n    }\n}\n", name, extends, param, recv, r.Member)
+	}
+	extends := " extends " + class
+	switch r.Receiver {
+	case "value":
+		extends, param, recv = "", class+" d", "d"
+	case "unknown":
+		param, recv = "Object d", "d"
+	}
+	return fmt.Sprintf("package p;\n\npublic class %s%s {\n    void use(%s) {\n        %s.%s();\n    }\n}\n", name, extends, param, recv, r.Member)
 }
 
 // syncTree makes the tree under root hold files, given that it holds
@@ -215,16 +323,21 @@ func syncTree(t *rapid.T, root string, files, written map[string]string) map[str
 }
 
 // TestSyncEqualsFreshIndex_Inheritance is TestSyncEqualsFreshIndex for a
-// tree of classes that inherit fields from each other, and of files that
-// read those fields through a subclass (INDX-03, INDX-04). An edit of one
-// class can change what an unchanged reader refers to, over any number of
-// unchanged classes between them.
+// tree of classes that inherit members from each other, and of files that
+// read a field or call a method through a subclass (INDX-03, INDX-04). An
+// edit of one class can change what an unchanged reader refers to, over
+// any number of unchanged classes between them.
 func TestSyncEqualsFreshIndex_Inheritance(t *testing.T) {
+	t.Run("fields", func(t *testing.T) { checkInheritSync(t, false) })
+	t.Run("methods", func(t *testing.T) { checkInheritSync(t, true) })
+}
+
+func checkInheritSync(t *testing.T, methods bool) {
 	base := t.TempDir()
 	rapid.Check(t, func(t *rapid.T) {
 		dir, root, _ := newPropRun(t, base)
 		storeDir := filepath.Join(dir, "store")
-		m := drawInheritTree(t)
+		m := drawInheritTree(t, methods)
 		written := syncTree(t, root, m.files(), nil)
 		if _, err := Run(root, storeDir, Options{}); err != nil {
 			t.Fatalf("Run: %v", err)

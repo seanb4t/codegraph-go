@@ -124,7 +124,7 @@ func ownerDependents(idx *storeIndex, results []goextract.FileResult, paths []st
 	}
 	if len(fieldNames) > 0 {
 		skip := func(path string) bool { return inBatch[path] }
-		match := func(u *schema.UnresolvedName) bool { return fieldNames[u.GetName()] }
+		match := func(_ *schema.File, u *schema.UnresolvedName) bool { return fieldNames[u.GetName()] }
 		waiting, err := filesWithUnresolved(idx.r0, skip, match)
 		if err != nil {
 			return nil, err
