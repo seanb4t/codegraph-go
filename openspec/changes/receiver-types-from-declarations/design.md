@@ -94,6 +94,8 @@ Pass 1 writes them as the type of a receiver in these places:
 
 A path that has a type today keeps it. A field that the fields table of the file types never becomes a deferred form as the type of a receiver.
 
+A receiver has two limits, `MaxReceiverSteps` for the fields of its chain and `MaxReceiverFormLen` for the bytes of a form. Past a limit, pass 1 gives the receiver of today and no path. So the forms of a file stay in proportion to its size.
+
 A bare receiver name in no environment stays as it is: pass 1 gives the name as a candidate type (`classifyReceiver`). D5 adds the fallback in pass 2.
 
 Only the receiver of a call gets the new forms:
@@ -128,7 +130,8 @@ The walk of the supertypes is the walk of `membersOf` with another filter. One h
 Where a type resolves depends on its source:
 
 - A type that the calling file writes, such as the type of a parameter, resolves with `findType`, as today.
-- A type that comes from a field or a variable node resolves with `typeIn` in the `declared_type_module` of that node, and in no other module. The steps of `findType` that go on to the imports and to the module of the calling file do not run for it. This holds for the owner of the next member step and for the lookup of the method.
+- A type that comes from a field or a variable node resolves with `typeIn` in the `declared_type_module` of that node, and in no other module. The steps of `findType` that go on to the imports and to the module of the calling file do not run for it. This holds for the owner of the next member step and for the lookup of the method. A module does not give each of its types to another file: a TypeScript class with no `export` is one. Such a type still resolves when the file of the node is of that module and declares the type at its top level, because the declaration of the node sees it.
+- A type text that is a slice, an array, a map, a channel, a function, a tuple, a union or an intersection names no owner. A value of such a type has none of the members of a type in its text. So `d.list.Inc(1)` with a field `list []*Set` gets no edge to `Set.Inc`.
 
 The fallback for a bare receiver: `findType` runs first, as today. When it finds no type, pass 2 looks for a variable of that name as a variable form does. For a receiver that an import binds, that is a variable of the exported name in the imported module. In Java, it then looks for a field of the enclosing type and of its superclasses. A type always wins, so each call that resolves today resolves to the same target.
 
@@ -253,3 +256,6 @@ A rollback is a revert of the pull request. The revert raises the revision again
 - A receiver whose type the calling file writes, such as a parameter. This change adds no sync rule for it.
 - A read or a write of a field through a field of another file, such as `d.set.count = 1`. Its edges stay as they are today.
 - A call from another file through the second name of a declaration such as `left, right struct{ ... }`, and through a field deeper than `maxNestedFieldDepth` (D3). The fields table of the declaring file still gives the type in that file.
+- A call whose receiver is past a limit of D4. It resolves as today.
+- A field or a variable whose recorded type is a union, such as `Counter | null` in TypeScript. The type names no owner (D5).
+- A name that a named import binds, where the module of the import also declares a callable with the name of the method. The call resolves to that callable, as today.

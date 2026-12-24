@@ -2,6 +2,7 @@ package tsextract
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
@@ -138,5 +139,42 @@ export function block() {
 	}
 	if diff := cmp.Diff(want, got); diff != "" {
 		t.Errorf("calls by line:col (-want +got):\n%s", diff)
+	}
+}
+
+// TestReceiverFormsStayInProportion checks the limits of the deferred
+// forms of a receiver: a chain past goextract.MaxReceiverSteps, and a
+// name past goextract.MaxReceiverFormLen, give the receiver of today and
+// no path, and a chain at the limit gives a form.
+func TestReceiverFormsStayInProportion(t *testing.T) {
+	chain := func(steps int) string { return "h" + strings.Repeat(".f", steps) }
+	long := strings.Repeat("x", goextract.MaxReceiverFormLen)
+	src := "class Holder {}\n\nfunction use(h: Holder) {\n" +
+		"  " + chain(goextract.MaxReceiverSteps) + ".atLimit()\n" +
+		"  " + chain(goextract.MaxReceiverSteps+1) + ".pastSteps()\n" +
+		"  h." + long + ".pastLength()\n" +
+		"  " + long + ".longName()\n}\n"
+	result, err := Extract(newTestParser(t, "ts"), "m", "m.ts", []byte(src))
+	if err != nil {
+		t.Fatalf("Extract: %v", err)
+	}
+	calls := map[string]goextract.UnresolvedRef{}
+	for _, ref := range result.Unresolved {
+		if ref.Kind == goextract.RefKindCalls {
+			calls[ref.Name] = ref
+		}
+	}
+	if ref := calls["atLimit"]; !goextract.IsDeferred(ref.ReceiverType) || ref.ReceiverPath != ref.ReceiverType {
+		t.Errorf("the chain at the limit has the receiver type %.40q and the path %.40q, want one member form for both", ref.ReceiverType, ref.ReceiverPath)
+	}
+	for _, name := range []string{"pastSteps", "pastLength", "longName"} {
+		ref, ok := calls[name]
+		if !ok {
+			t.Errorf("the file has no call of %s", name)
+			continue
+		}
+		if goextract.IsDeferred(ref.ReceiverType) || ref.ReceiverPath != "" {
+			t.Errorf("%s has the receiver type %.40q and the path %.40q, want no deferred form and no path", name, ref.ReceiverType, ref.ReceiverPath)
+		}
 	}
 }

@@ -1,0 +1,183 @@
+package indexer
+
+import (
+	"strings"
+	"testing"
+)
+
+// tsDialect writes the declarations of one fixture in TypeScript or in
+// JavaScript. TypeScript gives a type with an annotation. JavaScript has
+// no annotation, so there a `new` initializer gives the type.
+type tsDialect struct {
+	ext string
+}
+
+// field declares a field of a class.
+func (d tsDialect) field(name, typ string) string {
+	if d.ext == "ts" {
+		return name + ": " + typ
+	}
+	return name + " = new " + typ + "()"
+}
+
+// constant declares a constant of the module.
+func (d tsDialect) constant(name, typ string) string {
+	if d.ext == "ts" {
+		return "const " + name + ": " + typ + " = make()\n"
+	}
+	return "const " + name + " = new " + typ + "()\n"
+}
+
+// method declares a method with one parameter.
+func (d tsDialect) method(name string) string {
+	if d.ext == "ts" {
+		return name + "(n: number) {}"
+	}
+	return name + "(n) {}"
+}
+
+// fn declares the function name whose body reads the value val of the
+// type typ. In TypeScript, val is a parameter. A JavaScript parameter has
+// no type, so there val is a constant of the module.
+func (d tsDialect) fn(name, val, typ, body string) string {
+	if d.ext == "ts" {
+		return "function " + name + "(" + val + ": " + typ + ") { " + body + " }\n"
+	}
+	return d.constant(val, typ) + "function " + name + "() { " + body + " }\n"
+}
+
+// TestTSReceiverThroughDeclarations checks the TypeScript and JavaScript
+// calls whose receiver is a field or a variable that a declaration types:
+// the calls that resolve through the recorded type, a field that a
+// superclass declares, the calls that stay unresolved, and the names of
+// a destructuring pattern, which hide a variable of the module.
+func TestTSReceiverThroughDeclarations(t *testing.T) {
+	for _, d := range []tsDialect{{ext: "ts"}, {ext: "js"}} {
+		counters := "export class Counter { " + d.method("bump") + " }\n" +
+			"export class Other { " + d.method("bump") + " }\n"
+		hidden := "\n" + d.constant("typed", "Counter")
+		cases := []struct {
+			scenario string
+			// decl holds the exported declarations, and names the ones
+			// that the calling code imports in the layout of two files.
+			decl, names string
+			// vars holds declarations for a file of their own, which
+			// imports Counter. The calling code then imports names from
+			// that file.
+			vars   string
+			use    string
+			caller string
+			// want is the qualified name of the target among decl, or ""
+			// for a call that stays unresolved.
+			want     string
+			two, one bool
+		}{
+			{scenario: "a field of a value",
+				decl: counters + "export class Holder { " + d.field("counter", "Counter") + " }\n", names: "Holder",
+				use:    d.fn("fieldCall", "h", "Holder", "h.counter.bump(1)"),
+				caller: "fieldCall", want: "Counter.bump", two: true, one: true},
+			{scenario: "a variable of the module",
+				decl:   counters,
+				use:    d.constant("typed", "Counter") + "function varCall() { typed.bump(1) }\n",
+				caller: "varCall", want: "Counter.bump", one: true},
+			{scenario: "a variable that the file imports",
+				decl: counters, vars: "export " + d.constant("typed", "Counter"), names: "typed",
+				use:    "function importedCall() { typed.bump(1) }\n",
+				caller: "importedCall", want: "Counter.bump", two: true},
+			{scenario: "a static field through its class",
+				decl: counters + "export class Holder { static " + d.field("typed", "Counter") + " }\n", names: "Holder",
+				use:    "function staticCall() { Holder.typed.bump(1) }\n",
+				caller: "staticCall", want: "Counter.bump", two: true, one: true},
+			{scenario: "a field of a superclass through this",
+				decl: counters + "export class Base { " + d.field("counter", "Other") + " }\n", names: "Base",
+				use:    "class Holder extends Base { run() { this.counter.bump(1) } }\n",
+				caller: "Holder.run", want: "Other.bump", two: true, one: true},
+			{scenario: "a field of a superclass through a value",
+				decl: counters + "export class Base { " + d.field("counter", "Counter") + " }\n" +
+					"export class Holder extends Base {}\n", names: "Holder",
+				use:    d.fn("viaValue", "h", "Holder", "h.counter.bump(1)"),
+				caller: "viaValue", want: "Counter.bump", two: true, one: true},
+			{scenario: "a chain of two fields",
+				decl: counters + "export class Inner { " + d.field("counter", "Other") + " }\n" +
+					"export class Holder { " + d.field("inner", "Inner") + " }\n", names: "Holder",
+				use:    d.fn("chain", "h", "Holder", "h.inner.counter.bump(1)"),
+				caller: "chain", want: "Other.bump", two: true, one: true},
+			{scenario: "a field whose type its file does not export",
+				decl: "class Counter { " + d.method("bump") + " }\n" +
+					"export class Holder { " + d.field("counter", "Counter") + " }\n", names: "Holder",
+				use:    d.fn("privateType", "h", "Holder", "h.counter.bump(1)"),
+				caller: "privateType", want: "Counter.bump", two: true},
+			{scenario: "a value with no such field",
+				decl: counters + "export class Holder { " + d.field("counter", "Counter") + " }\n", names: "Holder",
+				use:    d.fn("noField", "h", "Holder", "h.missing.bump(1)"),
+				caller: "noField", two: true, one: true},
+			{scenario: "a parameter with no type",
+				decl: counters + "export class Holder { " + d.field("counter", "Counter") + " }\n", names: "Holder",
+				use:    "function loose(h) { h.counter.bump(1) }\n",
+				caller: "loose", two: true, one: true},
+
+			// Each name of a destructuring pattern hides a variable of the
+			// module.
+			{scenario: "a pattern in a declarator",
+				decl:   counters,
+				use:    hidden + "function local(o) { const { typed } = o; typed.bump(1) }\n",
+				caller: "local", one: true},
+			{scenario: "an array pattern in a declarator",
+				decl:   counters,
+				use:    hidden + "function local(o) { const [first, typed] = o; typed.bump(1) }\n",
+				caller: "local", one: true},
+			{scenario: "a pattern in a parameter",
+				decl:   counters,
+				use:    hidden + "function local({ typed }) { typed.bump(1) }\n",
+				caller: "local", one: true},
+			{scenario: "a pattern with a default in a parameter",
+				decl:   counters,
+				use:    hidden + "function local({ typed } = {}) { typed.bump(1) }\n",
+				caller: "local", one: true},
+			{scenario: "a pattern in a for loop",
+				decl:   counters,
+				use:    hidden + "function local(xs) { for (const { typed } of xs) { typed.bump(1) } }\n",
+				caller: "local", one: true},
+			{scenario: "a pattern in a catch clause",
+				decl:   counters,
+				use:    hidden + "function local() { try {} catch ({ typed }) { typed.bump(1) } }\n",
+				caller: "local", one: true},
+			{scenario: "the variable after the scope of a pattern",
+				decl:   counters,
+				use:    hidden + "function local(xs) { for (const { typed } of xs) {}\n typed.bump(1) }\n",
+				caller: "local", want: "Counter.bump", one: true},
+		}
+		for _, c := range cases {
+			declFile, useFile := "src/decl."+d.ext, "src/use."+d.ext
+			layouts := map[string]map[string]string{}
+			if c.two {
+				from := "./decl"
+				files := map[string]string{declFile: c.decl}
+				if c.vars != "" {
+					from = "./vars"
+					files["src/vars."+d.ext] = "import { Counter } from './decl'\n\n" + c.vars
+				}
+				files[useFile] = "import { " + c.names + " } from '" + from + "'\n\n" + c.use
+				layouts["two files"] = files
+			}
+			if c.one {
+				layouts["one file"] = map[string]string{useFile: strings.ReplaceAll(c.decl, "export ", "") + "\n" + c.use}
+			}
+			if len(layouts) == 0 {
+				t.Fatalf("the case %q has no layout", c.scenario)
+			}
+			for layout, files := range layouts {
+				t.Run(d.ext+"/"+c.scenario+"/"+layout, func(t *testing.T) {
+					rc := receiverCase{scenario: c.scenario, files: files, caller: useFile + " " + c.caller}
+					if c.want != "" {
+						rc.want = declFile + " " + c.want
+						if layout == "one file" {
+							rc.want = useFile + " " + c.want
+						}
+					}
+					requireReceiverCase(t, rc)
+				})
+			}
+		}
+	}
+}

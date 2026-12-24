@@ -789,10 +789,10 @@ func (ex *extractor) recordCall(fromID string, call *tree_sitter.Node) {
 		if propNode == nil {
 			return
 		}
-		pkgAlias, receiverType := ex.receiver(ex.env, fn.ChildByFieldName("object"))
+		pkgAlias, receiverType, path := ex.callReceiver(ex.env, fn.ChildByFieldName("object"))
 		ex.result.Unresolved = append(ex.result.Unresolved, goextract.UnresolvedRef{
 			FromID: fromID, Name: propNode.Utf8Text(ex.src), PkgAlias: pkgAlias, Kind: goextract.RefKindCalls, Line: line, Col: col, EndLine: goextract.EndLine(call), EndCol: goextract.EndCol(call),
-			ReceiverType: receiverType, ArgCount: args.Count(), HasSpread: args.Spread, ArgTypes: args.Types,
+			ReceiverType: receiverType, ReceiverPath: path, ArgCount: args.Count(), HasSpread: args.Spread, ArgTypes: args.Types,
 		})
 	}
 }
