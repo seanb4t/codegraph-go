@@ -14,7 +14,7 @@ A prototype of the Go part ran on cockroachdb/pebble v2.1.6. `explore.md` holds 
 
 - A call through a field of a typed value, through a variable of a module, or through a chain of these gets its edge in Go, TypeScript, JavaScript and Java, also across files.
 - A sync gives the same edges as a full index.
-- No call edge of today changes its target.
+- No call edge of today changes its target, with the exceptions of invariant I2.
 
 **Non-Goals:**
 
@@ -61,6 +61,12 @@ For a kind that counts, the type comes from the `exprType` of the extractor with
 TypeScript reads the type of a declarator in `fieldsOf` and in `bodyEnv` today, and this change adds `emitField` and `emitDataNode`. One helper reads the annotation first and the initializer second, and each of the four calls it. Its parameter says which initializers count: each expression for an environment, and only the kinds above for a node.
 
 A destructuring declarator and a Go spec with more names than values record no type from the initializer.
+
+Some declarations record no type and no module, because the text can name the wrong type or has no bound:
+
+- A type text longer than `MaxRecordedTypeLen`. One declaration can give one type to many names, and each node holds a copy of the text.
+- A type whose qualifier names no import of the declaring file. In Go that is a package whose name differs from the last element of its import path. In TypeScript it is a namespace such as `NodeJS`.
+- A TypeScript type with no head type whose text can read as a type name: an object type, an indexed access type, a conditional type and a type query. A union, an intersection, an array and a tuple keep their text, and D5 gives them no owner.
 
 ### D3: Fields of a Go struct with no name
 
@@ -112,9 +118,17 @@ The fallback of D5 and the row for `v.f` read a name in no environment as a name
 | Go | a named result | its written type, as for a parameter |
 | Go | the name of a type switch, a name that a `select` case receives, a local constant | none |
 | TypeScript, JavaScript | each name of a destructuring pattern in a declarator, in a parameter, in a `for` loop and in a `catch` clause | none |
-| Java | a pattern variable of `instanceof` and of `switch` | none |
+| Java | a pattern variable of `instanceof` and of `switch`, also in a nested record pattern | none |
+| Java | a parameter of a method of a class inside the body, and a field of that class | its written type |
+| TypeScript, JavaScript | a parameter of a generator function | none |
 
 A local name with no type gives an unknown receiver, as a local with no known type does today. So it never reaches the fallback.
+
+In TypeScript and JavaScript, the environment of a body does not hold each name that a scope around the call declares. A function inside a function has its own environment, and a `const` can follow its use in the block. So pass 1 builds one table of the names that the scopes inside the module declare, with the span of each scope. It builds the table in one walk down the tree. A bare receiver name that the table holds at the position of the call is a local name with no type. The table holds no name of the module itself.
+
+A Java pattern declares its names in one walk from the `instanceof` expression or from the `switch` label. So a nested record pattern costs time in proportion to its size.
+
+Pass 1 reads through parentheses around a receiver, and in TypeScript through a non-null assertion.
 
 ### D5: The fill in pass 2
 
@@ -130,14 +144,14 @@ The walk of the supertypes is the walk of `membersOf` with another filter. One h
 Where a type resolves depends on its source:
 
 - A type that the calling file writes, such as the type of a parameter, resolves with `findType`, as today.
-- A type that comes from a field or a variable node resolves with `typeIn` in the `declared_type_module` of that node, and in no other module. The steps of `findType` that go on to the imports and to the module of the calling file do not run for it. This holds for the owner of the next member step and for the lookup of the method. A module does not give each of its types to another file: a TypeScript class with no `export` is one. Such a type still resolves when the file of the node is of that module and declares the type at its top level, because the declaration of the node sees it.
+- A type that comes from a field or a variable node resolves with `typeIn` in the `declared_type_module` of that node, and in no other module. The steps of `findType` that go on to the imports and to the module of the calling file do not run for it. This holds for the owner of the next member step and for the lookup of the method. A module does not give each of its types to another file: a TypeScript class with no `export` is one. When the file of the node is of that module and declares a type of that name outside a function, that type is the result, before `typeIn` runs. The declaration of the node sees that type first. So two member classes of one name in two files of a Java package stay apart.
 - A type text that is a slice, an array, a map, a channel, a function, a tuple, a union or an intersection names no owner. A value of such a type has none of the members of a type in its text. So `d.list.Inc(1)` with a field `list []*Set` gets no edge to `Set.Inc`.
 
-The fallback for a bare receiver: `findType` runs first, as today. When it finds no type, pass 2 looks for a variable of that name as a variable form does. For a receiver that an import binds, that is a variable of the exported name in the imported module. In Java, it then looks for a field of the enclosing type and of its superclasses. A type always wins, so each call that resolves in its file today resolves to the same target.
+The fallback for a bare receiver: `findType` runs first, as today. When it finds no type, pass 2 looks for a variable of that name as a variable form does. A variable that the receiver path read wins over a callable with the name of the method in the module of a named import. For a receiver that an import binds, that is a variable of the exported name in the imported module. In Java, it then looks for a field of the enclosing type and of its superclasses. A type always wins, so each call that resolves in its file today resolves to the same target.
 
 One group of calls gets another target. Today, a call that does not resolve in its file goes to the retry of the global pass, which looks for the name of the method on the supertypes of the type that owns the caller. The retry does not read the receiver. So `counter.bump(n)` in `class Sub extends Base`, with a field `counter` of the type `Other` that `Base` declares, gets an edge to `Base.bump` when `Base` has a method of that name. With this change the receiver has a type, the call resolves in its file to `Other.bump`, and it does not reach the retry. The same holds for a Go struct that embeds a struct with a method of that name, and for a static field such as `Natural.INSTANCE.min(x)`. When the method has overloads that the argument types do not decide, the call reaches the overload set, as a call on a local of that type does today. A call whose receiver still has no type goes to the retry as today.
 
-A chain has no length limit. Each step is one lookup in the member index.
+A chain has the limits of D4. Each step is one lookup in the member index.
 
 Pass 2 resolves each file with its own resolver, in parallel. The fill reads only the symbol view, which holds the nodes of every file. It does not read the call targets of another file (F17).
 
@@ -182,6 +196,8 @@ The owner facts of a file are its types, their supertypes and their fields. Thre
 - The files that wait on the name of a stored field of an affected type. Take a struct that gains an embedded struct, where another file declares that struct and its fields and does not change. The caller waits on the name of the field, and no node with that name is new.
 - The files with a references edge to a stored field or variable whose `declared_type` names an affected type, or a stored subtype of one. Take a call `d.set.Inc(1)` with `set *Set`, where `Inc` comes from a struct `Base` that `Set` embeds. `Set` then drops `Base`. The caller has edges to `DB.set` and to `Base.Inc` only, and neither file changes. The recorded type of `DB.set` names `Set`, so the caller is extracted again.
 
+A method is an owner fact too, by its id and with the name of its type. A method that comes or goes does not change the affected types of the two sets of today and of the first new set. It adds its type to the second new set only. So a call through a field whose recorded type is that type, or a stored subtype of it, resolves again. Take `d.set.inc(1)` with `set: Set1`, where `Set1` extends `Base` of another file and `Base` gains `inc`.
+
 The store index gets two maps for the second set: from the head type name of a recorded type to the ids of the data nodes that record it, and from a type to its stored subtypes. A match is by name, so it can bring in a file that does not need it. That costs one more extraction and changes no edge.
 
 ### D9: The rebuild uses the indexer revision
@@ -190,7 +206,7 @@ The implementation changes files under `internal/indexer`, so `task indexer:revi
 
 ### D10: No output changes its shape
 
-No renderer and no MCP tool prints the two new fields. `codegraph export` writes whole nodes, so an export holds the fields, and an import of an older export gives nodes with no type until the next full index. The new nodes of D3 and the new edges of D6 add rows to `search`, `references`, `callers`, `callees` and `impact`. The capability matrix and the corpus record change with them.
+No renderer and no MCP tool prints the two new fields. The new nodes of D3 and the new edges of D6 add rows to `search`, `node`, `callers`, `callees` and `impact`. The capability matrix and the corpus record change with them.
 
 ## Risks / Trade-offs
 
@@ -215,12 +231,14 @@ A rollback is a revert of the pull request. The revert raises the revision again
 | Requirement | Decisions | Tests |
 |---|---|---|
 | A call through a field or a variable of another declaration resolves through its recorded type | D4, D5 | `TestGoReceiverThroughDeclarations`, `TestTSReceiverThroughDeclarations`, `TestJavaReceiverThroughDeclarations`, `TestFillReceiver` |
-| A recorded type resolves only where its node says | D1, D5 | `TestFillReceiver`, `TestGoReceiverThroughDeclarations` |
+| A long receiver gets no receiver path | D4 | `TestReceiverFormsStayInProportion` |
+| A recorded type resolves only where its node says | D1, D5 | `TestFillReceiver`, `TestGoReceiverThroughDeclarations`, `TestJavaReceiverThroughDeclarations` |
 | A field that a supertype supplies counts for a receiver | D5 | `TestGoReceiverThroughDeclarations`, `TestJavaReceiverThroughDeclarations`, `TestFillReceiver` |
 | A local name hides a variable of the module | D4 | `TestGoReceiverThroughDeclarations`, `TestTSReceiverThroughDeclarations`, `TestJavaReceiverThroughDeclarations` |
 | A field or a variable records its type as data | D1, D2 | `TestDeclaredTypeOnDataNodes` |
 | A variable with no written type records the type of its initializer | D2 | `TestDeclaredTypeOnDataNodes` |
-| A field of a Go struct with no name has a node | D3 | `TestGoNestedFieldNodes` |
+| A written type that can mislead records nothing | D2 | `TestTypesThatRecordNothing`, `TestGoReceiverThroughDeclarations` |
+| A field of a Go struct with no name has a node | D3 | `TestGoNestedFieldNodes`, `TestNestedFieldNodesStayInProportion` |
 | A call through a field or a variable records a read of it | D6 | `TestReceiverReadsOfDeclarations` |
 | A sync keeps the calls through a field or a variable equal to a fresh index | D6, D7, D8 | `TestReceiverDeclarationSyncEquivalence`, `TestSyncEqualsFreshIndex` |
 
@@ -246,7 +264,7 @@ A rollback is a revert of the pull request. The revert raises the revision again
 - I4: The recorded type of a node is not part of its id. Enforced: `internal/indexer/nodeid/allocator.go`. Test: `TestDeclaredTypeOnDataNodes`.
 - I5: A fill of a member form or of a variable form reads only nodes of the symbol view. It never reads a result of the resolver of another file. Enforced: `internal/indexer/resolve/resolver.go`. Test: `TestFillReceiver`.
 - I6: A node with a recorded type has a recorded module. Enforced: `internal/indexer/goextract/goextract.go`, `internal/indexer/tsextract/data.go`, `internal/indexer/javaextract/data.go`. Test: `TestDeclaredTypeOnDataNodes`.
-- I7: Only the receiver of a call carries one of the two new forms. The type of an argument and the receiver of a data reference are the same as without this change. Enforced: `internal/indexer/goextract/typeenv.go`, `internal/indexer/tsextract/typeenv.go`, `internal/indexer/javaextract/typeenv.go`. Test: `TestNewFormsStayOnReceivers`.
+- I7: Only the receiver of a call carries one of the two new forms. The type of an argument and the receiver of a data reference are the same as without this change. Enforced: `internal/indexer/goextract/typeenv.go`, `internal/indexer/tsextract/typeenv.go`, `internal/indexer/javaextract/typeenv.go`. Test: `TestDeferredFormsStayOnReceivers`.
 
 ## Not covered
 
@@ -259,4 +277,7 @@ A rollback is a revert of the pull request. The revert raises the revision again
 - A call from another file through the second name of a declaration such as `left, right struct{ ... }`, and through a field deeper than `maxNestedFieldDepth` (D3). The fields table of the declaring file still gives the type in that file.
 - A call whose receiver is past a limit of D4. It resolves as today.
 - A field or a variable whose recorded type is a union, such as `Counter | null` in TypeScript. The type names no owner (D5).
-- A name that a named import binds, where the module of the import also declares a callable with the name of the method. The call resolves to that callable, as today.
+- A name that a named import binds and that records no type, where the module of the import also declares a callable with the name of the method. The call resolves to that callable, as today.
+- A Go method that another file than the file of its type declares. It is no member of the type for a call, as today.
+- A bare name in a Java anonymous class that the class inherits. Pass 1 reads it as a field of the class around it.
+- A read or a write of a field of a Go struct with no name in the file that declares the struct. It gets no edge to the new field node.
