@@ -253,3 +253,37 @@ func TestTSReceiverThroughDeclarations(t *testing.T) {
 		}
 	}
 }
+
+// TestTSReceiverOfWrittenForms checks the forms that only TypeScript
+// writes, and a variable through a namespace import: a field with an
+// array type names no owner, and a non-null assertion changes nothing.
+func TestTSReceiverOfWrittenForms(t *testing.T) {
+	const (
+		counters = "export class Counter { bump(n: number) {} }\n"
+		holder   = "export class Holder { counter: Counter = new Counter(); items: Counter[] = [] }\n"
+	)
+	cases := []receiverCase{
+		{scenario: "a field with an array type",
+			files:  map[string]string{"src/use.ts": counters + holder + "function arr(h: Holder) { h.items.bump(1) }\n"},
+			caller: "src/use.ts arr"},
+		{scenario: "a field of that class with one type",
+			files:  map[string]string{"src/use.ts": counters + holder + "function one(h: Holder) { h.counter.bump(1) }\n"},
+			caller: "src/use.ts one", want: "src/use.ts Counter.bump"},
+		{scenario: "a field after a non-null assertion",
+			files:  map[string]string{"src/use.ts": counters + holder + "function sure(h: Holder) { h.counter!.bump(1) }\n"},
+			caller: "src/use.ts sure", want: "src/use.ts Counter.bump"},
+		{scenario: "a variable of a non-null assertion",
+			files:  map[string]string{"src/use.ts": counters + "const typed: Counter = new Counter()\nfunction sure() { typed!.bump(1) }\n"},
+			caller: "src/use.ts sure", want: "src/use.ts Counter.bump"},
+		{scenario: "a variable through a namespace import",
+			files: map[string]string{
+				"src/decl.ts": counters,
+				"src/vars.ts": "import { Counter } from './decl'\n\nexport const typed: Counter = new Counter()\n",
+				"src/use.ts":  "import * as vars from './vars'\n\nfunction ns() { vars.typed.bump(1) }\n",
+			},
+			caller: "src/use.ts ns", want: "src/decl.ts Counter.bump"},
+	}
+	for _, c := range cases {
+		t.Run(c.scenario, func(t *testing.T) { requireReceiverCase(t, c) })
+	}
+}

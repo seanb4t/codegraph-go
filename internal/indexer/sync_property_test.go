@@ -714,15 +714,15 @@ func callsThroughField(t *rapid.T, r graphstore.Reader) bool {
 // sequence of file and declaration edits, checks the invariants after each
 // sync, and then checks that the store equals a fresh index of the final
 // tree (INDX-03, INDX-04). Half of the runs draw only the operations of
-// the receiver part. At least one run must end with a call edge through
-// a field, so the property reaches the receivers that a declaration
-// types.
+// the receiver part. At least one run must edit a declaration of the
+// receiver part and end with a call edge through a field, so the
+// property reaches the receivers that a declaration types.
 func TestSyncEqualsFreshIndex(t *testing.T) {
 	base := t.TempDir()
 	throughField := 0
 	defer func() {
 		if !t.Failed() && throughField == 0 {
-			t.Errorf("no run ended with a call edge through a field of the receiver part")
+			t.Errorf("no run edited the receiver part and ended with a call edge through a field of it")
 		}
 	}()
 	rapid.Check(t, func(t *rapid.T) {
@@ -753,9 +753,11 @@ func TestSyncEqualsFreshIndex(t *testing.T) {
 		checkStore(t, storeDir, len(m.files))
 
 		ops := slices.Concat(propOps, propRecvOps)
+		firstRecvOp := len(propOps)
 		if rapid.Bool().Draw(t, "receiverEdits") {
-			ops = propRecvOps
+			ops, firstRecvOp = propRecvOps, 0
 		}
+		recvEdited := false
 		steps := rapid.IntRange(1, 8).Draw(t, "steps")
 		for i := 0; i < steps; i++ {
 			op := rapid.IntRange(0, len(ops)-1).Draw(t, "op")
@@ -763,6 +765,7 @@ func TestSyncEqualsFreshIndex(t *testing.T) {
 			if desc == "" {
 				continue
 			}
+			recvEdited = recvEdited || op >= firstRecvOp
 			t.Logf("step %d: %s", i+1, desc)
 			writeModel(t, root, m, written)
 			if _, err := Sync(root, storeDir, Options{Workers: workers}); err != nil {
@@ -781,7 +784,7 @@ func TestSyncEqualsFreshIndex(t *testing.T) {
 		if err := invariant.Equal(synced, fresh); err != nil {
 			t.Fatalf("the synced store differs from a fresh index (first store: synced):\n%v", err)
 		}
-		if callsThroughField(t, fresh) {
+		if recvEdited && callsThroughField(t, fresh) {
 			throughField++
 		}
 	})

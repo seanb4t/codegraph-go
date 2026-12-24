@@ -44,6 +44,8 @@ func TestJavaReceiverThroughDeclarations(t *testing.T) {
 			"class Use {\n  Holder holder;\n  void own() { holder.counter.bump(1); }\n}\n", "Use.own", "Other.bump"},
 		{"a method of the same name on a superclass of the caller", counters + "\nclass Base {\n  protected Other counter;\n  void bump(int n) {}\n}\n",
 			"class Sub extends Base { void own(int n) { counter.bump(n); } }\n", "Sub.own", "Other.bump"},
+		{"a field with an array type", counters + "\nclass Holder { Counter[] many; }\n",
+			"class Use { void arr(Holder h) { h.many.bump(1); } }\n", "Use.arr", ""},
 		{"a value with no such field", counters + "\nclass Holder { Counter counter; }\n",
 			"class Use { void noField(Holder h) { h.missing.bump(1); } }\n", "Use.noField", ""},
 
