@@ -409,10 +409,14 @@ func (ex *extractor) callArgs(env *TypeEnv, args *tree_sitter.Node) CallArgs {
 // the receiver, also where the type is known. A bare name that the body
 // does not declare has the path of a variable of the package, and keeps
 // its name as a candidate type. A receiver past MaxReceiverSteps or
-// MaxReceiverFormLen gets the result of receiver and no path.
+// MaxReceiverFormLen gets the result of receiver and no path. Parentheses
+// around the receiver change nothing.
 func (ex *extractor) callReceiver(env *TypeEnv, operand *tree_sitter.Node) (pkgAlias, receiverType, path string) {
 	if operand == nil {
 		return "", "", ""
+	}
+	for operand.Kind() == "parenthesized_expression" && operand.NamedChildCount() > 0 {
+		operand = operand.NamedChild(0)
 	}
 	// The fields of a selector chain, outermost first, down to its root.
 	var fields []*tree_sitter.Node

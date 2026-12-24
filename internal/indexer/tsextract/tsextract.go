@@ -84,6 +84,7 @@ func Extract(p parser.Parser, moduleKey, relPath string, src []byte) (goextract.
 		typeNodesByStart:  make(map[uint]string),
 		namedImportOrigin: make(map[string]string),
 		exportedNames:     make(map[string]bool),
+		locals:            localNames{spans: make(map[string][]localSpan)},
 	}
 
 	// Imports are collected first so every subsequent phase (types,
@@ -94,6 +95,7 @@ func Extract(p parser.Parser, moduleKey, relPath string, src []byte) (goextract.
 	// mirrors that by ordering its own collection the same way).
 	ex.collectExportClauses(root)
 	ex.collectImports(root)
+	ex.collectLocals(root)
 	ex.collectTypes(root)
 	ex.collectMethods(root)
 	ex.collectFunctions(root)
@@ -136,6 +138,9 @@ type extractor struct {
 	// with no source, or an `export default name`, exports. A declaration
 	// of such a name is exported, as one under `export` is.
 	exportedNames map[string]bool
+
+	// locals holds the names that the scopes inside the module declare.
+	locals localNames
 }
 
 // languageForPath derives the LanguageSpec ID this file was registered

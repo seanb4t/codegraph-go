@@ -182,31 +182,26 @@ func (rs *resolver) fillOwner(r goextract.FileResult, ref goextract.UnresolvedRe
 }
 
 // recordedType finds the type name that a node of file recorded in
-// module. A type that the module does not give to another file still
-// counts when file is of that module and declares the type at its top
-// level, because the declaration of the node sees that type.
+// module. A type that file declares outside a function comes first when
+// file is of that module: the declaration of the node sees that type,
+// also where the module does not give it to another file, and before a
+// type of that name in another file of the module.
 func (rs *resolver) recordedType(r goextract.FileResult, module, name, file string) (symbols.Candidate, bool) {
-	if c, ok := rs.typeIn(r, module, name); ok {
-		return c, true
-	}
-	if file == "" || rs.view.ModuleOf(file) != module {
-		return symbols.Candidate{}, false
-	}
-	var local []symbols.Candidate
-	for _, id := range rs.view.TypesNamed(name) {
-		if n := rs.view.Node(id); n != nil && n.FilePath == file && !n.Nested {
-			local = append(local, symbols.CandidateOf(n))
+	if file != "" && rs.view.ModuleOf(file) == module {
+		var local []symbols.Candidate
+		for _, id := range rs.view.TypesNamed(name) {
+			if n := rs.view.Node(id); n != nil && n.FilePath == file && !n.Nested {
+				local = append(local, symbols.CandidateOf(n))
+			}
+		}
+		if len(local) > 0 {
+			winner := symbols.Pick(local)
+			if i := slices.IndexFunc(local, func(c symbols.Candidate) bool { return c.ID == winner }); i >= 0 {
+				return local[i], true
+			}
 		}
 	}
-	if len(local) == 0 {
-		return symbols.Candidate{}, false
-	}
-	winner := symbols.Pick(local)
-	i := slices.IndexFunc(local, func(c symbols.Candidate) bool { return c.ID == winner })
-	if i < 0 {
-		return symbols.Candidate{}, false
-	}
-	return local[i], true
+	return rs.typeIn(r, module, name)
 }
 
 // namesOneType reports whether the recorded type text typ names one type

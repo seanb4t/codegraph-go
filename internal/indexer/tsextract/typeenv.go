@@ -96,7 +96,8 @@ func (ex *extractor) bodyEnv(fields *goextract.TypeEnv, typeName string, sig, bo
 			if p := n.ChildByFieldName("parameter"); p != nil {
 				declarePattern(p, uint32(n.StartByte()), uint32(n.EndByte()))
 			}
-		case "arrow_function", "function_expression", "function_declaration", "method_definition":
+		case "arrow_function", "function_expression", "function_declaration", "generator_function",
+			"generator_function_declaration", "method_definition":
 			if n == body {
 				return true
 			}
@@ -217,9 +218,14 @@ func (ex *extractor) callArgs(env *goextract.TypeEnv, args *tree_sitter.Node) go
 // the module, or of the module that binds it, and keeps its name as a
 // candidate type. A receiver past goextract.MaxReceiverSteps or
 // goextract.MaxReceiverFormLen gets the result of receiver and no path.
+// Parentheses and a non-null assertion around the receiver change
+// nothing.
 func (ex *extractor) callReceiver(env *goextract.TypeEnv, object *tree_sitter.Node) (pkgAlias, receiverType, path string) {
 	if object == nil {
 		return "", "", ""
+	}
+	for (object.Kind() == "parenthesized_expression" || object.Kind() == "non_null_expression") && object.NamedChildCount() > 0 {
+		object = object.NamedChild(0)
 	}
 	// The properties of a member chain, outermost first, down to its root.
 	var props []*tree_sitter.Node
@@ -255,13 +261,16 @@ func (ex *extractor) callReceiver(env *goextract.TypeEnv, object *tree_sitter.No
 		fromThis = true
 	case "super":
 	case "identifier":
-		name := root.Utf8Text(ex.src)
-		declaredType, declared := env.LookupAt(name, uint32(root.StartByte()))
+		name, pos := root.Utf8Text(ex.src), uint32(root.StartByte())
+		declaredType, declared := env.LookupAt(name, pos)
 		origin, named := ex.namedImportOrigin[name]
 		_, imported := ex.result.Imports[name]
 		switch {
 		case declared:
 			typ = declaredType
+		case ex.locals.declaredAt(name, pos):
+			// A local name of a scope around the call, which env does
+			// not hold, hides the import and the variable of the module.
 		case named:
 			path = goextract.DeferredVar(name, origin)
 		case imported && len(props) > 0:

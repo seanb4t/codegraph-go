@@ -38,7 +38,9 @@ func (ex *extractor) fieldsOf(body *tree_sitter.Node) *goextract.TypeEnv {
 
 // bodyEnv returns the environment of one method body: `this`, the
 // parameters, and every local declared in the body. A `var` local takes
-// the type of its initializer when exprType knows it.
+// the type of its initializer when exprType knows it. A class inside the
+// body declares its fields in its own body, and each of its methods
+// declares its parameters in that method.
 func (ex *extractor) bodyEnv(fields *goextract.TypeEnv, typeName string, decl *tree_sitter.Node) *goextract.TypeEnv {
 	env := goextract.NewTypeEnv(fields)
 	env.Declare("this", typeName)
@@ -83,18 +85,40 @@ func (ex *extractor) bodyEnv(fields *goextract.TypeEnv, typeName string, decl *t
 				env.DeclareIn(name.Utf8Text(ex.src), typ, uint32(n.StartByte()), goextract.ScopeEnd(n, "java"))
 			}
 		case "instanceof_expression":
+			end := goextract.ScopeEnd(n, "java")
 			if name := n.ChildByFieldName("name"); name != nil {
-				env.DeclareIn(name.Utf8Text(ex.src), "", uint32(n.EndByte()), goextract.ScopeEnd(n, "java"))
+				env.DeclareIn(name.Utf8Text(ex.src), "", uint32(n.EndByte()), end)
 			}
-		case "type_pattern", "record_pattern_component":
-			// The name is the last child, after the type. A component that
-			// holds a nested pattern has no name of its own.
-			count := n.NamedChildCount()
-			if count < 2 {
-				return true
+			if p := n.ChildByFieldName("pattern"); p != nil {
+				ex.declarePatternNames(env, p, end)
 			}
-			if name := n.NamedChild(count - 1); name.Kind() == "identifier" {
-				env.DeclareIn(name.Utf8Text(ex.src), "", uint32(n.EndByte()), patternScopeEnd(n))
+		case "switch_rule", "switch_block_statement_group":
+			for i := uint(0); i < n.NamedChildCount(); i++ {
+				if label := n.NamedChild(i); label.Kind() == "switch_label" {
+					ex.declarePatternNames(env, label, uint32(n.EndByte()))
+				}
+			}
+		case "method_declaration", "constructor_declaration":
+			for _, p := range collectParams(n, ex.src) {
+				env.DeclareIn(p.Name, p.Type, uint32(n.StartByte()), uint32(n.EndByte()))
+			}
+		case "class_body":
+			for i := uint(0); i < n.NamedChildCount(); i++ {
+				f := n.NamedChild(i)
+				if f.Kind() != "field_declaration" {
+					continue
+				}
+				typ := ""
+				if t := f.ChildByFieldName("type"); t != nil {
+					typ = t.Utf8Text(ex.src)
+				}
+				for j := uint(0); j < f.NamedChildCount(); j++ {
+					if d := f.NamedChild(j); d.Kind() == "variable_declarator" {
+						if name := d.ChildByFieldName("name"); name != nil {
+							env.DeclareIn(name.Utf8Text(ex.src), typ, uint32(n.StartByte()), uint32(n.EndByte()))
+						}
+					}
+				}
 			}
 		case "lambda_expression":
 			if ps := n.ChildByFieldName("parameters"); ps != nil {
@@ -119,20 +143,27 @@ func (ex *extractor) bodyEnv(fields *goextract.TypeEnv, typeName string, decl *t
 	return env
 }
 
-// patternScopeEnd returns the byte where the scope of a variable of the
-// pattern n ends: the end of the switch rule or of the switch group that
-// the pattern labels, and for a pattern of an instanceof expression the
-// end of the scope around that expression.
-func patternScopeEnd(n *tree_sitter.Node) uint32 {
-	for p := n.Parent(); p != nil; p = p.Parent() {
-		switch p.Kind() {
-		case "switch_rule", "switch_block_statement_group":
-			return uint32(p.EndByte())
-		case "instanceof_expression":
-			return goextract.ScopeEnd(p, "java")
+// declarePatternNames declares each variable of the patterns under root,
+// a record pattern or a switch label, as a local with no known type whose
+// scope ends at byte end. The guard of a label holds no pattern of that
+// label.
+func (ex *extractor) declarePatternNames(env *goextract.TypeEnv, root *tree_sitter.Node, end uint32) {
+	walkDescendants(root, func(n *tree_sitter.Node) bool {
+		switch n.Kind() {
+		case "switch_label", "pattern", "record_pattern", "record_pattern_body":
+			return true
+		case "type_pattern", "record_pattern_component":
+			// The name is the last child, after the type. The component
+			// `_` has no name.
+			if count := n.NamedChildCount(); count >= 2 {
+				if name := n.NamedChild(count - 1); name.Kind() == "identifier" {
+					env.DeclareIn(name.Utf8Text(ex.src), "", uint32(n.EndByte()), end)
+				}
+			}
+			return true
 		}
-	}
-	return goextract.ScopeEnd(n, "java")
+		return false
+	})
 }
 
 // exprType returns the static type of expression n when the syntax or the
@@ -206,10 +237,14 @@ func (ex *extractor) callArgs(env *goextract.TypeEnv, args *tree_sitter.Node) go
 // declares has the path of a name of the package, or of the package that
 // an import gives, and keeps its name as a candidate type. A receiver
 // past goextract.MaxReceiverSteps or goextract.MaxReceiverFormLen gets
-// the result of receiver and no path.
+// the result of receiver and no path. Parentheses around the receiver
+// change nothing.
 func (ex *extractor) callReceiver(env *goextract.TypeEnv, object *tree_sitter.Node) (pkgAlias, receiverType, path string) {
 	if object == nil {
 		return "", "", ""
+	}
+	for object.Kind() == "parenthesized_expression" && object.NamedChildCount() > 0 {
+		object = object.NamedChild(0)
 	}
 	// The fields of an access chain, outermost first, down to its root.
 	var fields []*tree_sitter.Node

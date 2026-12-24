@@ -105,8 +105,13 @@ func TestGoReceiverThroughDeclarations(t *testing.T) {
 			"func noField(d *DB) { d.missing.Inc(1) }\n", "noField", ""},
 		{"a variable whose initializer is a call", goSets + "\nfunc NewPool() *Set { return nil }\n\nvar pool = NewPool()\n",
 			"func viaCall() { pool.Inc(1) }\n", "viaCall", ""},
-		{"a field whose type the index does not hold", "import \"sync\"\n\ntype DB struct{ mu sync.Mutex }\n",
+		{"a field whose type the index does not hold",
+			"import \"sync\"\n\ntype Mutex struct{}\n\nfunc (m *Mutex) Lock() {}\n\ntype DB struct{ mu sync.Mutex }\n",
 			"func lock(d *DB) { d.mu.Lock() }\n", "lock", ""},
+		{"a variable in parentheses", goSets + "\nvar counter *Set\n",
+			"func par() { (counter).Inc(1) }\n", "par", "Set.Inc"},
+		{"the second of two variables with initializers", goSets + "\nvar first, second = &Set{}, &Other{}\n",
+			"func two() { second.Inc(1) }\n", "two", "Other.Inc"},
 		{"a field that an embedded struct promotes", goSets + "\ntype Base struct{ set *Set }\n\ntype DB struct{ Base }\n",
 			"func promoted(d *DB) { d.set.Inc(1) }\n", "promoted", "Set.Inc"},
 		{"a chain that names the embedded struct", goSets + "\ntype Base struct{ set *Set }\n\ntype DB struct{ Base }\n",
@@ -221,6 +226,26 @@ func TestGoReceiverThroughDeclarations(t *testing.T) {
 				"use.go": "package m\n\nfunc viaCall() { Open().set.Inc(1) }\n",
 			},
 			caller: "use.go viaCall", want: "set.go Set.Inc",
+		},
+		{
+			scenario: "a type whose package qualifier is no import name of the file",
+			files: map[string]string{
+				"go.mod":         mod,
+				"store/store.go": "package store\n\nimport \"example.com/dep/v2\"\n\ntype DB struct{ db *dep.DB }\n\nfunc (d *DB) Get() {}\n",
+				"store/use.go":   "package store\n\nfunc use(d *DB) { d.db.Get() }\n",
+			},
+			caller: "store/use.go use",
+		},
+		{
+			scenario: "a field of a generic type of another package",
+			files: map[string]string{
+				"go.mod":      mod,
+				"box/box.go":  "package box\n\ntype Box[T any] struct{}\n\nfunc (b *Box[T]) Inc(n int) {}\n",
+				"db/db.go":    "package db\n\nimport \"example.com/m/box\"\n\ntype DB struct{ Items *box.Box[int] }\n",
+				"tool/box.go": "package tool\n\ntype Box[T any] struct{}\n\nfunc (b *Box[T]) Inc(n int) {}\n",
+				"tool/use.go": "package tool\n\nimport \"example.com/m/db\"\n\nfunc generic(d *db.DB) { d.Items.Inc(1) }\n",
+			},
+			caller: "tool/use.go generic", want: "box/box.go Box.Inc",
 		},
 	}
 	for _, c := range packages {

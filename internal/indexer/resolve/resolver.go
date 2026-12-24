@@ -766,9 +766,12 @@ func (rs *resolver) callTarget(r goextract.FileResult, ref goextract.UnresolvedR
 			}
 			return rs.choose(r, ref, cands, argTypes, module)
 		}
-		// No type has the name. A name of the module that the alias
-		// names comes first, and then the field or the variable that the
-		// receiver path names.
+		// No type has the name. A variable or a field that the receiver
+		// path read comes first, then a name of the module that the
+		// alias names, and then a path that read nothing.
+		if path.ok && len(path.read) > 0 {
+			return onFill(path)
+		}
 		out := waitOn(module, ref.Name)
 		if ref.PkgAlias != "" && ref.PkgAlias == recv {
 			if mod, ok := r.Imports[ref.PkgAlias]; ok {

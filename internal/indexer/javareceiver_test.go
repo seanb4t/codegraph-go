@@ -62,6 +62,25 @@ func TestJavaReceiverThroughDeclarations(t *testing.T) {
 			"class Sub extends Base { void pattern(Object o) { if (o instanceof Other c) {}\n c.bump(1); } }\n", "Sub.pattern", "Counter.bump"},
 		{"the field after the switch rule of a pattern variable", counters + base,
 			"class Sub extends Base { void pattern(Object o) { switch (o) { case Other c -> {} default -> c.bump(1); } } }\n", "Sub.pattern", "Counter.bump"},
+		{"a variable of a nested record pattern", counters + base + "\nrecord Pair(Object x, Other y) {}\n",
+			"class Sub extends Base { void pattern(Object o) { if (o instanceof Pair(Pair(Object a, Other c), Other d)) { c.bump(1); } } }\n", "Sub.pattern", ""},
+		{"a variable of a record pattern of a switch rule", counters + base + "\nrecord Pair(Object x, Other y) {}\n",
+			"class Sub extends Base { void pattern(Object o) { switch (o) { case Pair(Object a, Other c) -> c.bump(1); default -> {} } } }\n", "Sub.pattern", ""},
+		{"the field after the scope of a record pattern", counters + base + "\nrecord Pair(Object x, Other y) {}\n",
+			"class Sub extends Base { void pattern(Object o) { if (o instanceof Pair(Pair(Object a, Other c), Other d)) {}\n c.bump(1); } }\n", "Sub.pattern", "Counter.bump"},
+
+		// A parameter and a field of a class inside the method hide a
+		// field of the class around it.
+		{"a parameter of a method of an anonymous class", counters + base,
+			"class Sub extends Base { Object anon() { return new Object() { void accept(Other c) { c.bump(1); } }; } }\n", "Sub.anon", "Other.bump"},
+		{"a field of an anonymous class", counters + base,
+			"class Sub extends Base { Object anon() { return new Object() { Other c; void run() { c.bump(1); } }; } }\n", "Sub.anon", "Other.bump"},
+		{"a parameter of a method of a local class", counters + base,
+			"class Sub extends Base { void local() { class In { void accept(Other c) { c.bump(1); } } } }\n", "Sub.local", "Other.bump"},
+		{"the field after an anonymous class", counters + base,
+			"class Sub extends Base { void after() { Object o = new Object() { void accept(Other c) {} };\n c.bump(1); } }\n", "Sub.after", "Counter.bump"},
+		{"a field in parentheses", counters + base,
+			"class Sub extends Base { void par() { (c).bump(1); } }\n", "Sub.par", "Counter.bump"},
 	}
 	for _, c := range cases {
 		layouts := map[string]map[string]string{
@@ -81,6 +100,22 @@ func TestJavaReceiverThroughDeclarations(t *testing.T) {
 			})
 		}
 	}
+
+	t.Run("member classes of one name in two classes of a package", func(t *testing.T) {
+		member := func(outer string) string {
+			return "package p;\n\nclass " + outer + " {\n  Node head;\n  static class Node { void link() {} }\n}\n"
+		}
+		for _, outer := range []string{"A", "B"} {
+			requireReceiverCase(t, receiverCase{
+				files: map[string]string{
+					"p/A.java":   member("A"),
+					"p/B.java":   member("B"),
+					"p/Use.java": "package p;\n\nclass Use { void run(" + outer + " v) { v.head.link(); } }\n",
+				},
+				caller: "p/Use.java Use.run", want: "p/" + outer + ".java Node.link",
+			})
+		}
+	})
 
 	t.Run("a static field of a class of another package", func(t *testing.T) {
 		requireReceiverCase(t, receiverCase{
