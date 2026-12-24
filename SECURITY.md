@@ -72,7 +72,9 @@ These GitHub controls are on for this repository:
 - Secret scanning with push protection.
 - Dependabot alerts for the Go modules, the `web/` packages and the workflow
   actions. Dependabot opens no pull requests here. Renovate opens the
-  dependency pull requests, and the maintainer reviews and merges each one.
+  dependency pull requests. It merges minor, patch, digest and security updates
+  itself when every check is green, and the maintainer reviews and merges the
+  others.
 - CodeQL code scanning in the default setup, for Go, TypeScript, Python and
   the workflow files.
 

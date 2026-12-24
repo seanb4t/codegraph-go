@@ -54,6 +54,9 @@ A change lands only when all of these hold:
 4. A maintainer merges it. `main` is protected; merges are **squash-only** and
    linear history is enforced.
 
+Renovate is the exception to items 1, 3 and 4. It merges the updates that
+`renovate.json` lets merge without a person, and only when every check is green.
+
 Items 2–4 are machine-enforced. Item 1 is enforced in part.
 `require-issue-link` fails a PR that links no issue. `auto-close-unsolicited-prs`
 closes a `feat:` or `perf:` PR from a non-collaborator if its issue has no
