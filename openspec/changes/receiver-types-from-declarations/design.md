@@ -68,6 +68,8 @@ Some declarations record no type and no module, because the text can name the wr
 - A type whose qualifier names no import of the declaring file. In Go that is a package whose name differs from the last element of its import path. In TypeScript it is a namespace such as `NodeJS`.
 - A TypeScript type with no head type whose text can read as a type name: an object type, an indexed access type, a conditional type and a type query. A union, an intersection, an array and a tuple keep their text, and D5 gives them no owner.
 
+The head type of a Go slice, array, map, channel or pointer is its element type, and the qualifier of that type decides the module. In Java, the qualifier of a type is read as its package, so a type that a class qualifies records a module that holds no type.
+
 ### D3: Fields of a Go struct with no name
 
 `emitStructFields` calls itself for a field whose type is a `struct_type`, or a pointer to one. The test for that type is `namelessStructType`, which the fix of #476 adds for `structFieldsOf`. Both walks use it. The owner of the inner fields is the node of the outer field, and the qualified name is `<outer qualified name>.<name>`. The outer field records no `declared_type`.
@@ -130,6 +132,8 @@ A Java pattern declares its names in one walk from the `instanceof` expression o
 
 Pass 1 reads through parentheses around a receiver, and in TypeScript through a non-null assertion.
 
+A Java pattern variable of `instanceof` has the scope of its `if` statement. Under a `!` in the condition, it has the scope around that statement, because Java keeps it in scope after the statement.
+
 ### D5: The fill in pass 2
 
 `resolveCall` fills a deferred receiver before it looks for the method. One function replaces the direct call of `fillDeferred` there. It returns the type text, the module where that type resolves, and the ids of the field and variable nodes that it read.
@@ -154,6 +158,12 @@ One group of calls gets another target. Today, a call that does not resolve in i
 A chain has the limits of D4. Each step is one lookup in the member index.
 
 Pass 2 resolves each file with its own resolver, in parallel. The fill reads only the symbol view, which holds the nodes of every file. It does not read the call targets of another file (F17).
+
+The lookup of a variable takes no method: a method needs a receiver, so the name of a value is never one. The type arguments of a recorded type do not decide whether the type names one owner. So `Box<string | null>` names `Box`.
+
+In Go, TypeScript and JavaScript, `findType` reads the qualifier of a type before the module of the file. A qualifier that an import names gives the module of the type. In Go, a qualifier that no import names gives no type. In Java, the qualifier is most often a class around the type, so the order of the lookup stays as it is.
+
+A step that names an embedded Go struct has no field node. The fill reads the node of that struct in its place, and the call gets a references edge to it (D6).
 
 ### D6: The receiver path gives the references edges
 
@@ -200,6 +210,8 @@ A method is an owner fact too, by its id and with the name of its type. A method
 
 The store index gets two maps for the second set: from the head type name of a recorded type to the ids of the data nodes that record it, and from a type to its stored subtypes. A match is by name, so it can bring in a file that does not need it. That costs one more extraction and changes no edge.
 
+Three more rules keep a sync equal to a fresh index. `ownerDependents` runs for each wave too, because a file of a wave can gain a supertype that it waited on. The name of a supertype that a changed file gains or loses also selects the files that wait on that name, because a step of a Go receiver can name an embedded struct. A file that reads an affected type as an embedded struct is a dependent.
+
 ### D9: The rebuild uses the indexer revision
 
 The implementation changes files under `internal/indexer`, so `task indexer:revision` raises the revision, and the first sync of each store after the upgrade rebuilds it. The change adds no flag to `Meta`. The implementation starts after the implementation of #492 is on `main`. The first task checks that.
@@ -230,14 +242,14 @@ A rollback is a revert of the pull request. The revert raises the revision again
 
 | Requirement | Decisions | Tests |
 |---|---|---|
-| A call through a field or a variable of another declaration resolves through its recorded type | D4, D5 | `TestGoReceiverThroughDeclarations`, `TestTSReceiverThroughDeclarations`, `TestJavaReceiverThroughDeclarations`, `TestFillReceiver` |
+| A call through a field or a variable of another declaration resolves through its recorded type | D4, D5 | `TestGoReceiverThroughDeclarations`, `TestTSReceiverThroughDeclarations`, `TestTSReceiverOfWrittenForms`, `TestJavaReceiverThroughDeclarations`, `TestFillReceiver` |
 | A long receiver gets no receiver path | D4 | `TestReceiverFormsStayInProportion` |
-| A recorded type resolves only where its node says | D1, D5 | `TestFillReceiver`, `TestGoReceiverThroughDeclarations`, `TestJavaReceiverThroughDeclarations` |
+| A recorded type resolves only where its node says | D1, D5 | `TestFillReceiver`, `TestGoReceiverThroughDeclarations`, `TestJavaReceiverThroughDeclarations`, `TestTSReceiverOfWrittenForms` |
 | A field that a supertype supplies counts for a receiver | D5 | `TestGoReceiverThroughDeclarations`, `TestJavaReceiverThroughDeclarations`, `TestFillReceiver` |
 | A local name hides a variable of the module | D4 | `TestGoReceiverThroughDeclarations`, `TestTSReceiverThroughDeclarations`, `TestJavaReceiverThroughDeclarations` |
 | A field or a variable records its type as data | D1, D2 | `TestDeclaredTypeOnDataNodes` |
 | A variable with no written type records the type of its initializer | D2 | `TestDeclaredTypeOnDataNodes` |
-| A written type that can mislead records nothing | D2 | `TestTypesThatRecordNothing`, `TestGoReceiverThroughDeclarations` |
+| A written type that can mislead records nothing | D2 | `TestTypesThatRecordNothing`, `TestDeclaredTypeOnDataNodes`, `TestGoReceiverThroughDeclarations` |
 | A field of a Go struct with no name has a node | D3 | `TestGoNestedFieldNodes`, `TestNestedFieldNodesStayInProportion` |
 | A call through a field or a variable records a read of it | D6 | `TestReceiverReadsOfDeclarations` |
 | A sync keeps the calls through a field or a variable equal to a fresh index | D6, D7, D8 | `TestReceiverDeclarationSyncEquivalence`, `TestSyncEqualsFreshIndex` |
@@ -260,11 +272,11 @@ A rollback is a revert of the pull request. The revert raises the revision again
 
 - I1: A sync leaves the same nodes and edges as a fresh index of the same tree. Enforced: `internal/indexer/resolve/resolver.go`, `internal/indexer/sync_owners.go`, `internal/indexer/sync_storeindex.go`. Test: `TestReceiverDeclarationSyncEquivalence`.
 - I2: Each call that resolves without this change resolves to the same target with it. There are two exceptions. The first is a call on a local name that D4 adds to an environment. The second is a call that resolved only through the retry on the supertypes of the caller's type, and whose receiver now has a recorded type (D5). Enforced: `internal/indexer/resolve/resolver.go`. Test: `TestFillReceiver`.
-- I3: The recorded type of a node is a type as written or empty. It is never a node id and never a deferred form. Enforced: `internal/indexer/goextract/goextract.go`, `internal/indexer/tsextract/data.go`, `internal/indexer/javaextract/data.go`. Test: `TestDeclaredTypeOnDataNodes`.
+- I3: The recorded type of a node is a type as written or empty. It is never a node id and never a deferred form. Enforced: `internal/indexer/goextract/declared.go`, `internal/indexer/tsextract/declared.go`, `internal/indexer/javaextract/declared.go`. Test: `TestDeclaredTypeOnDataNodes`.
 - I4: The recorded type of a node is not part of its id. Enforced: `internal/indexer/nodeid/allocator.go`. Test: `TestDeclaredTypeOnDataNodes`.
-- I5: A fill of a member form or of a variable form reads only nodes of the symbol view. It never reads a result of the resolver of another file. Enforced: `internal/indexer/resolve/resolver.go`. Test: `TestFillReceiver`.
-- I6: A node with a recorded type has a recorded module. Enforced: `internal/indexer/goextract/goextract.go`, `internal/indexer/tsextract/data.go`, `internal/indexer/javaextract/data.go`. Test: `TestDeclaredTypeOnDataNodes`.
-- I7: Only the receiver of a call carries one of the two new forms. The type of an argument and the receiver of a data reference are the same as without this change. Enforced: `internal/indexer/goextract/typeenv.go`, `internal/indexer/tsextract/typeenv.go`, `internal/indexer/javaextract/typeenv.go`. Test: `TestDeferredFormsStayOnReceivers`.
+- I5: A fill of a member form or of a variable form reads only nodes of the symbol view. It never reads a result of the resolver of another file. Enforced: `internal/indexer/resolve/receiver.go`. Test: `TestFillReceiver`.
+- I6: A node with a recorded type has a recorded module. Enforced: `internal/indexer/goextract/declared.go`, `internal/indexer/tsextract/declared.go`, `internal/indexer/javaextract/declared.go`. Test: `TestDeclaredTypeOnDataNodes`.
+- I7: Only the receiver of a call carries one of the two new forms. The type of an argument and the receiver of a data reference are the same as without this change. Enforced: `internal/indexer/goextract/gotypeenv.go`, `internal/indexer/tsextract/typeenv.go`, `internal/indexer/javaextract/typeenv.go`. Test: `TestDeferredFormsStayOnReceivers`.
 
 ## Not covered
 
@@ -281,3 +293,6 @@ A rollback is a revert of the pull request. The revert raises the revision again
 - A Go method that another file than the file of its type declares. It is no member of the type for a call, as today.
 - A bare name in a Java anonymous class that the class inherits. Pass 1 reads it as a field of the class around it.
 - A read or a write of a field of a Go struct with no name in the file that declares the struct. It gets no edge to the new field node.
+- A field that a struct embedded in a Go struct with no name promotes, such as `set` in `mu struct{ Base }`. An embeds edge from a field node is no part of this change.
+- A read of a field by a receiver that is an element or the result of a call, such as `d.sets[0].Inc(1)`. The call resolves as today, and it records no read of `sets`.
+- A Java type that a class qualifies, such as `Outer.Node`. Pass 1 reads the qualifier as a package (D2), so a call through such a field stays unresolved.

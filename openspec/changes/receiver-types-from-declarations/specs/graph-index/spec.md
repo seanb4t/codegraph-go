@@ -86,6 +86,16 @@ In Go, TypeScript, JavaScript and Java, the indexer SHALL use the recorded type 
 - **WHEN** a TypeScript file imports the constant `typed: Counter` by name from a module that also declares a class with a method `bump`, and calls `typed.bump(1)`
 - **THEN** the call has an edge to `Counter.bump` and none to the method of that class
 
+#### Scenario: A Go variable with the name of a method of the package
+
+- **WHEN** one file of a Go package declares `var counter *Set`, another file declares the method `func (s *Stats) counter() int`, and a third file calls `counter.Inc(1)`
+- **THEN** the call's edge targets `Set.Inc`
+
+#### Scenario: A generic type with a union as its type argument
+
+- **WHEN** a TypeScript class declares the field `box: Box<string | null>`, and another file calls `h.box.open(1)` on a parameter of that class
+- **THEN** the call's edge targets `Box.open`
+
 ### Requirement: A long receiver gets no receiver path
 
 A receiver with more than 32 fields in its chain, or with a form longer than 512 bytes, SHALL get no receiver path. Such a call SHALL resolve only through the types that the calling file knows.
@@ -102,7 +112,7 @@ A receiver with more than 32 fields in its chain, or with a form longer than 512
 
 ### Requirement: A recorded type resolves only where its node says
 
-For the receiver of a call, the indexer SHALL look for the recorded type of a field or a variable only in the module that its node records. A type of the same name in the module of the calling file SHALL NOT count. A variable with more than one declaration in its module SHALL resolve as a read of that name resolves.
+For the receiver of a call, the indexer SHALL look for the recorded type of a field or a variable only in the module that its node records. A type of the same name in the module of the calling file SHALL NOT count. A Go, TypeScript or JavaScript type with a qualifier SHALL resolve in the module that the qualifier imports. A variable with more than one declaration in its module SHALL resolve as a read of that name resolves.
 
 #### Scenario: A library type beside a type of the same name
 
@@ -124,9 +134,19 @@ For the receiver of a call, the indexer SHALL look for the recorded type of a fi
 - **WHEN** two Java files of one package each declare a class with a member class `Node` and a field `Node head`, and a call goes through the field `head` of the class of the first file
 - **THEN** the call has an edge to the method of the `Node` that the first file declares, and none to the other
 
+#### Scenario: A type that a namespace import qualifies beside a type of the same name
+
+- **WHEN** a TypeScript file imports `* as ns` from a module that declares `Counter`, declares its own class `Counter`, and calls `this.spaced.bump(1)` through its field `spaced: ns.Counter`
+- **THEN** the call's edge targets `Counter.bump` of the imported module, and no edge targets `Counter.bump` of the file
+
+#### Scenario: A Go parameter whose qualifier names no import
+
+- **WHEN** a Go file imports `example.com/dep/v2` with no name, declares its own type `DB` with the method `Get`, and calls `d.Get()` on a parameter `d *dep.DB`
+- **THEN** the call has no edge to `DB.Get` of the file
+
 ### Requirement: A field that a supertype supplies counts for a receiver
 
-For the receiver of a call, a field that an embedded Go struct promotes SHALL count as a field of the outer struct. In TypeScript, JavaScript and Java, a field that a superclass declares and that the subclass can reach SHALL count as a field of the subclass.
+For the receiver of a call, a field that an embedded Go struct promotes SHALL count as a field of the outer struct, when the outer struct has a name. In TypeScript, JavaScript and Java, a field that a superclass declares and that the subclass can reach SHALL count as a field of the subclass.
 
 #### Scenario: A field that an embedded Go struct promotes
 
@@ -165,6 +185,11 @@ For the receiver of a call, a name that the function or a scope around it inside
 #### Scenario: A Java pattern variable
 
 - **WHEN** a Java class `Base` declares `protected Counter c`, and a method of a subclass holds `if (o instanceof Other c) { c.bump(1); }`
+- **THEN** no edge from that call targets `Counter.bump(int)`
+
+#### Scenario: A Java pattern variable under a negation
+
+- **WHEN** a Java class `Base` declares `protected Counter c`, and a method of a subclass holds `if (!(o instanceof Other c)) { return; }` and then `c.bump(1);`
 - **THEN** no edge from that call targets `Counter.bump(int)`
 
 #### Scenario: A TypeScript parameter of a function around the call
@@ -247,7 +272,7 @@ A variable or a field with no written type SHALL record the type of its initiali
 
 ### Requirement: A written type that can mislead records nothing
 
-A declaration SHALL record no type and no module in these cases: its type text is longer than 512 bytes, or the qualifier of its type names no import of the declaring file. A TypeScript declaration SHALL also record none for an object type, an indexed access type, a conditional type and a type query. A call through such a field or variable SHALL NOT resolve through a recorded type.
+A declaration SHALL record no type and no module in these cases: its type text is longer than 512 bytes, or the qualifier of its Go or TypeScript type names no import of the declaring file. In Java, the qualifier of a type counts as its package. A TypeScript declaration SHALL also record none for an object type, an indexed access type, a conditional type and a type query. A call through such a field or variable SHALL NOT resolve through a recorded type.
 
 #### Scenario: A type text past the limit
 
@@ -258,6 +283,16 @@ A declaration SHALL record no type and no module in these cases: its type text i
 
 - **WHEN** a Go file imports `example.com/dep/v2` with no name and declares the field `db *dep.DB`
 - **THEN** the node of the field records no type, and a call `d.db.Get()` has no edge to a method `Get` of a type `DB` of the declaring package
+
+#### Scenario: A Go channel and a Go array of a type whose qualifier names no import
+
+- **WHEN** a Go file imports `example.com/dep/v2` with no name and declares the field `sent chan dep.DB` and the variable `var table = [...]dep.DB{}`
+- **THEN** the node of the field and the node of the variable record no type and no module
+
+#### Scenario: A Java type with a package qualifier
+
+- **WHEN** a Java class of the package `p` declares the field `q.Remote qualified`
+- **THEN** the node of the field records the type `q.Remote` and the module `q`
 
 #### Scenario: A TypeScript indexed access type
 
@@ -300,7 +335,7 @@ The indexer SHALL write a field node for each named field of a Go struct type wi
 
 ### Requirement: A call through a field or a variable records a read of it
 
-For each field and each variable that the receiver of a call names and that the indexer finds, the indexer SHALL record a references edge with the access role read from the caller to it. This SHALL hold for a declaration in the file of the call and for a declaration in another file. The edge SHALL NOT depend on the method of the call: a call whose method does not resolve SHALL keep the edges of its receiver. A field or a variable that the indexer does not find SHALL add no references edge.
+For each field and each variable that the receiver of a call names in a chain of selections, and that the indexer finds, the indexer SHALL record a references edge with the access role read from the caller to it. This SHALL hold in the file of the declaration and in another file. A step that names an embedded Go struct SHALL give such an edge to the struct. The edge SHALL NOT depend on the method of the call. A field or a variable that the indexer does not find SHALL add no references edge.
 
 #### Scenario: A call through one field
 
@@ -341,6 +376,11 @@ For each field and each variable that the receiver of a call names and that the 
 
 - **WHEN** one function calls `d.set.Inc(1)` two times
 - **THEN** one references edge goes from the function to the field `DB.set`
+
+#### Scenario: A chain that names an embedded struct
+
+- **WHEN** `type DB struct { Base }` embeds `type Base struct { set *Set }`, and a function of another file calls `d.Base.set.Inc(1)` on a parameter `d *DB`
+- **THEN** the function has a references edge with the access role read to the struct `Base` and one to the field `Base.set`
 
 ### Requirement: A sync keeps the calls through a field or a variable equal to a fresh index
 
@@ -425,3 +465,18 @@ After a sync, the call edges and the references edges that come from a receiver 
 
 - **WHEN** `Set1` extends `Mid`, `Mid` extends `Base` with the method `inc`, the call `d.set.inc(1)` has its edge to `Base.inc`, and a sync adds `inc` to `Mid`
 - **THEN** the call has an edge to `Mid.inc` and none to `Base.inc`
+
+#### Scenario: A struct of another package that the type of a field embeds is declared later
+
+- **WHEN** a call `d.set.Inc(1)` goes through the field `set *Set`, `Set` embeds `b.Base`, the package `b` declares no `Base`, and a sync adds a file of `b` that declares `Base` with the method `Inc`
+- **THEN** the call has an edge to `Base.Inc`, as in a fresh index
+
+#### Scenario: A struct gains the embedded struct that a receiver names
+
+- **WHEN** a call `d.Base.set.Inc(1)` has no edge because `type DB struct{}` embeds nothing, and a sync changes the declaration to `type DB struct { Base }` in a file without the call
+- **THEN** the call has an edge to `Set.Inc`, as in a fresh index
+
+#### Scenario: A struct drops the embedded struct whose method a call names
+
+- **WHEN** a call `d.Base.Inc(1)` has its edge to `Base.Inc`, and a sync changes `type DB struct { Base }` to `type DB struct{}` in a file without the call
+- **THEN** the call has no call edge, as in a fresh index
