@@ -128,3 +128,40 @@ func TestNestedFieldNodesStayInProportion(t *testing.T) {
 		t.Errorf("the deepest field node is %s, want %s", deepest, want)
 	}
 }
+
+// TestReceiverFormsStayInProportion checks the limits of the deferred
+// forms of a receiver: a chain past MaxReceiverSteps, and a name past
+// MaxReceiverFormLen, give the receiver of today and no path, and a
+// chain at the limit gives a form.
+func TestReceiverFormsStayInProportion(t *testing.T) {
+	chain := func(steps int) string { return "d" + strings.Repeat(".f", steps) }
+	long := strings.Repeat("x", MaxReceiverFormLen)
+	src := "package p\n\ntype DB struct{}\n\nfunc use(d *DB) {\n" +
+		"\t" + chain(MaxReceiverSteps) + ".AtLimit()\n" +
+		"\t" + chain(MaxReceiverSteps+1) + ".PastSteps()\n" +
+		"\td." + long + ".PastLength()\n" +
+		"\t" + long + ".LongName()\n}\n"
+	result, err := Extract(newTestParser(t), "example.com/p", "p.go", []byte(src))
+	if err != nil {
+		t.Fatalf("Extract: %v", err)
+	}
+	calls := map[string]UnresolvedRef{}
+	for _, ref := range result.Unresolved {
+		if ref.Kind == RefKindCalls {
+			calls[ref.Name] = ref
+		}
+	}
+	if ref := calls["AtLimit"]; !IsDeferred(ref.ReceiverType) || ref.ReceiverPath != ref.ReceiverType {
+		t.Errorf("the chain at the limit has the receiver type %.40q and the path %.40q, want one member form for both", ref.ReceiverType, ref.ReceiverPath)
+	}
+	for _, name := range []string{"PastSteps", "PastLength", "LongName"} {
+		ref, ok := calls[name]
+		if !ok {
+			t.Errorf("the file has no call of %s", name)
+			continue
+		}
+		if IsDeferred(ref.ReceiverType) || ref.ReceiverPath != "" {
+			t.Errorf("%s has the receiver type %.40q and the path %.40q, want no deferred form and no path", name, ref.ReceiverType, ref.ReceiverPath)
+		}
+	}
+}

@@ -408,7 +408,8 @@ func (ex *extractor) callArgs(env *TypeEnv, args *tree_sitter.Node) CallArgs {
 // package or of this package. The path names each field and variable of
 // the receiver, also where the type is known. A bare name that the body
 // does not declare has the path of a variable of the package, and keeps
-// its name as a candidate type.
+// its name as a candidate type. A receiver past MaxReceiverSteps or
+// MaxReceiverFormLen gets the result of receiver and no path.
 func (ex *extractor) callReceiver(env *TypeEnv, operand *tree_sitter.Node) (pkgAlias, receiverType, path string) {
 	if operand == nil {
 		return "", "", ""
@@ -429,6 +430,15 @@ func (ex *extractor) callReceiver(env *TypeEnv, operand *tree_sitter.Node) (pkgA
 		}
 		fields = append(fields, field)
 		root = inner
+	}
+	// today is the result for a receiver that is past the limits of a
+	// deferred form.
+	today := func() (string, string, string) {
+		pkgAlias, receiverType := ex.receiver(env, operand)
+		return pkgAlias, receiverType, ""
+	}
+	if len(fields) > MaxReceiverSteps {
+		return today()
 	}
 
 	typ := ""
@@ -468,15 +478,26 @@ func (ex *extractor) callReceiver(env *TypeEnv, operand *tree_sitter.Node) (pkgA
 					tableType, inTable = table.Lookup(name)
 				}
 			}
-			if inTable {
+			switch {
+			case inTable:
 				typ = tableType
-			} else {
+			case IsNamelessStruct(typ):
+				// The file holds each field of a struct with no name, so
+				// the field has no type. The path can still fill it.
+				typ = ""
+			default:
 				typ = DeferredMember(typ, name)
 			}
 		case path != "":
 			path = DeferredMember(path, name)
 			typ = path
 		}
+		if !ReceiverFormFits(typ, path) {
+			return today()
+		}
+	}
+	if !ReceiverFormFits(typ, path) {
+		return today()
 	}
 
 	switch {

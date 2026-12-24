@@ -131,6 +131,21 @@ const (
 	deferredVarPrefix    = "@var "
 )
 
+// The limits of the deferred forms of one receiver. A receiver with more
+// steps, or with a longer form, gets no member form and no variable form:
+// its type is the type that the tables of the file give, and it has no
+// path. So the forms of a file stay in proportion to its size.
+const (
+	MaxReceiverSteps   = 32
+	MaxReceiverFormLen = 512
+)
+
+// ReceiverFormFits reports whether a receiver type and a receiver path
+// are within MaxReceiverFormLen.
+func ReceiverFormFits(typ, path string) bool {
+	return len(typ) <= MaxReceiverFormLen && len(path) <= MaxReceiverFormLen
+}
+
 // DeferredMember is the type of the field name of the type owner: pass 2
 // fills it from the type that the field node records. owner is a type as
 // written or a deferred type of any form.
