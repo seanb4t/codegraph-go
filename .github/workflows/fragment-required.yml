@@ -30,7 +30,9 @@ on:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  # A cancelled run leaves a cancelled check on the head, and Renovate merges only
+  # when no check is in that state. It edits its pull request seconds after it opens it.
+  cancel-in-progress: false
 
 permissions:
   contents: read
