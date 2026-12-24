@@ -68,7 +68,11 @@ Some declarations record no type and no module, because the text can name the wr
 - A type whose qualifier names no import of the declaring file. In Go that is a package whose name differs from the last element of its import path. In TypeScript it is a namespace such as `NodeJS`.
 - A TypeScript type with no head type whose text can read as a type name: an object type, an indexed access type, a conditional type and a type query. A union, an intersection, an array and a tuple keep their text, and D5 gives them no owner.
 
-The head type of a Go slice, array, map, channel or pointer is its element type, and the qualifier of that type decides the module. In Java, the qualifier of a type is read as its package, so a type that a class qualifies records a module that holds no type.
+The head type of a Go slice, array, map, channel or pointer is its element type, and the qualifier of that type decides the module. In Java, the qualifier of a type is read as its package, so a type that a class qualifies records a module that holds no type. The head type of a TypeScript `readonly T[]` is `T`.
+
+The recorded module is the module of an import only for a name that the import binds and whose module the index holds. A type from a Java wildcard import, from a Go dot import or from a package outside the index records the module of the declaring file. A lookup there finds no such type, so the call stays unresolved.
+
+Pass 1 does not check that the argument of a Go `new` is a type. `new(start)` with a constant `start` records `*start`, and no type has that name.
 
 ### D3: Fields of a Go struct with no name
 
@@ -161,7 +165,9 @@ Pass 2 resolves each file with its own resolver, in parallel. The fill reads onl
 
 The lookup of a variable takes no method: a method needs a receiver, so the name of a value is never one. The type arguments of a recorded type do not decide whether the type names one owner. So `Box<string | null>` names `Box`.
 
-In Go, TypeScript and JavaScript, `findType` reads the qualifier of a type before the module of the file. A qualifier that an import names gives the module of the type. In Go, a qualifier that no import names gives no type. In Java, the qualifier is most often a class around the type, so the order of the lookup stays as it is.
+In Go, TypeScript and JavaScript, the qualifier of a type decides in `findType`. A qualifier that an import names gives the only module of the type. A qualifier that no import names gives no type: the extractor has no module for a TypeScript namespace, and D2 records no type for such a qualifier. In Java, a qualifier can be a class around the type or a package. A type in reach of the file wins, as in the language: when the first part of the qualifier names a type that the file declares or imports, or a type of its package, the lookup stays as it is. Each other qualifier is a package, and it gives the only module.
+
+For `this.f`, pass 1 reads the type of `f` from the fields of the class. The lookup starts above the scope that declares `this` (`TypeEnv.LookupAbove`), so a parameter or a local with the name of the field does not answer for it.
 
 A step that names an embedded Go struct has no field node. The fill reads the node of that struct in its place, and the call gets a references edge to it (D6).
 
@@ -210,7 +216,9 @@ A method is an owner fact too, by its id and with the name of its type. A method
 
 The store index gets two maps for the second set: from the head type name of a recorded type to the ids of the data nodes that record it, and from a type to its stored subtypes. A match is by name, so it can bring in a file that does not need it. That costs one more extraction and changes no edge.
 
-Three more rules keep a sync equal to a fresh index. `ownerDependents` runs for each wave too, because a file of a wave can gain a supertype that it waited on. The name of a supertype that a changed file gains or loses also selects the files that wait on that name, because a step of a Go receiver can name an embedded struct. A file that reads an affected type as an embedded struct is a dependent.
+More rules keep a sync equal to a fresh index. The owner pass runs for each wave too, because a file of a wave can gain a supertype that it waited on. The name of each affected type also selects the files that wait on that name, because a step of a Go receiver can name an embedded struct, also one that a struct between them embeds. A file that reads an affected type as an embedded struct is a dependent. The owner facts of a TypeScript or JavaScript file hold which of its types carry no export, because only an exported type of another module answers for a recorded type.
+
+The method pass of the sync (`methodDependents`) compares the supertypes of a class by module and name. It selects the callers of a method when a class above the receiver gains or loses the method or a supertype. The owner pass adds what a recorded type needs on top of it.
 
 ### D9: The rebuild uses the indexer revision
 
@@ -296,3 +304,6 @@ A rollback is a revert of the pull request. The revert raises the revision again
 - A field that a struct embedded in a Go struct with no name promotes, such as `set` in `mu struct{ Base }`. An embeds edge from a field node is no part of this change.
 - A read of a field by a receiver that is an element or the result of a call, such as `d.sets[0].Inc(1)`. The call resolves as today, and it records no read of `sets`.
 - A Java type that a class qualifies, such as `Outer.Node`. Pass 1 reads the qualifier as a package (D2), so a call through such a field stays unresolved.
+- A field that a Go struct promotes when the declaration embeds it with a tag or with type arguments, such as ``Base `json:"base"` `` or `Base[int]`. Such a declaration gives no embeds edge today.
+- A call from another file through a field whose type comes from a Java wildcard import or a Go dot import. The node records the module of the declaring file (D2).
+- A TypeScript type that a namespace of the file qualifies, such as `NS.Counter` with `namespace NS`. The qualifier names no import, so the type resolves to nothing (D5).
