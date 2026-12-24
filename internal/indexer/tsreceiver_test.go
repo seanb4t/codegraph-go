@@ -97,6 +97,10 @@ func TestTSReceiverThroughDeclarations(t *testing.T) {
 					"export class Holder extends Base {}\n", names: "Holder",
 				use:    d.fn("viaValue", "h", "Holder", "h.counter.bump(1)"),
 				caller: "viaValue", want: "Counter.bump", two: true, one: true},
+			{scenario: "a method of the same name on a superclass of the caller",
+				decl: counters + "export class Base { " + d.field("counter", "Other") + "; " + d.method("bump") + " }\n", names: "Base",
+				use:    "class Sub extends Base { own() { this.counter.bump(1) } }\n",
+				caller: "Sub.own", want: "Other.bump", two: true, one: true},
 			{scenario: "a chain of two fields",
 				decl: counters + "export class Inner { " + d.field("counter", "Other") + " }\n" +
 					"export class Holder { " + d.field("inner", "Inner") + " }\n", names: "Holder",

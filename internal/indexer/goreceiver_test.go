@@ -113,6 +113,9 @@ func TestGoReceiverThroughDeclarations(t *testing.T) {
 			"func named(d *DB) { d.Base.set.Inc(1) }\n", "named", "Set.Inc"},
 		{"a field that a pointer to an embedded struct promotes", goSets + "\ntype Base struct{ set *Other }\n\ntype DB struct{ *Base }\n",
 			"func promoted(d *DB) { d.set.Inc(1) }\n", "promoted", "Other.Inc"},
+		{"a method of the same name on a struct that the caller's type embeds",
+			goSets + "\ntype progress struct{}\n\nfunc (p *progress) Inc(n int) {}\n\ntype Sites struct {\n\tprogress\n\tworkers *Set\n}\n",
+			"func (h *Sites) assemble() { h.workers.Inc(1) }\n", "Sites.assemble", "Set.Inc"},
 
 		// A local name hides a variable of the package.
 		{"the name of a type switch", goSets + "\nvar v *Set\n",

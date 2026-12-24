@@ -61,6 +61,11 @@ In Go, TypeScript, JavaScript and Java, the indexer SHALL use the recorded type 
 - **WHEN** `vars.ts` exports `const typed: Counter = make()`, and `use.ts` imports `typed` and declares `function importedCall() { typed.bump(1) }`
 - **THEN** the call's edge targets `Counter.bump`
 
+#### Scenario: A supertype of the caller has a method of the same name
+
+- **WHEN** `Decl.java` declares `class Other { void bump(int n) {} }` and `class Base { protected Other counter; void bump(int n) {} }`, and a method of `class Sub extends Base` in `Use.java` calls `counter.bump(n)`
+- **THEN** the call has one edge, and it targets `Other.bump(int)`
+
 #### Scenario: A value with no such field
 
 - **WHEN** a Go function calls `d.missing.Inc(1)` on a parameter `d *DB`, and neither `DB` nor a struct that it embeds declares a field `missing`

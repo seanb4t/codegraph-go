@@ -40,6 +40,8 @@ func TestJavaReceiverThroughDeclarations(t *testing.T) {
 			"class Use { void chain(Holder h) { h.inner.counter.bump(1); } }\n", "Use.chain", "Other.bump"},
 		{"a chain through a field of the class", counters + "\nclass Holder { Other counter; }\n",
 			"class Use {\n  Holder holder;\n  void own() { holder.counter.bump(1); }\n}\n", "Use.own", "Other.bump"},
+		{"a method of the same name on a superclass of the caller", counters + "\nclass Base {\n  protected Other counter;\n  void bump(int n) {}\n}\n",
+			"class Sub extends Base { void own(int n) { counter.bump(n); } }\n", "Sub.own", "Other.bump"},
 		{"a value with no such field", counters + "\nclass Holder { Counter counter; }\n",
 			"class Use { void noField(Holder h) { h.missing.bump(1); } }\n", "Use.noField", ""},
 
