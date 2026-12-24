@@ -324,6 +324,11 @@ func TestTSReceiverOfWrittenForms(t *testing.T) {
 				"src/use.ts":  "import { typed } from './vars'\n\nfunction outer(typed: any) {\n  function inner() { typed.bump(1) }\n  inner()\n}\n",
 			},
 			caller: "src/use.ts inner"},
+		{scenario: "a pattern under a rest parameter with the name of a variable of the module",
+			files: map[string]string{
+				"src/use.ts": "class Counter { bump(n: number) {} }\nfunction make(): any { return null }\nconst typed: Counter = make()\nfunction local(...[typed]: any[]) { typed.bump(1) }\n",
+			},
+			caller: "src/use.ts local"},
 		{scenario: "a class that a function around the call declares",
 			files: map[string]string{
 				"src/use.ts": "function outer() {\n  class Local { static bump(n: number) {} }\n  function inner() { Local.bump(1) }\n  inner()\n}\n",

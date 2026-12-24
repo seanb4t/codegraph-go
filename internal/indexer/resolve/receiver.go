@@ -215,7 +215,7 @@ func (rs *resolver) recordedType(r goextract.FileResult, module, name, file stri
 // arguments of a generic type do not count.
 func namesOneType(typ string) bool {
 	t := strings.TrimLeft(strings.TrimSpace(typ), "*&")
-	for _, prefix := range []string{"[", "map[", "chan ", "chan<-", "<-chan ", "func(", "("} {
+	for _, prefix := range []string{"[", "map[", "chan ", "chan<-", "<-chan ", "func(", "(", "readonly "} {
 		if strings.HasPrefix(t, prefix) {
 			return false
 		}

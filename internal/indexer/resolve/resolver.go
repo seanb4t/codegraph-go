@@ -224,45 +224,53 @@ func baseTypeName(typ string) string {
 }
 
 // findType finds the type node that typ names from file r, in the
-// language's lookup order: the module the type was written in when it
-// came from a deferred fill, the module that the qualifier of typ names
-// through an import (qualifierNamesModule), the same-file declaration whose scope holds
-// the reference, the module an alias names, the module a simple-name
-// import names, the caller's own module, and the module of a qualifier
-// in each other language. Where a qualifier names a module, it decides:
-// a qualifier that names an import gives the only module, and a
-// qualifier that names no import gives no type. In Java, a qualifier
-// whose first part names no type in reach of the file is a package, and
-// it gives the only module too. It returns the
-// module the type belongs to, which is also the module to wait on when
-// the type is missing.
+// language's lookup order: the module that the qualifier of typ names
+// through an import (qualifierNamesModule), the module the type was
+// written in when it came from a deferred fill, the same-file
+// declaration whose scope holds the reference, the module an alias
+// names, the module a simple-name import names, the caller's own module,
+// and the module of a qualifier in each other language. Where a
+// qualifier names a module, it decides: a qualifier that names an import
+// gives the only module, and a qualifier that names no import gives no
+// type. In Java, a qualifier whose first part names no type in reach of
+// the file is a package, and it gives the only module too. An import
+// that binds the simple name of a type decides in the same way
+// (importBindsType). It returns the module the type belongs to, which is
+// also the module to wait on when the type is missing.
 func (rs *resolver) findType(r goextract.FileResult, alias, typ, writtenIn string, line, col int32) (symbols.Candidate, string, bool) {
 	base := baseTypeName(typ)
 	if base == "" {
 		return symbols.Candidate{}, "", false
 	}
 	waitModule := r.ImportPath
-	if writtenIn != "" {
+	qualifier := typeQualifier(typ)
+	switch {
+	case qualifier != "" && qualifierNamesModule(r.Language):
+		// A type that the result of a call gives has its qualifier from
+		// the file of the callee. File r reads it by its own imports. A
+		// Go file of an external test package can name the package of
+		// its directory, which is the module of the callee.
+		mod, imported := r.Imports[qualifier]
+		if !imported && r.Language == "go" && writtenIn != "" && path.Base(writtenIn) == qualifier {
+			mod, imported = writtenIn, true
+		}
+		if imported {
+			waitModule = mod
+			if c, ok := rs.typeIn(r, mod, base); ok {
+				return c, mod, true
+			}
+		}
+		return symbols.Candidate{}, waitModule, false
+	case writtenIn != "":
 		waitModule = writtenIn
 		if c, ok := rs.typeIn(r, writtenIn, base); ok {
 			return c, writtenIn, true
 		}
-	} else if qualifier := typeQualifier(typ); qualifier != "" {
-		switch {
-		case qualifierNamesModule(r.Language):
-			if mod, imported := r.Imports[qualifier]; imported {
-				waitModule = mod
-				if c, ok := rs.typeIn(r, mod, base); ok {
-					return c, mod, true
-				}
-			}
-			return symbols.Candidate{}, waitModule, false
-		case r.Language == "java" && !rs.namesType(r, qualifier, line, col):
-			if c, ok := rs.typeIn(r, qualifier, base); ok {
-				return c, qualifier, true
-			}
-			return symbols.Candidate{}, qualifier, false
+	case qualifier != "" && r.Language == "java" && !rs.namesType(r, qualifier, line, col):
+		if c, ok := rs.typeIn(r, qualifier, base); ok {
+			return c, qualifier, true
 		}
+		return symbols.Candidate{}, qualifier, false
 	}
 	if alias == "" && !strings.ContainsAny(goextract.TypeName(typ), ".:") {
 		if local := rs.sameFile(r, base, line, col, symbols.IsTypeKind); len(local) > 0 {
@@ -286,6 +294,9 @@ func (rs *resolver) findType(r goextract.FileResult, alias, typ, writtenIn strin
 		waitModule = mod
 		if c, ok := rs.typeIn(r, mod, base); ok {
 			return c, mod, true
+		}
+		if importBindsType(r.Language) && !rs.importsNestedType(r, mod) {
+			return symbols.Candidate{}, waitModule, false
 		}
 	}
 	if c, ok := rs.typeIn(r, r.ImportPath, base); ok {
@@ -313,6 +324,34 @@ func qualifierNamesModule(lang string) bool {
 		return true
 	}
 	return false
+}
+
+// importBindsType reports whether an import of a file in lang binds the
+// simple name of a type, so that the name is no type of the file's own
+// module: a single-type import in Java, and a named import in TypeScript
+// and JavaScript.
+func importBindsType(lang string) bool {
+	switch lang {
+	case "java", "typescript", "tsx", "javascript":
+		return true
+	}
+	return false
+}
+
+// importsNestedType reports whether module, the target of an import of
+// file r, is a declaration of a package that the index holds and no
+// package, as in the Java import of a class inside a class or an enum.
+// The index has no module of that name, and the nested class is a
+// declaration of the package.
+func (rs *resolver) importsNestedType(r goextract.FileResult, module string) bool {
+	if r.Language != "java" {
+		return false
+	}
+	i := strings.LastIndexByte(module, '.')
+	if i <= 0 {
+		return false
+	}
+	return rs.view.HasModule(module[:i])
 }
 
 // namesType reports whether the first part of qualifier names a type

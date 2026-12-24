@@ -171,6 +171,51 @@ func TestJavaReceiverThroughDeclarations(t *testing.T) {
 		requireReceiverCase(t, receiverCase{files: use("r.Remote"), caller: "p/Use.java Use.go"})
 	})
 
+	t.Run("a field of an imported type that the index does not hold beside a type of the calling package", func(t *testing.T) {
+		requireReceiverCase(t, receiverCase{
+			files: map[string]string{
+				"p/Logger.java": "package p;\n\npublic class Logger { public void info(int n) {} }\n",
+				"p/Use.java":    "package p;\n\nimport org.slf4j.Logger;\n\nclass Use {\n  Logger log;\n  void go() {\n    log.info(1);\n  }\n}\n",
+			},
+			caller: "p/Use.java Use.go",
+		})
+	})
+
+	t.Run("a field of a nested class that the file imports", func(t *testing.T) {
+		requireReceiverCase(t, receiverCase{
+			files: map[string]string{
+				"p/Outer.java": "package p;\n\npublic class Outer {\n  public static class Inner { public void run() {} }\n}\n",
+				"p/Use.java":   "package p;\n\nimport p.Outer.Inner;\n\nclass Use {\n  Inner in;\n  void go() {\n    in.run();\n  }\n}\n",
+			},
+			caller: "p/Use.java Use.go", want: "p/Outer.java Inner.run",
+		})
+		requireReceiverCase(t, receiverCase{
+			files: map[string]string{
+				"p/Kind.java": "package p;\n\nenum Kind {\n  A;\n  static class Inner { void run() {} }\n}\n",
+				"p/Use.java":  "package p;\n\nimport p.Kind.Inner;\n\nclass Use {\n  Inner in;\n  void go() {\n    in.run();\n  }\n}\n",
+			},
+			caller: "p/Use.java Use.go", want: "p/Kind.java Inner.run",
+		})
+	})
+
+	t.Run("a field of a local record, enum or interface beside an inherited field of that name", func(t *testing.T) {
+		for _, local := range []string{
+			"record In(Other c) { void accept() { c.bump(1); } }",
+			"enum In { A; Other c; void accept() { c.bump(1); } }",
+			"interface In { Other c = null; default void accept() { c.bump(1); } }",
+		} {
+			requireReceiverCase(t, receiverCase{
+				files: map[string]string{
+					"p/Counter.java": "package p;\n\npublic class Counter { public void bump(int n) {} }\n",
+					"p/Other.java":   "package p;\n\npublic class Other { public void bump(int n) {} }\n",
+					"p/Base.java":    "package p;\n\npublic class Base { protected Counter c; }\n",
+					"p/Use.java":     "package p;\n\nclass Use extends Base {\n  void local() {\n    " + local + "\n  }\n}\n",
+				},
+				caller: "p/Use.java Use.local", want: "p/Other.java Other.bump",
+			})
+		}
+	})
+
 	t.Run("a static field of a class of another package", func(t *testing.T) {
 		requireReceiverCase(t, receiverCase{
 			files: map[string]string{

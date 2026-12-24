@@ -131,6 +131,9 @@ func (ex *extractor) paramPatternNames(sig *tree_sitter.Node) []string {
 		if pat != nil && pat.Kind() == "assignment_pattern" {
 			pat = pat.ChildByFieldName("left")
 		}
+		if pat != nil && pat.Kind() == "rest_pattern" && pat.NamedChildCount() > 0 {
+			pat = pat.NamedChild(0)
+		}
 		if pat == nil || (pat.Kind() != "object_pattern" && pat.Kind() != "array_pattern") {
 			continue
 		}

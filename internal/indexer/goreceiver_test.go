@@ -297,6 +297,45 @@ func TestGoReceiverThroughDeclarations(t *testing.T) {
 		})
 	}
 
+	t.Run("a call that returns a qualified type", func(t *testing.T) {
+		const dep = "package dep\n\ntype DB struct{}\n\nfunc (d *DB) Get() {}\n"
+		// The package of the callee declares a type of that name too.
+		g := indexTree(t, map[string]string{
+			"go.mod":    mod,
+			"dep/db.go": dep,
+			"store/store.go": "package store\n\nimport \"example.com/m/dep\"\n\ntype DB struct{}\n\nfunc (d *DB) Get() {}\n\n" +
+				"func Open() *dep.DB { return nil }\n\nfunc use() { Open().Get() }\n",
+		})
+		want := map[string]bool{g.qualified(t, "store/store.go", "Open").Id: false, g.qualified(t, "dep/db.go", "DB.Get").Id: false}
+		if got := g.callTargets(g.qualified(t, "store/store.go", "use")); !maps.Equal(got, want) {
+			t.Errorf("use calls %v, want Open and DB.Get of dep", got)
+		}
+		// The calling file does not import the package of the qualifier,
+		// and its own package declares a type of that name.
+		g = indexTree(t, map[string]string{
+			"go.mod":         mod,
+			"dep/db.go":      dep,
+			"store/store.go": "package store\n\nimport \"example.com/m/dep\"\n\nfunc Open() *dep.DB { return nil }\n",
+			"use/use.go":     "package use\n\nimport \"example.com/m/store\"\n\ntype DB struct{}\n\nfunc (d *DB) Get() {}\n\nfunc use() { store.Open().Get() }\n",
+		})
+		want = map[string]bool{g.qualified(t, "store/store.go", "Open").Id: false}
+		if got := g.callTargets(g.qualified(t, "use/use.go", "use")); !maps.Equal(got, want) {
+			t.Errorf("use calls %v, want only Open", got)
+		}
+		// A file of an external test package names the package of its
+		// directory, and the calling file does not import it.
+		g = indexTree(t, map[string]string{
+			"go.mod":             mod,
+			"store/store.go":     "package store\n\ntype DB struct{}\n\nfunc (d *DB) Get() {}\n",
+			"store/open_test.go": "package store_test\n\nimport \"example.com/m/store\"\n\nfunc open() *store.DB { return nil }\n",
+			"store/use_test.go":  "package store_test\n\nfunc use() { open().Get() }\n",
+		})
+		want = map[string]bool{g.qualified(t, "store/open_test.go", "open").Id: false, g.qualified(t, "store/store.go", "DB.Get").Id: false}
+		if got := g.callTargets(g.qualified(t, "store/use_test.go", "use")); !maps.Equal(got, want) {
+			t.Errorf("use calls %v, want open and DB.Get of store", got)
+		}
+	})
+
 	t.Run("no edge holds a deferred form", func(t *testing.T) {
 		g := indexTree(t, packages[2].files)
 		calls := 0

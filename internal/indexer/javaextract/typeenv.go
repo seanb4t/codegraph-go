@@ -40,7 +40,8 @@ func (ex *extractor) fieldsOf(body *tree_sitter.Node) *goextract.TypeEnv {
 // parameters, and every local declared in the body. A `var` local takes
 // the type of its initializer when exprType knows it. A class inside the
 // body declares its fields in its own body, and each of its methods
-// declares its parameters in that method.
+// declares its parameters in that method. A record declares its
+// components, and an enum and an interface declare their fields.
 func (ex *extractor) bodyEnv(fields *goextract.TypeEnv, typeName string, decl *tree_sitter.Node) *goextract.TypeEnv {
 	env := goextract.NewTypeEnv(fields)
 	env.Declare("this", typeName)
@@ -98,14 +99,14 @@ func (ex *extractor) bodyEnv(fields *goextract.TypeEnv, typeName string, decl *t
 					ex.declarePatternNames(env, label, uint32(n.EndByte()))
 				}
 			}
-		case "method_declaration", "constructor_declaration":
+		case "method_declaration", "constructor_declaration", "record_declaration":
 			for _, p := range collectParams(n, ex.src) {
 				env.DeclareIn(p.Name, p.Type, uint32(n.StartByte()), uint32(n.EndByte()))
 			}
-		case "class_body":
+		case "class_body", "interface_body", "enum_body_declarations":
 			for i := uint(0); i < n.NamedChildCount(); i++ {
 				f := n.NamedChild(i)
-				if f.Kind() != "field_declaration" {
+				if f.Kind() != "field_declaration" && f.Kind() != "constant_declaration" {
 					continue
 				}
 				typ := ""

@@ -59,7 +59,7 @@ func (ex *extractor) exportedType(d *tree_sitter.Node) (typ, module string) {
 			return typ, target
 		}
 		return "", ""
-	case name == nil && written != nil && !plainTypeKinds[written.Kind()]:
+	case name == nil && written != nil && !plainTypeKinds[readonlyOperand(written).Kind()]:
 		return "", ""
 	case name != nil:
 		local := name.Utf8Text(ex.src)
@@ -84,6 +84,15 @@ func (ex *extractor) exportedType(d *tree_sitter.Node) (typ, module string) {
 var plainTypeKinds = map[string]bool{
 	"predefined_type": true, "literal_type": true, "union_type": true, "intersection_type": true,
 	"tuple_type": true, "array_type": true, "parenthesized_type": true,
+}
+
+// readonlyOperand returns the type that the readonly type t wraps, or t
+// for each other type.
+func readonlyOperand(t *tree_sitter.Node) *tree_sitter.Node {
+	if t.Kind() == "readonly_type" && t.NamedChildCount() > 0 {
+		return t.NamedChild(0)
+	}
+	return t
 }
 
 // headType returns the name node of the head type of the type or

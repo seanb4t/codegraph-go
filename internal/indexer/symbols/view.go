@@ -23,6 +23,9 @@ func (v View) CandidatesIn(moduleKey, name string) []Candidate {
 	return v.d.candidates[moduleKey][name]
 }
 
+// HasModule reports whether moduleKey holds a declaration.
+func (v View) HasModule(moduleKey string) bool { return len(v.d.candidates[moduleKey]) > 0 }
+
 // TypeIn returns the type named name in moduleKey: a struct, interface or
 // type alias, chosen by Pick when there are several.
 func (v View) TypeIn(moduleKey, name string) (Candidate, bool) {
