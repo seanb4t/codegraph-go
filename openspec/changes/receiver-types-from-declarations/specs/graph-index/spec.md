@@ -122,7 +122,7 @@ A receiver with more than 32 fields in its chain, or with a form longer than 512
 
 ### Requirement: A recorded type resolves only where its node says
 
-For the receiver of a call, the indexer SHALL look for the recorded type of a field or a variable only in the module that its node records. A Go, TypeScript or JavaScript type with a qualifier SHALL resolve only in the module that its qualifier imports. A Java type whose qualifier names no type in reach of the file SHALL resolve only in the package of that name. A variable with more than one declaration in its module SHALL resolve as a read of that name resolves.
+For the receiver of a call, the recorded type of a field or a variable SHALL resolve only in the module that its node records. In Go, TypeScript and JavaScript, a type that the calling file writes with a qualifier SHALL resolve only in the module that the qualifier imports there. A Java type whose qualifier names no type in reach of the file SHALL resolve only in the package of that name. A variable with more than one declaration in its module SHALL resolve as a read of that name resolves.
 
 #### Scenario: A library type beside a type of the same name
 
@@ -169,6 +169,11 @@ For the receiver of a call, the indexer SHALL look for the recorded type of a fi
 - **WHEN** the packages `p` and `q` each declare a class `Remote` with the method `run`, and a class of `p` calls `qualified.run()` through its field `q.Remote qualified`
 - **THEN** the call's edge targets `Remote.run()` of `q`, and no edge targets `Remote.run()` of `p`
 
+#### Scenario: A Java type that the file imports from a package outside the index
+
+- **WHEN** a class of the package `p` imports `org.slf4j.Logger`, the index holds no such package, `p` declares its own class `Logger` with the method `info`, and the class calls `log.info(1)` through its field `Logger log`
+- **THEN** the call has no edge to `Logger.info` of `p`
+
 ### Requirement: A field that a supertype supplies counts for a receiver
 
 For the receiver of a call, a field that an embedded Go struct promotes SHALL count as a field of the outer struct. This holds when the outer struct has a name and writes the embedded struct as a name with no tag and no type argument. In TypeScript, JavaScript and Java, a field that a superclass declares and that the subclass can reach SHALL count as a field of the subclass.
@@ -190,7 +195,7 @@ For the receiver of a call, a field that an embedded Go struct promotes SHALL co
 
 ### Requirement: A local name hides a variable of the module
 
-For the receiver of a call, a name that the function or a scope around it inside the module declares SHALL NOT resolve as a variable of the module or as a field. In Go, that includes a named result, the name of a type switch, a name of a `select` case and a local constant. In TypeScript and JavaScript, that includes each name of a pattern. In Java, that includes a pattern variable and a parameter or a field of a class inside a method. A Go named result SHALL give its written type.
+For the receiver of a call, a name that the function or a scope around it inside the module declares SHALL NOT resolve as a variable of the module or as a field. In Go, that includes a named result, the name of a type switch, a name of a `select` case and a local constant. In TypeScript and JavaScript, that includes each name of a pattern. In Java, that includes a pattern variable and a parameter or a field of a type inside a method. A Go named result SHALL give its written type.
 
 #### Scenario: The name of a Go type switch
 
@@ -222,6 +227,16 @@ For the receiver of a call, a name that the function or a scope around it inside
 - **WHEN** a TypeScript file imports the variable `typed` from a module that also exports a class `Decoy` with the method `bump`, and a function `inner` inside `function outer(typed)` calls `typed.bump(1)`
 - **THEN** no edge from that call targets `Decoy.bump`
 
+#### Scenario: A name of a pattern under a TypeScript rest parameter
+
+- **WHEN** a TypeScript module declares `const typed: Counter`, and `function local(...[typed]: any[])` calls `typed.bump(1)`
+- **THEN** no edge from that call targets `Counter.bump`
+
+#### Scenario: A field of a Java record, enum or interface inside a method
+
+- **WHEN** a Java class `Base` declares `protected Counter c`, and a method of a subclass declares `record In(Other c)` whose method calls `c.bump(1)`
+- **THEN** the call's edge targets `Other.bump(int)`, and no edge targets `Counter.bump(int)`. The same holds for a field `Other c` of an enum and of an interface inside the method
+
 #### Scenario: A TypeScript class that a function around the call declares
 
 - **WHEN** a TypeScript function declares the class `Local` with the static method `bump`, and a function inside it calls `Local.bump(1)`
@@ -239,7 +254,7 @@ For the receiver of a call, a name that the function or a scope around it inside
 
 ### Requirement: A field or a variable records its type as data
 
-In Go, TypeScript, JavaScript and Java, the node of a field and the node of a variable or a constant of a module SHALL record the type of the declaration as written, unless a requirement of this capability gives it none. The node SHALL also record the module where the indexer looks for that type: the module of the import for a type that an import of an indexed module binds by name, and the module of the declaring file for each other type. The recorded type SHALL NOT change the id of the node.
+In Go, TypeScript, JavaScript and Java, the node of a field and the node of a variable or a constant of a module SHALL record the type of the declaration as written, unless a requirement of this capability gives it none. The node SHALL also record the module of that type: the module that an import of the declaring file gives the name or the qualifier of the type, and the module of the declaring file with no such import. The recorded type SHALL NOT change the id of the node.
 
 #### Scenario: A Go field with a pointer type
 
@@ -268,7 +283,7 @@ In Go, TypeScript, JavaScript and Java, the node of a field and the node of a va
 
 ### Requirement: A variable with no written type records the type of its initializer
 
-A variable or a field with no written type SHALL record the type of its initializer for these initializers only: a Go composite literal, the address of one, a Go `new` call whose one argument is a name, read as a type, and a `new` expression in TypeScript and JavaScript. Each other initializer SHALL record no type.
+A variable or a field with no written type SHALL record the type of its initializer for these initializers only: a Go composite literal, the address of one, a Go `new` call with one argument, read as a type, and a `new` expression in TypeScript and JavaScript. Each other initializer SHALL record no type.
 
 #### Scenario: A Go variable with an initializer
 
@@ -307,7 +322,7 @@ A variable or a field with no written type SHALL record the type of its initiali
 
 ### Requirement: A written type that can mislead records nothing
 
-A declaration SHALL record no type and no module when its type text is longer than 512 bytes, or when the qualifier of its Go or TypeScript type names no import of the declaring file. In Java, the qualifier of a type counts as its package. A TypeScript type SHALL also record none when it has no type name at its head and is no predefined type, literal type, union, intersection, tuple, array or type in parentheses. A call through such a declaration SHALL NOT resolve through a recorded type.
+A declaration SHALL record no type and no module when its type text is longer than 512 bytes, or when the qualifier of its Go or TypeScript type gets no module from an import of its file. In Java, the qualifier of a type counts as its package. A TypeScript type SHALL also record none when it has no type name at its head and is no predefined type, literal type, union, intersection, tuple, array or type in parentheses. A call through such a declaration SHALL NOT resolve through a recorded type.
 
 #### Scenario: A type text past the limit
 
@@ -333,6 +348,11 @@ A declaration SHALL record no type and no module when its type text is longer th
 
 - **WHEN** a TypeScript class declares the fields `handler: (n: number) => void` and `frozen: readonly Counter[]`
 - **THEN** the node of `handler` records no type and no module, and the node of `frozen` records the type `readonly Counter[]`
+
+#### Scenario: A TypeScript readonly array of a predefined type
+
+- **WHEN** a TypeScript class declares the field `names: readonly string[]`
+- **THEN** the node of `names` records the type `readonly string[]`, as the node of a field `string[]` records its type
 
 #### Scenario: A TypeScript indexed access type
 
@@ -540,3 +560,13 @@ After a sync, the call edges and the references edges that come from a receiver 
 
 - **WHEN** a TypeScript call `d.set.inc(1)` has its edge to `Base.inc` through the field `set: Set1` of another module, and a sync removes `export` from the class `Set1`
 - **THEN** the call has no call edge, as in a fresh index
+
+#### Scenario: The embedded struct that gives a field moves to another package
+
+- **WHEN** a call `d.Set.Inc(1)` has its edge to `Set.Inc` of the package `b`, because `DB` embeds `b.Base` with the field `Set *Set`, and a sync changes `DB` to embed `c.Base` of a package `c` with the same declarations
+- **THEN** the call has its edge to `Set.Inc` of `c`, as in a fresh index
+
+#### Scenario: The superclass that gives a field moves to another module
+
+- **WHEN** a TypeScript call `d.set.inc(1)` has its edge to `Set1.inc` of the module `b`, because `DB` extends `Base` of `b`, and a sync changes the import of `Base` to a module `c` with the same declarations
+- **THEN** the call has its edge to `Set1.inc` of `c`, as in a fresh index

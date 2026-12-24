@@ -70,9 +70,11 @@ Some declarations record no type and no module, because the text can name the wr
 
 The head type of a Go slice, array, map, channel or pointer is its element type, and the qualifier of that type decides the module. In Java, the qualifier of a type is read as its package, so a type that a class qualifies records a module that holds no type. The head type of a TypeScript `readonly T[]` is `T`.
 
-The recorded module is the module of an import only for a name that the import binds and whose module the index holds. A type from a Java wildcard import, from a Go dot import or from a package outside the index records the module of the declaring file. A lookup there finds no such type, so the call stays unresolved.
+In Go and Java, the recorded module is the module of the import that binds the qualifier or the name, also when the index does not hold that module. In TypeScript and JavaScript, only an import that resolves to a module of the repository gives a module. So a name from a package outside the repository records the module of the declaring file, and a qualifier from such a package records no type. A type from a Java wildcard import or from a Go dot import records the module of the declaring file. A lookup there finds no such type, so the call stays unresolved.
 
-Pass 1 does not check that the argument of a Go `new` is a type. `new(start)` with a constant `start` records `*start`, and no type has that name.
+A `readonly` array or tuple in TypeScript counts as the array or the tuple that it wraps.
+
+Pass 1 reads the one argument of a Go `new` as a type and does not check it. `new(start)` with a constant `start` records `*start`, and no type has that name. `new(map[string]int)` records `*map[string]int`, which names no owner (D5).
 
 ### D3: Fields of a Go struct with no name
 
@@ -167,6 +169,10 @@ The lookup of a variable takes no method: a method needs a receiver, so the name
 
 In Go, TypeScript and JavaScript, the qualifier of a type decides in `findType`. A qualifier that an import names gives the only module of the type. A qualifier that no import names gives no type: the extractor has no module for a TypeScript namespace, and D2 records no type for such a qualifier. In Java, a qualifier can be a class around the type or a package. A type in reach of the file wins, as in the language: when the first part of the qualifier names a type that the file declares or imports, or a type of its package, the lookup stays as it is. Each other qualifier is a package, and it gives the only module.
 
+An import that binds the simple name of a type decides in the same way in Java, TypeScript and JavaScript: when its module does not hold the type, the name gives no type. The module of the calling file does not answer for it. One case keeps the lookup as it was: the Java import of a class inside a class or an enum, whose target is a declaration of a package that the index holds and no package.
+
+The type that a call returns has its qualifier from the file of the callee. `findType` reads that qualifier through the imports of the calling file, because the resolver does not hold the imports of another file. A Go file of an external test package can also name the package of its directory. With no such import, the result gives no type.
+
 For `this.f`, pass 1 reads the type of `f` from the fields of the class. The lookup starts above the scope that declares `this` (`TypeEnv.LookupAbove`), so a parameter or a local with the name of the field does not answer for it.
 
 A step that names an embedded Go struct has no field node. The fill reads the node of that struct in its place, and the call gets a references edge to it (D6).
@@ -216,7 +222,7 @@ A method is an owner fact too, by its id and with the name of its type. A method
 
 The store index gets two maps for the second set: from the head type name of a recorded type to the ids of the data nodes that record it, and from a type to its stored subtypes. A match is by name, so it can bring in a file that does not need it. That costs one more extraction and changes no edge.
 
-More rules keep a sync equal to a fresh index. The owner pass runs for each wave too, because a file of a wave can gain a supertype that it waited on. The name of each affected type also selects the files that wait on that name, because a step of a Go receiver can name an embedded struct, also one that a struct between them embeds. A file that reads an affected type as an embedded struct is a dependent. The owner facts of a TypeScript or JavaScript file hold which of its types carry no export, because only an exported type of another module answers for a recorded type.
+More rules keep a sync equal to a fresh index. The owner pass runs for each wave too, because a file of a wave can gain a supertype that it waited on. The name of each affected type also selects the files that wait on that name, because a step of a Go receiver can name an embedded struct, also one that a struct between them embeds. A file that reads an affected type as an embedded struct is a dependent. The owner facts of a TypeScript or JavaScript file hold which of its types carry no export, because only an exported type of another module answers for a recorded type. The owner facts hold each supertype with the module that the file names for it: the module of a qualifier or of an import that binds the name, and the package of the file in Go. A supertype that the file names with no module, or through a module that holds no type of that name, is equal in each module.
 
 The method pass of the sync (`methodDependents`) compares the supertypes of a class by module and name. It selects the callers of a method when a class above the receiver gains or loses the method or a supertype. The owner pass adds what a recorded type needs on top of it.
 
@@ -306,3 +312,5 @@ A rollback is a revert of the pull request. The revert raises the revision again
 - A field that a Go struct promotes when the declaration embeds it with a tag or with type arguments, such as ``Base `json:"base"` `` or `Base[int]`. Such a declaration gives no embeds edge today.
 - A call from another file through a field whose type comes from a Java wildcard import or a Go dot import. The node records the module of the declaring file (D2).
 - A TypeScript type that a namespace of the file qualifies, such as `NS.Counter` with `namespace NS`. The qualifier names no import, so the type resolves to nothing (D5).
+- A call on the result of a call whose return type has a qualifier that the calling file does not import. The result gives no type (D5).
+- A Java enum and a Java record. The index holds no node for them, so a field of such a type gives no owner.
