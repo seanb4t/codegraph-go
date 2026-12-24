@@ -35,10 +35,10 @@ import (
 //   - a file that refers to a field of an affected type, or whose
 //     receiver names an affected type as an embedded struct
 //   - a file with an unresolved name that is the name of a field of such
-//     a path, of a field of an affected type or of a supertype of such a
-//     path, because that field or embedded struct can now resolve it: a
-//     new class between a reader and a field brings the field into reach
-//     and declares none
+//     a path, of a field of an affected type or of an affected type,
+//     because that field or embedded struct can now resolve it: a new
+//     class between a reader and a field brings the field into reach and
+//     declares none
 //   - a file that refers to a field or a variable whose recorded type
 //     names an affected type, or a stored subtype of one, because a call
 //     through it looks for its method on that type
@@ -140,6 +140,9 @@ func ownerDependents(idx *storeIndex, results []goextract.FileResult, paths []st
 		}
 	}
 	for id := range types {
+		// A step of a Go receiver can name an affected type as an
+		// embedded struct, also one that a struct between them embeds.
+		fieldNames[idx.className[id]] = true
 		for _, p := range idx.readers[id] {
 			add(p)
 		}
@@ -196,26 +199,44 @@ type ownerFact struct{ name, visibility string }
 // ownerFacts are the facts of one file that the owner chains of other
 // files depend on: its types, the names of their supertypes, its fields
 // by id, and its methods by id, each with the name of its type. Only the
-// languages of resolve.TracksOwners count.
+// languages of resolve.TracksOwners count. hidden holds the types of a
+// TypeScript or JavaScript file that carry no export, and esm tells
+// whether a JavaScript file exports a declaration: both decide whether
+// another file reaches a type (symbols.Reachable).
 type ownerFacts struct {
 	types, supers map[string]bool
 	fields        map[string]ownerFact
 	methods       map[string]string
+	hidden        map[string]bool
+	esm           bool
 }
 
 // equal reports whether a and b hold the same types, supertypes and
-// fields. It does not compare the methods.
+// fields, and the same types in reach of another file. It does not
+// compare the methods.
 func (a ownerFacts) equal(b ownerFacts) bool {
-	return maps.Equal(a.types, b.types) && maps.Equal(a.supers, b.supers) && maps.Equal(a.fields, b.fields)
+	return maps.Equal(a.types, b.types) && maps.Equal(a.supers, b.supers) && maps.Equal(a.fields, b.fields) &&
+		maps.Equal(a.hidden, b.hidden) && a.esm == b.esm
 }
 
 func (f *ownerFacts) add(n *schema.Node) {
 	if !resolve.TracksOwners(n.Language) {
 		return
 	}
+	modules := false
+	switch n.Language {
+	case "typescript", "tsx":
+		modules = true
+	case "javascript":
+		modules = true
+		f.esm = f.esm || n.IsExported
+	}
 	switch {
 	case symbols.IsTypeKind(n.Kind):
 		f.types[n.Name] = true
+		if modules && !n.IsExported {
+			f.hidden[n.Name] = true
+		}
 	case n.Kind == goextract.KindField:
 		f.fields[n.Id] = ownerFact{n.Name, n.Visibility}
 	case n.Kind == goextract.KindMethod:
@@ -251,7 +272,7 @@ func knownTypeNames(idx *storeIndex, results []goextract.FileResult) (map[string
 }
 
 func emptyOwnerFacts() ownerFacts {
-	return ownerFacts{types: map[string]bool{}, supers: map[string]bool{}, fields: map[string]ownerFact{}, methods: map[string]string{}}
+	return ownerFacts{types: map[string]bool{}, supers: map[string]bool{}, fields: map[string]ownerFact{}, methods: map[string]string{}, hidden: map[string]bool{}}
 }
 
 // newOwnerFacts returns the owner facts of a new extraction result. A

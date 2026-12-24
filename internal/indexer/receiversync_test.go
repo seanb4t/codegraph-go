@@ -471,6 +471,69 @@ func TestReceiverDeclarationSyncEquivalence(t *testing.T) {
 					check: callsOnly(javaCaller)},
 			},
 		},
+		{
+			scenario: "the struct that the type of a field embeds moves to another package",
+			files: map[string]string{
+				"use.go":    use,
+				"types.go":  pkg + "type DB struct{ set *Set }\n",
+				"set.go":    pkg + "import \"example.com/syncfixture/b\"\n\ntype Set struct{ b.Base }\n",
+				"b/base.go": "package b\n\ntype Base struct{}\n\nfunc (b *Base) Inc(n int) {}\n",
+				"c/base.go": "package c\n\ntype Base struct{}\n\nfunc (b *Base) Inc(n int) {}\n",
+			},
+			steps: []inheritStep{
+				{name: "Set embeds c.Base", files: map[string]*string{"set.go": text(pkg + "import \"example.com/syncfixture/c\"\n\ntype Set struct{ c.Base }\n")},
+					check: callsOnly(caller, "c/base.go Base.Inc")},
+				{name: "Set embeds b.Base", files: map[string]*string{"set.go": text(pkg + "import \"example.com/syncfixture/b\"\n\ntype Set struct{ b.Base }\n")},
+					check: callsOnly(caller, "b/base.go Base.Inc")},
+			},
+		},
+		{
+			scenario: "a struct gains the embedded struct that a receiver names through a struct between them",
+			files: map[string]string{
+				"use.go":  pkg + "func use(d *DB) { d.Base.set.Inc(1) }\n",
+				"set.go":  pkg + set,
+				"base.go": pkg + "type Base struct{ set *Set }\n",
+				"mid.go":  pkg + "type Mid struct{ Base }\n",
+				"db.go":   pkg + "type DB struct{}\n",
+			},
+			steps: []inheritStep{
+				{name: "DB embeds Mid", files: map[string]*string{"db.go": text(pkg + "type DB struct{ Mid }\n")},
+					check: callsOnly(caller, "set.go Set.Inc")},
+				{name: "DB drops Mid", files: map[string]*string{"db.go": text(pkg + "type DB struct{}\n")},
+					check: callsOnly(caller)},
+			},
+		},
+		{
+			scenario: "a struct above the embedded struct that a receiver names drops the struct with the method",
+			files: map[string]string{
+				"use.go":  pkg + "func use(d *DB) { d.Base.Inc(1) }\n",
+				"db.go":   pkg + "type DB struct{ Base }\n",
+				"base.go": pkg + "type Base struct{ Mid }\n",
+				"mid.go":  pkg + "type Mid struct{ Root }\n",
+				"root.go": pkg + "type Root struct{}\n\nfunc (r *Root) Inc(n int) {}\n",
+			},
+			steps: []inheritStep{
+				{name: "Mid drops Root", files: map[string]*string{"mid.go": text(pkg + "type Mid struct{}\n")},
+					check: callsOnly(caller)},
+				{name: "Mid embeds Root", files: map[string]*string{"mid.go": text(pkg + "type Mid struct{ Root }\n")},
+					check: callsOnly(caller, "root.go Root.Inc")},
+			},
+		},
+		{
+			scenario: "the type of a field loses its export",
+			files: map[string]string{
+				"src/use.ts":  tsUse,
+				"src/db.ts":   tsDB,
+				"src/set.ts":  "import { Base } from \"./base\";\nexport class Set1 extends Base {}\n",
+				"src/base.ts": "export class Base { inc(n: number) {} }\n",
+			},
+			steps: []inheritStep{
+				{name: "Set1 loses its export", files: map[string]*string{"src/set.ts": text("import { Base } from \"./base\";\nclass Set1 extends Base {}\n")},
+					check: callsOnly(tsCaller)},
+				{name: "Set1 is exported again", files: map[string]*string{"src/set.ts": text("import { Base } from \"./base\";\nexport class Set1 extends Base {}\n")},
+					check: callsOnly(tsCaller, "src/base.ts Base.inc")},
+			},
+		},
 	}
 	for _, c := range cases {
 		t.Run(c.scenario, func(t *testing.T) {
