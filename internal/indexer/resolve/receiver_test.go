@@ -94,6 +94,8 @@ func TestFillReceiver(t *testing.T) {
 	dbMu := w.field(db, "mu", "", "")
 	dbMuVersions := w.member(dbMu, &schema.Node{Kind: goextract.KindField, Name: "versions", DeclaredType: "*Set", DeclaredTypeModule: "m"})
 	dbGhost := w.field(db, "ghost", "*Phantom", "m/other")
+	dbList := w.field(db, "list", "[]*Set", "m")
+	dbByName := w.field(db, "byName", "map[string]*Set", "m")
 	base := w.typ("m", "base.go", "go", "Base")
 	baseShared := w.field(base, "shared", "*Set", "m")
 	w.extends(db, base)
@@ -126,6 +128,7 @@ func TestFillReceiver(t *testing.T) {
 	tsHolder := w.typ("src/holder", "src/holder.ts", "typescript", "Holder")
 	tsTyped := w.field(tsHolder, "typed", "Counter", "src/holder")
 	tsLoose := w.field(tsHolder, "loose", "", "")
+	tsMaybe := w.field(tsHolder, "maybe", "Counter | null", "src/holder")
 	tsVar := w.variable("src/vars", "src/vars.ts", "typescript", "typed", "Counter", "src/holder")
 	// Java, package p.
 	jCounter := w.typ("p", "p/Counter.java", "java", "Counter")
@@ -217,6 +220,12 @@ func TestFillReceiver(t *testing.T) {
 			want{ok: true, typ: "*manifest.Set", module: "m/manifest", read: []string{pkgVersions}, method: "Inc", target: manifestInc}},
 		{"a recorded type whose name is also a type of the calling module", toolFile, "", member("*db.DB", "mu"),
 			want{ok: true, typ: "sync.Mutex", module: "sync", read: []string{pkgMu}, method: "Lock", methodModule: "sync", methodWait: "Mutex"}},
+		{"a field whose type is a slice", goFile, "", member("*DB", "list"),
+			want{ok: true, typ: "[]*Set", module: "m", read: []string{dbList}, method: "Inc"}},
+		{"a field of a field whose type is a map", goFile, "", member(member("*DB", "byName"), "x"),
+			want{read: []string{dbByName}}},
+		{"a field whose type is a union", tsFile, "", member(variable("Holder", "Holder"), "maybe"),
+			want{ok: true, typ: "Counter | null", module: "src/holder", read: []string{tsMaybe}, method: "bump"}},
 		{"a recorded type with no such method", goFile, "", member("*DB", "set"),
 			want{ok: true, typ: "*Set", module: "m", read: []string{dbSet}, method: "Missing", methodModule: "m", methodWait: "Missing"}},
 

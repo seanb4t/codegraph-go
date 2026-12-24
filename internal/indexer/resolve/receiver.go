@@ -2,6 +2,7 @@ package resolve
 
 import (
 	"slices"
+	"strings"
 
 	"github.com/seanb4t/codegraph-go/internal/indexer/goextract"
 	"github.com/seanb4t/codegraph-go/internal/indexer/symbols"
@@ -20,6 +21,8 @@ type receiverFill struct {
 	// is, or "" for a type that the calling file writes.
 	module   string
 	recorded bool
+	// file is the file of the node that recorded typ, or "".
+	file string
 	// ownerID is the node that holds the members of the value when no
 	// type text names it: the type that a name gave, a struct that a Go
 	// struct embeds, or a field whose type is a struct with no name.
@@ -133,9 +136,9 @@ func (rs *resolver) fillVar(r goextract.FileResult, ref goextract.UnresolvedRef,
 
 // fillMember reads the field name of the value owner.
 func (rs *resolver) fillMember(r goextract.FileResult, ref goextract.UnresolvedRef, owner receiverFill, name string) receiverFill {
-	ownerID, module, ok := rs.fillOwner(r, ref, owner)
+	ownerID, module, missing, ok := rs.fillOwner(r, ref, owner)
 	if !ok {
-		return receiverFill{read: owner.read, waitModule: module, waitName: baseTypeName(owner.typ)}
+		return receiverFill{read: owner.read, waitModule: module, waitName: missing}
 	}
 	if n := rs.fieldOf(r.Language, ownerID, name); n != nil {
 		return rs.fromNode(n, owner.read)
@@ -159,20 +162,65 @@ func (rs *resolver) fillMember(r goextract.FileResult, ref goextract.UnresolvedR
 
 // fillOwner returns the node that holds the members of the value f, and
 // the module of that node. When the type of f names no node, it returns
-// false and the module where the type is missing.
-func (rs *resolver) fillOwner(r goextract.FileResult, ref goextract.UnresolvedRef, f receiverFill) (id, module string, ok bool) {
+// false, the module where the type is missing and the name of the type.
+// The name is "" for a type whose values have no member, such as a slice.
+func (rs *resolver) fillOwner(r goextract.FileResult, ref goextract.UnresolvedRef, f receiverFill) (id, module, missing string, ok bool) {
 	switch {
 	case f.ownerID != "":
 		if n := rs.view.Node(f.ownerID); n != nil {
 			module = rs.view.ModuleOf(n.FilePath)
 		}
-		return f.ownerID, module, true
+		return f.ownerID, module, "", true
+	case !namesOneType(f.typ):
+		return "", "", "", false
 	case f.recorded:
-		c, ok := rs.typeIn(r, f.module, baseTypeName(f.typ))
-		return c.ID, f.module, ok
+		c, ok := rs.recordedType(r, f.module, baseTypeName(f.typ), f.file)
+		return c.ID, f.module, baseTypeName(f.typ), ok
 	}
 	c, module, ok := rs.findType(r, "", f.typ, f.module, ref.Line, ref.Col)
-	return c.ID, module, ok
+	return c.ID, module, baseTypeName(f.typ), ok
+}
+
+// recordedType finds the type name that a node of file recorded in
+// module. A type that the module does not give to another file still
+// counts when file is of that module and declares the type at its top
+// level, because the declaration of the node sees that type.
+func (rs *resolver) recordedType(r goextract.FileResult, module, name, file string) (symbols.Candidate, bool) {
+	if c, ok := rs.typeIn(r, module, name); ok {
+		return c, true
+	}
+	if file == "" || rs.view.ModuleOf(file) != module {
+		return symbols.Candidate{}, false
+	}
+	var local []symbols.Candidate
+	for _, id := range rs.view.TypesNamed(name) {
+		if n := rs.view.Node(id); n != nil && n.FilePath == file && !n.Nested {
+			local = append(local, symbols.CandidateOf(n))
+		}
+	}
+	if len(local) == 0 {
+		return symbols.Candidate{}, false
+	}
+	winner := symbols.Pick(local)
+	i := slices.IndexFunc(local, func(c symbols.Candidate) bool { return c.ID == winner })
+	if i < 0 {
+		return symbols.Candidate{}, false
+	}
+	return local[i], true
+}
+
+// namesOneType reports whether the recorded type text typ names one type
+// whose members a value of typ has. A slice, an array, a map, a channel,
+// a function, a tuple, a union and an intersection do not: their values
+// have none of the members of a type that the text holds.
+func namesOneType(typ string) bool {
+	t := strings.TrimLeft(strings.TrimSpace(typ), "*&")
+	for _, prefix := range []string{"[", "map[", "chan ", "<-chan ", "func(", "("} {
+		if strings.HasPrefix(t, prefix) {
+			return false
+		}
+	}
+	return !strings.HasSuffix(t, "[]") && !strings.ContainsAny(t, "|&")
 }
 
 // fieldOf returns the field name of ownerID, or of the nearest supertype
@@ -209,7 +257,7 @@ func (rs *resolver) fromNode(n *schema.Node, read []string) receiverFill {
 	read = append(slices.Clip(read), n.Id)
 	switch {
 	case n.DeclaredType != "":
-		return receiverFill{typ: n.DeclaredType, module: n.DeclaredTypeModule, recorded: true, read: read, ok: true}
+		return receiverFill{typ: n.DeclaredType, module: n.DeclaredTypeModule, file: n.FilePath, recorded: true, read: read, ok: true}
 	case n.Kind == goextract.KindField && rs.view.HasMembers(n.Id):
 		return receiverFill{ownerID: n.Id, read: read, ok: true}
 	}
@@ -219,9 +267,9 @@ func (rs *resolver) fromNode(n *schema.Node, read []string) receiverFill {
 // methodOn decides the call ref on a receiver with the value f. A type
 // that f names and that the index does not hold is the name to wait on.
 func (rs *resolver) methodOn(r goextract.FileResult, ref goextract.UnresolvedRef, f receiverFill, argTypes []string) callOutcome {
-	ownerID, module, ok := rs.fillOwner(r, ref, f)
+	ownerID, module, missing, ok := rs.fillOwner(r, ref, f)
 	if !ok {
-		return waitOn(module, baseTypeName(f.typ))
+		return waitOn(module, missing)
 	}
 	return rs.choose(r, ref, rs.membersOf(r.Language, ownerID, ref.Name), argTypes, module)
 }
