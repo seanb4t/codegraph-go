@@ -35,7 +35,7 @@
 
 ## 6. Documents, corpora and integration
 
-- [ ] 6.1 Change the rows of Go, TypeScript, JavaScript and Java in `internal/indexer/capability/matrix.go` and in `docs/LANGUAGE-CAPABILITY-MATRIX.md`: the new receiver forms, and the limits of the section `Not covered` of the design. Verify with `mise exec -- go test -count=1 -run TestMatrix ./internal/indexer/capability/`. Covers: none
+- [x] 6.1 Change the rows of Go, TypeScript, JavaScript and Java in `internal/indexer/capability/matrix.go` and in `docs/LANGUAGE-CAPABILITY-MATRIX.md`: the new receiver forms, and the limits of the section `Not covered` of the design. Verify with `mise exec -- go test -count=1 -run TestMatrix ./internal/indexer/capability/`. Covers: none
 - [ ] 6.2 Run `task corpora:measure`, and put the nodes, the edges, the index size and the time of a full index of each corpus before and after into the pull request description. Verify with `mise exec -- task corpora:verify`. Covers: none
 - [ ] 6.3 Regenerate the CLI reference. Verify with `mise exec -- task docs:cli:drift`. Covers: none
 - [ ] 6.4 Run `task indexer:revision` after the last edit of a file under `internal/indexer`, and commit the record. Verify with `mise exec -- task indexer:revision:drift`. Covers: none

@@ -47,7 +47,7 @@ Alternatives:
 | Go | variable and constant (`emitConstVarSpec`) | the `type` child of the spec | a composite literal, the address of one, `new(T)`, with one value for each name |
 | TypeScript, JavaScript | field (`emitField`) | the type annotation, through `annotationType` | a `new` expression |
 | TypeScript, JavaScript | variable and constant (`emitDataNode`) | the type annotation of the declarator | a `new` expression |
-| Java | field (`emitField`) | the `type` child of the declaration | none: a Java field always has a written type |
+| Java | field and constant of an interface (`emitField`) | the `type` child of the declaration | none: a Java field always has a written type |
 
 Pass 1 tests the syntax kind of the initializer before it asks for a type. Only these kinds count:
 
@@ -252,7 +252,6 @@ A rollback is a revert of the pull request. The revert raises the revision again
 
 - A constructor parameter property of TypeScript, such as `constructor(private x: T)`. It has no node today.
 - An element of a field that another file declares, such as `x.items[0].m()`.
-- A field of an interface constant declaration in Java.
 - A generic field type whose method depends on the type argument.
 - A variable that a function body shadows with a local of no known type: the local wins, and the call stays unresolved, as today.
 - A receiver whose type the calling file writes, such as a parameter. This change adds no sync rule for it.

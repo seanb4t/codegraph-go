@@ -84,6 +84,20 @@ type CapabilityEntry struct {
 	Gaps       []string
 }
 
+// The gaps of a call through a field or a variable that more than one
+// language shares.
+const (
+	gapReceiverContainer   = "A recorded type that is a slice, an array, a map, a channel, a function, a tuple, a union such as `Counter | null` or an intersection names no owner. So a call through an element of a field of another file, such as `x.items[0].m()`, stays unresolved."
+	gapReceiverGeneric     = "A method that depends on the type argument of a generic field type does not resolve through the field."
+	gapReceiverLimit       = "A receiver with more fields in its chain than `goextract.MaxReceiverSteps`, or with a longer form than `goextract.MaxReceiverFormLen`, gets no receiver path. Only the types that the calling file knows resolve it."
+	gapReceiverAccess      = "A read or a write of a field through a field of another file, such as `d.set.count = 1`, does not use the recorded type. Only a call does."
+	gapReceiverSync        = "The sync rules for a recorded type follow a field and a variable. They do not follow a receiver whose type the calling file writes, such as a parameter."
+	gapReceiverShadow      = "A local with no known type that shadows a variable of the module wins. A method call on it stays unresolved."
+	gapReceiverNamedImport = "When the module of a named import also declares a callable with the name of the method, a call on the imported name resolves to that callable."
+	gapReceiverTyped       = "A method call through a class field or through a variable that another file declares resolves through the type that the declaration records. That type is the type annotation, or the class of a `new` expression."
+	gapParameterProperty   = "A constructor parameter property, such as `constructor(private x: T)`, declares no field."
+)
+
 // matrix is the package-level D-11 capability descriptor, keyed by the
 // same language ID the LanguageSpec registry (internal/indexer/languages.go)
 // uses. Populated from 05-04 (Java), 05-05 (C#), 05-06 (Python), 05-07
@@ -99,8 +113,15 @@ var matrix = map[string]CapabilityEntry{
 		Routing:    CoverageFull,
 		Gaps: []string{
 			"The value of a composite-literal element is not recorded as a read. A keyed element still records its write to the field.",
-			"The type of a field is known only in the file that declares its struct. A method call through a field of a struct from another file of the package stays unresolved.",
-			"A package variable has no type in the index. A method call on a package variable stays unresolved.",
+			"A method call through a field of a struct or through a package variable resolves through the type that the declaration records, also from another file or another package of the module. A field that an embedded struct declares resolves the same way.",
+			"A variable or a constant records its written type, or the type of a composite literal, of the address of one, or of `new(T)`. With another initializer, such as a call, it records no type, and a method call on it stays unresolved.",
+			"In a declaration such as `left, right struct{ ... }`, only the first name gives its fields to a call from another file. A struct with no name below the depth `maxNestedFieldDepth` gives none.",
+			gapReceiverContainer,
+			gapReceiverGeneric,
+			gapReceiverShadow,
+			gapReceiverAccess,
+			gapReceiverLimit,
+			gapReceiverSync,
 		},
 	},
 
@@ -118,7 +139,13 @@ var matrix = map[string]CapabilityEntry{
 		Gaps: []string{
 			"A bare name that is not a local, a parameter or a field of the enclosing class resolves as a read through `this` does. Inside an anonymous or local class, the receiver is the enclosing named class. A method of the class with the same name as the field stops this lookup.",
 			"Record components and enum constants declare no field. Case `java/records-and-enums` records what the graph emits.",
-			"A call through a parameter, a local or a field resolves through the declared type of that name. A static import of a method from another package does not resolve.",
+			"A call through a parameter, a local or a field resolves through the declared type of that name. The field can be one that another file declares, a static field such as `Holder.shared`, a constant of an interface, or a field of a superclass. A static import of a method from another package does not resolve.",
+			"A pattern variable of `instanceof` or of `switch` has no type, so a method call on it stays unresolved.",
+			gapReceiverContainer,
+			gapReceiverGeneric,
+			gapReceiverAccess,
+			gapReceiverLimit,
+			gapReceiverSync,
 			"TestCorpusBehavior_Java now resolves the Phase-1-locked guava corpus through hermetic internal/corpora resolution and FAILS LOUDLY on absence (02-03, D-10) — the old source-as-specification self-consistency fallback is retired.",
 		},
 	},
@@ -156,6 +183,15 @@ var matrix = map[string]CapabilityEntry{
 		Routing:    CoverageFull,
 		Gaps: []string{
 			"A class field with a computed or quoted name declares no field, and an assignment through `this` alone declares no field.",
+			gapReceiverTyped,
+			gapParameterProperty,
+			gapReceiverContainer,
+			gapReceiverGeneric,
+			gapReceiverNamedImport,
+			gapReceiverShadow,
+			gapReceiverAccess,
+			gapReceiverLimit,
+			gapReceiverSync,
 			"A renamed default import (`import Renamed from './foo'`) is an accepted gap — a default import only resolves when the local binding text coincides with the target's own declared symbol name.",
 			"Directory-style imports (`./utils` resolving to `utils/index.ts`) and node_modules/package.json main/exports-map resolution are not implemented — only relative-specifier and tsconfig paths/baseUrl-aliased specifiers resolve.",
 			"TestCorpusBehavior_TSJS reads the JavaScript files of the Phase-1-locked hugo corpus through hermetic internal/corpora resolution and FAILS LOUDLY on absence. That corpus holds no cross-file JavaScript call, so TestSemanticTypeScriptCorpusEdges takes cross-file TypeScript evidence from the pinned zustand corpus.",
@@ -168,6 +204,15 @@ var matrix = map[string]CapabilityEntry{
 		Routing:    CoverageFull,
 		Gaps: []string{
 			"A class field with a computed or quoted name declares no field, and an assignment through `this` alone declares no field.",
+			gapReceiverTyped,
+			gapParameterProperty,
+			gapReceiverContainer,
+			gapReceiverGeneric,
+			gapReceiverNamedImport,
+			gapReceiverShadow,
+			gapReceiverAccess,
+			gapReceiverLimit,
+			gapReceiverSync,
 			"A renamed default import (`import Renamed from './foo'`) is an accepted gap — a default import only resolves when the local binding text coincides with the target's own declared symbol name.",
 			"Directory-style imports (`./utils` resolving to `utils/index.ts`) and node_modules/package.json main/exports-map resolution are not implemented — only relative-specifier and tsconfig paths/baseUrl-aliased specifiers resolve.",
 			"TestCorpusBehavior_TSJS reads the JavaScript files of the Phase-1-locked hugo corpus through hermetic internal/corpora resolution and FAILS LOUDLY on absence. That corpus holds no cross-file JavaScript call, so TestSemanticTypeScriptCorpusEdges takes cross-file TypeScript evidence from the pinned zustand corpus.",
@@ -180,6 +225,13 @@ var matrix = map[string]CapabilityEntry{
 		Routing:    CoverageFull,
 		Gaps: []string{
 			"A class field with a computed or quoted name declares no field, and an assignment through `this` alone declares no field.",
+			"A method call through a class field or through a variable that another file declares resolves through the class of the `new` expression that initializes it. A field or a variable with another initializer records no type, and a parameter has no type.",
+			gapReceiverContainer,
+			gapReceiverNamedImport,
+			gapReceiverShadow,
+			gapReceiverAccess,
+			gapReceiverLimit,
+			gapReceiverSync,
 			"JavaScript's own grammar has no interface_declaration node and no implements clause — class heritage is extends-only, so RefKindEmbeds refs never resolve to an interface target and never promote to an implements edge for pure-JavaScript files.",
 			"A renamed default import (`import Renamed from './foo'`) is an accepted gap — a default import only resolves when the local binding text coincides with the target's own declared symbol name.",
 			"Directory-style imports and node_modules/package.json main/exports-map resolution are not implemented — only relative-specifier and tsconfig paths/baseUrl-aliased specifiers resolve.",

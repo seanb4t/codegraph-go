@@ -26,6 +26,8 @@ func TestJavaReceiverThroughDeclarations(t *testing.T) {
 			"class Use { void fieldCall(Holder h) { h.counter.bump(1); } }\n", "Use.fieldCall", "Counter.bump"},
 		{"a static field through its class", counters + "\nclass Holder { static Other typed; }\n",
 			"class Use { void staticCall() { Holder.typed.bump(1); } }\n", "Use.staticCall", "Other.bump"},
+		{"a constant of an interface", counters + "\ninterface Consts { Other SHARED = new Other(); }\n",
+			"class Use { void constCall() { Consts.SHARED.bump(1); } }\n", "Use.constCall", "Other.bump"},
 		{"a field of a superclass through this", counters + "\nclass Base { protected Other counter; }\n",
 			"class Sub extends Base { void viaThis() { this.counter.bump(1); } }\n", "Sub.viaThis", "Other.bump"},
 		{"a field of a superclass through a bare name", counters + "\nclass Base { protected Counter counter; }\n",
