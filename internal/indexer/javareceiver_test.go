@@ -1,0 +1,92 @@
+package indexer
+
+import (
+	"testing"
+)
+
+// TestJavaReceiverThroughDeclarations checks the Java calls whose
+// receiver is a field that a declaration types: the calls that resolve
+// through the recorded type, a field that a superclass declares, the
+// calls that stay unresolved, and the pattern variables, which hide a
+// field.
+func TestJavaReceiverThroughDeclarations(t *testing.T) {
+	const counters = "class Counter { void bump(int n) {} }\n\nclass Other { void bump(int n) {} }\n"
+	const base = "\nclass Base { protected Counter c; }\n"
+	cases := []struct {
+		scenario string
+		// decl holds the declarations, and use the classes with the
+		// calling code.
+		decl, use string
+		caller    string
+		// want is the qualified name of the target among decl, or "" for
+		// a call that stays unresolved.
+		want string
+	}{
+		{"a field of a parameter", counters + "\nclass Holder { Counter counter; }\n",
+			"class Use { void fieldCall(Holder h) { h.counter.bump(1); } }\n", "Use.fieldCall", "Counter.bump"},
+		{"a static field through its class", counters + "\nclass Holder { static Other typed; }\n",
+			"class Use { void staticCall() { Holder.typed.bump(1); } }\n", "Use.staticCall", "Other.bump"},
+		{"a field of a superclass through this", counters + "\nclass Base { protected Other counter; }\n",
+			"class Sub extends Base { void viaThis() { this.counter.bump(1); } }\n", "Sub.viaThis", "Other.bump"},
+		{"a field of a superclass through a bare name", counters + "\nclass Base { protected Counter counter; }\n",
+			"class Sub extends Base { void bare() { counter.bump(1); } }\n", "Sub.bare", "Counter.bump"},
+		{"a field of a superclass through a parameter", counters + "\nclass Base { protected Counter counter; }\n\nclass Holder extends Base {}\n",
+			"class Use { void viaParam(Holder h) { h.counter.bump(1); } }\n", "Use.viaParam", "Counter.bump"},
+		{"a private field of a superclass through a parameter", counters + "\nclass Base { private Counter counter; }\n\nclass Holder extends Base {}\n",
+			"class Use { void priv(Holder h) { h.counter.bump(1); } }\n", "Use.priv", ""},
+		{"a private field of a superclass through a bare name", counters + "\nclass Base { private Counter counter; }\n",
+			"class Sub extends Base { void priv() { counter.bump(1); } }\n", "Sub.priv", ""},
+		{"a chain of two fields", counters + "\nclass Inner { Other counter; }\n\nclass Holder { Inner inner; }\n",
+			"class Use { void chain(Holder h) { h.inner.counter.bump(1); } }\n", "Use.chain", "Other.bump"},
+		{"a chain through a field of the class", counters + "\nclass Holder { Other counter; }\n",
+			"class Use {\n  Holder holder;\n  void own() { holder.counter.bump(1); }\n}\n", "Use.own", "Other.bump"},
+		{"a value with no such field", counters + "\nclass Holder { Counter counter; }\n",
+			"class Use { void noField(Holder h) { h.missing.bump(1); } }\n", "Use.noField", ""},
+
+		// A pattern variable hides a field.
+		{"a pattern variable of instanceof", counters + base,
+			"class Sub extends Base { void pattern(Object o) { if (o instanceof Other c) { c.bump(1); } } }\n", "Sub.pattern", ""},
+		{"a pattern variable in the condition that declares it", counters + base,
+			"class Sub extends Base { void pattern(Object o) { if (o instanceof Other c && c.bump(1)) {} } }\n", "Sub.pattern", ""},
+		{"a pattern variable of a switch rule", counters + base,
+			"class Sub extends Base { void pattern(Object o) { switch (o) { case Other c -> c.bump(1); default -> {} } } }\n", "Sub.pattern", ""},
+		{"a pattern variable of a switch group", counters + base,
+			"class Sub extends Base { void pattern(Object o) { switch (o) { case Other c: c.bump(1); break; default: } } }\n", "Sub.pattern", ""},
+		{"a variable of a record pattern", counters + base + "\nrecord Pair(int x, Other y) {}\n",
+			"class Sub extends Base { void pattern(Object o) { if (o instanceof Pair(int x, Other c)) { c.bump(1); } } }\n", "Sub.pattern", ""},
+		{"the field after the scope of a pattern variable", counters + base,
+			"class Sub extends Base { void pattern(Object o) { if (o instanceof Other c) {}\n c.bump(1); } }\n", "Sub.pattern", "Counter.bump"},
+		{"the field after the switch rule of a pattern variable", counters + base,
+			"class Sub extends Base { void pattern(Object o) { switch (o) { case Other c -> {} default -> c.bump(1); } } }\n", "Sub.pattern", "Counter.bump"},
+	}
+	for _, c := range cases {
+		layouts := map[string]map[string]string{
+			"two files": {"p/Decl.java": "package p;\n\n" + c.decl, "p/Use.java": "package p;\n\n" + c.use},
+			"one file":  {"p/Use.java": "package p;\n\n" + c.decl + "\n" + c.use},
+		}
+		for layout, files := range layouts {
+			t.Run(c.scenario+"/"+layout, func(t *testing.T) {
+				rc := receiverCase{scenario: c.scenario, files: files, caller: "p/Use.java " + c.caller}
+				if c.want != "" {
+					rc.want = "p/Decl.java " + c.want
+					if layout == "one file" {
+						rc.want = "p/Use.java " + c.want
+					}
+				}
+				requireReceiverCase(t, rc)
+			})
+		}
+	}
+
+	t.Run("a static field of a class of another package", func(t *testing.T) {
+		requireReceiverCase(t, receiverCase{
+			files: map[string]string{
+				"p/Counter.java": "package p;\n\npublic class Counter { public void bump(int n) {} }\n",
+				"p/Holder.java":  "package p;\n\npublic class Holder { public static Counter typed; }\n",
+				"q/Counter.java": "package q;\n\npublic class Counter { public void bump(int n) {} }\n",
+				"q/Use.java":     "package q;\n\nimport p.Holder;\n\nclass Use { void staticCall() { Holder.typed.bump(1); } }\n",
+			},
+			caller: "q/Use.java Use.staticCall", want: "p/Counter.java Counter.bump",
+		})
+	})
+}

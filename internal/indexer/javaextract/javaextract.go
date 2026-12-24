@@ -729,12 +729,12 @@ func (ex *extractor) recordCall(fromID string, call *tree_sitter.Node) {
 	line := int32(pos.Row) + 1
 	col := int32(pos.Column)
 
-	pkgAlias, receiverType := ex.receiver(ex.env, call.ChildByFieldName("object"))
+	pkgAlias, receiverType, path := ex.callReceiver(ex.env, call.ChildByFieldName("object"))
 	args := ex.callArgs(ex.env, call.ChildByFieldName("arguments"))
 	ex.result.Unresolved = append(ex.result.Unresolved, goextract.UnresolvedRef{
 		FromID: fromID, Name: name, PkgAlias: pkgAlias, Kind: goextract.RefKindCalls,
 		Line: line, Col: col, EndLine: goextract.EndLine(call), EndCol: goextract.EndCol(call),
-		ReceiverType: receiverType, ArgCount: args.Count(), HasSpread: args.Spread, ArgTypes: args.Types,
+		ReceiverType: receiverType, ReceiverPath: path, ArgCount: args.Count(), HasSpread: args.Spread, ArgTypes: args.Types,
 	})
 }
 

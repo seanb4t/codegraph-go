@@ -1,6 +1,7 @@
 package javaextract
 
 import (
+	"slices"
 	"strings"
 
 	tree_sitter "github.com/tree-sitter/go-tree-sitter"
@@ -81,6 +82,20 @@ func (ex *extractor) bodyEnv(fields *goextract.TypeEnv, typeName string, decl *t
 			if name := n.ChildByFieldName("name"); name != nil && name.Kind() == "identifier" {
 				env.DeclareIn(name.Utf8Text(ex.src), typ, uint32(n.StartByte()), goextract.ScopeEnd(n, "java"))
 			}
+		case "instanceof_expression":
+			if name := n.ChildByFieldName("name"); name != nil {
+				env.DeclareIn(name.Utf8Text(ex.src), "", uint32(n.EndByte()), goextract.ScopeEnd(n, "java"))
+			}
+		case "type_pattern", "record_pattern_component":
+			// The name is the last child, after the type. A component that
+			// holds a nested pattern has no name of its own.
+			count := n.NamedChildCount()
+			if count < 2 {
+				return true
+			}
+			if name := n.NamedChild(count - 1); name.Kind() == "identifier" {
+				env.DeclareIn(name.Utf8Text(ex.src), "", uint32(n.EndByte()), patternScopeEnd(n))
+			}
 		case "lambda_expression":
 			if ps := n.ChildByFieldName("parameters"); ps != nil {
 				if ps.Kind() == "identifier" {
@@ -102,6 +117,22 @@ func (ex *extractor) bodyEnv(fields *goextract.TypeEnv, typeName string, decl *t
 		return true
 	})
 	return env
+}
+
+// patternScopeEnd returns the byte where the scope of a variable of the
+// pattern n ends: the end of the switch rule or of the switch group that
+// the pattern labels, and for a pattern of an instanceof expression the
+// end of the scope around that expression.
+func patternScopeEnd(n *tree_sitter.Node) uint32 {
+	for p := n.Parent(); p != nil; p = p.Parent() {
+		switch p.Kind() {
+		case "switch_rule", "switch_block_statement_group":
+			return uint32(p.EndByte())
+		case "instanceof_expression":
+			return goextract.ScopeEnd(p, "java")
+		}
+	}
+	return goextract.ScopeEnd(n, "java")
 }
 
 // exprType returns the static type of expression n when the syntax or the
@@ -162,6 +193,119 @@ func (ex *extractor) callArgs(env *goextract.TypeEnv, args *tree_sitter.Node) go
 		ca.Types = append(ca.Types, ex.exprType(env, a))
 	}
 	return ca
+}
+
+// callReceiver classifies the receiver of a call, the object of the
+// method invocation: what it names, its static type and its receiver
+// path. Where the body and the class body do not give the type of a
+// field, the type is a deferred form that pass 2 fills: the member form
+// for a field of a typed value, of `this` or of a class that a name
+// gives. The path names each field of the receiver, also where the type
+// is known: a field of the enclosing class by its bare name is a member
+// of that class. A bare name that neither the body nor the class body
+// declares has the path of a name of the package, or of the package that
+// an import gives, and keeps its name as a candidate type. A receiver
+// past goextract.MaxReceiverSteps or goextract.MaxReceiverFormLen gets
+// the result of receiver and no path.
+func (ex *extractor) callReceiver(env *goextract.TypeEnv, object *tree_sitter.Node) (pkgAlias, receiverType, path string) {
+	if object == nil {
+		return "", "", ""
+	}
+	// The fields of an access chain, outermost first, down to its root.
+	var fields []*tree_sitter.Node
+	root := object
+	for {
+		for root.Kind() == "parenthesized_expression" && root.NamedChildCount() > 0 {
+			root = root.NamedChild(0)
+		}
+		if root.Kind() != "field_access" {
+			break
+		}
+		obj, field := root.ChildByFieldName("object"), root.ChildByFieldName("field")
+		if obj == nil || field == nil {
+			break
+		}
+		fields = append(fields, field)
+		root = obj
+	}
+	// today is the result for a receiver that is past the limits of a
+	// deferred form.
+	today := func() (string, string, string) {
+		pkgAlias, receiverType := ex.receiver(env, object)
+		return pkgAlias, receiverType, ""
+	}
+	if len(fields) > goextract.MaxReceiverSteps {
+		return today()
+	}
+
+	typ, fromThis := "", false
+	switch root.Kind() {
+	case "this":
+		typ, _ = env.Lookup("this")
+		fromThis = true
+	case "super":
+	case "identifier":
+		name, pos := root.Utf8Text(ex.src), uint32(root.StartByte())
+		declaredType, declared := env.LookupAt(name, pos)
+		_, imported := ex.result.Imports[name]
+		switch {
+		case env.DeclaredAt(name, pos):
+			typ = declaredType
+		case declared:
+			// A field that the class body declares.
+			typ = declaredType
+			if owner, _ := env.Lookup("this"); owner != "" {
+				path = goextract.DeferredMember(owner, name)
+			}
+		case imported:
+			path = goextract.DeferredVar(name, name)
+		default:
+			path = goextract.DeferredVar("", name)
+		}
+	default:
+		typ = ex.exprType(env, root)
+	}
+	for i, field := range slices.Backward(fields) {
+		name := field.Utf8Text(ex.src)
+		switch {
+		case typ != "":
+			owner := path
+			if owner == "" {
+				owner = typ
+			}
+			path = goextract.DeferredMember(owner, name)
+			known := ""
+			if fromThis && i == len(fields)-1 {
+				known, _ = env.Lookup(name)
+			}
+			if known != "" {
+				typ = known
+			} else {
+				typ = goextract.DeferredMember(typ, name)
+			}
+		case path != "":
+			path = goextract.DeferredMember(path, name)
+			typ = path
+		}
+		if !goextract.ReceiverFormFits(typ, path) {
+			return today()
+		}
+	}
+	if !goextract.ReceiverFormFits(typ, path) {
+		return today()
+	}
+
+	switch object.Kind() {
+	case "this", "super", "identifier":
+		pkgAlias, receiverType = ex.receiver(env, object)
+	default:
+		if typ != "" {
+			receiverType = typ
+		} else {
+			pkgAlias = goextract.UnknownAlias(object.Kind())
+		}
+	}
+	return pkgAlias, receiverType, path
 }
 
 // receiver classifies the object of a member call or field access: what
