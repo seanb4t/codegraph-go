@@ -20,7 +20,7 @@ Do NOT hand-edit this file.
 
 | Kind | Threshold | Supplying Repository | Measured Count |
 |------|-----------|---------------------|---------------|
-| calls | 29406 | google/guava | 92684 |
+| calls | 29406 | google/guava | 92650 |
 | extends | 1265 | google/guava | 2553 |
 | implements | 509 | gohugoio/hugo | 1068 |
 | imports | 1080 | gohugoio/hugo | 2163 |
@@ -65,7 +65,7 @@ Do NOT hand-edit this file.
 - **License:** Apache-2.0
 - **Tracked files:** 2547
 - **Edges by kind:**
-  - calls: 12110
+  - calls: 12111
   - contains: 14961
   - embeds: 155
   - extends: 131
@@ -85,7 +85,7 @@ Do NOT hand-edit this file.
 - **License:** Apache-2.0
 - **Tracked files:** 3317
 - **Edges by kind:**
-  - calls: 92684
+  - calls: 92650
   - contains: 72783
   - embeds: 139
   - extends: 2553
