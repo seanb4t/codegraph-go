@@ -42,11 +42,11 @@ type callPos struct {
 }
 
 // callOutcome is what resolveCall decides for one call. At most one of
-// target, set, deferred and waitName is set. The zero outcome is a call
-// that does not resolve and names nothing to wait on: a receiver whose
-// deferred type did not fill, or a synthetic alias. Such a call is
-// counted as unresolved and leaves no trace in File.UnresolvedNames, so
-// no later sync revisits it on its own.
+// target, set, deferred and waitName is set. An outcome with none of
+// them is a call that does not resolve and names nothing to wait on: a
+// receiver whose deferred type did not fill, or a synthetic alias. Such a
+// call is counted as unresolved and leaves no trace of its own in
+// File.UnresolvedNames.
 type callOutcome struct {
 	// target is the one candidate the call reaches, or "".
 	target string
@@ -59,6 +59,20 @@ type callOutcome struct {
 	// waitModule and waitName are the name the file waits on when the
 	// call does not resolve, or "" for none.
 	waitModule, waitName string
+
+	// reads holds the ids of the field and variable nodes that the
+	// receiver of the call reads. The call reads them whatever it
+	// resolves to.
+	reads []string
+	// pathWait is the declaration whose absence stopped the read of the
+	// receiver, or nil. The file waits on it whatever the call resolves
+	// to.
+	pathWait *schema.UnresolvedName
+	// filled reports that pass 2 found the type of the receiver from a
+	// field or a variable, and receiverType is that type as written, or
+	// "" for a struct with no name.
+	filled       bool
+	receiverType string
 }
 
 // waitOn is the outcome of a call that does not resolve and that the
@@ -122,10 +136,11 @@ func isDeferred(typ string) bool {
 	return goextract.IsDeferred(typ)
 }
 
-// hasDeferred reports whether the call's receiver or an argument has a
-// deferred type.
+// hasDeferred reports whether the call needs the target of another call
+// of its file: its receiver, its receiver path or an argument has a type
+// that a call gives.
 func hasDeferred(ref goextract.UnresolvedRef) bool {
-	if isDeferred(ref.ReceiverType) {
+	if dependsOnCall(ref.ReceiverType) || dependsOnCall(ref.ReceiverPath) {
 		return true
 	}
 	for _, t := range ref.ArgTypes {
@@ -524,15 +539,21 @@ func (rs *resolver) membersOf(lang, ownerID, name string) []symbols.Candidate {
 	if ms := callMembers(rs.view.Members(ownerID, name)); len(ms) > 0 {
 		return ms
 	}
-	var found []symbols.Candidate
-	rs.h.WalkSupertypes(ownerID, func(sup string) bool {
-		found = callMembers(rs.view.Members(sup, name))
-		return len(found) > 0
-	})
-	if len(found) > 0 {
+	if found := rs.inSupertypes(ownerID, name, callMembers); len(found) > 0 {
 		return found
 	}
 	return fieldsOnly(rs.ownMembers(lang, ownerID, name))
+}
+
+// inSupertypes returns the members named name of the nearest supertype of
+// ownerID that has one that keep accepts, breadth first.
+func (rs *resolver) inSupertypes(ownerID, name string, keep func([]symbols.Candidate) []symbols.Candidate) []symbols.Candidate {
+	var found []symbols.Candidate
+	rs.h.WalkSupertypes(ownerID, func(sup string) bool {
+		found = keep(rs.view.Members(sup, name))
+		return len(found) > 0
+	})
+	return found
 }
 
 // ownMembers returns the members named name of the type ownerID. In a
@@ -665,29 +686,62 @@ func implicitThis(lang string) bool {
 	return false
 }
 
-// resolveCall decides where ref, a call in file r, goes. When
-// allowDeferred is false, a call with a deferred type comes back as
-// deferred, to be resolved after the calls it depends on.
+// resolveCall decides where ref, a call in file r, goes, and reads its
+// receiver path. When allowDeferred is false, a call that needs the
+// target of another call comes back as deferred, to be resolved after the
+// calls it depends on.
 func (rs *resolver) resolveCall(r goextract.FileResult, ref goextract.UnresolvedRef, allowDeferred bool) callOutcome {
+	if hasDeferred(ref) && !allowDeferred {
+		return callOutcome{deferred: true}
+	}
+	path := receiverFill{}
+	if ref.ReceiverPath != "" {
+		path = rs.fillReceiver(r, ref, ref.ReceiverPath)
+	}
+	out := rs.callTarget(r, ref, path)
+	out.reads, out.pathWait = path.read, path.wait()
+	return out
+}
+
+// callTarget decides where the call ref goes. path is the fill of its
+// receiver path, which gives the receiver when pass 1 wrote the same
+// form as the type, and when the type that pass 1 wrote names no type.
+func (rs *resolver) callTarget(r goextract.FileResult, ref goextract.UnresolvedRef, path receiverFill) callOutcome {
 	recv := ref.ReceiverType
 	recvWrittenIn := ""
 	argTypes := ref.ArgTypes
 	if hasDeferred(ref) {
-		if !allowDeferred {
-			return callOutcome{deferred: true}
+		argTypes = make([]string, len(ref.ArgTypes))
+		for i, t := range ref.ArgTypes {
+			argTypes[i], _, _ = rs.fillDeferred(r.RelPath, t)
 		}
+	}
+	// onFill decides the call on a receiver that a field or a variable
+	// gives.
+	onFill := func(f receiverFill) callOutcome {
+		out := rs.methodOn(r, ref, f, argTypes)
+		out.filled, out.receiverType = true, f.typ
+		return out
+	}
+	if d, ok := goextract.ReadDeferred(recv); ok && d.Kind != goextract.DeferredCallForm {
+		f := path
+		if recv != ref.ReceiverPath {
+			f = rs.fillReceiver(r, ref, recv)
+		}
+		if !f.ok {
+			return callOutcome{filled: true}
+		}
+		return onFill(f)
+	}
+	if isDeferred(recv) {
 		filled, module, ok := rs.fillDeferred(r.RelPath, recv)
-		if isDeferred(recv) && !ok {
+		if !ok {
 			// The call it depends on did not resolve to one declaration
 			// with a return type: the receiver is unknown, and there is
 			// no name to wait on.
 			return callOutcome{}
 		}
 		recv, recvWrittenIn = filled, module
-		argTypes = make([]string, len(ref.ArgTypes))
-		for i, t := range ref.ArgTypes {
-			argTypes[i], _, _ = rs.fillDeferred(r.RelPath, t)
-		}
 	}
 
 	switch {
@@ -704,12 +758,19 @@ func (rs *resolver) resolveCall(r goextract.FileResult, ref goextract.Unresolved
 			}
 			return rs.choose(r, ref, cands, argTypes, module)
 		}
+		// No type has the name. A name of the module that the alias
+		// names comes first, and then the field or the variable that the
+		// receiver path names.
+		out := waitOn(module, ref.Name)
 		if ref.PkgAlias != "" && ref.PkgAlias == recv {
 			if mod, ok := r.Imports[ref.PkgAlias]; ok {
-				return rs.choose(r, ref, rs.view.CandidatesIn(mod, ref.Name), argTypes, mod)
+				out = rs.choose(r, ref, rs.view.CandidatesIn(mod, ref.Name), argTypes, mod)
 			}
 		}
-		return waitOn(module, ref.Name)
+		if out.target == "" && out.set == nil && path.ok {
+			return onFill(path)
+		}
+		return out
 	case ref.PkgAlias != "":
 		mod, ok := r.Imports[ref.PkgAlias]
 		if !ok {

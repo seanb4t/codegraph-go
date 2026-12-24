@@ -49,6 +49,9 @@ func (v View) Members(ownerID, name string) []Candidate {
 	return v.d.membersByOwner[ownerID][name]
 }
 
+// HasMembers reports whether ownerID contains a member.
+func (v View) HasMembers(ownerID string) bool { return len(v.d.membersByOwner[ownerID]) > 0 }
+
 // Node returns the node id, or nil.
 func (v View) Node(id string) *schema.Node { return v.d.nodes[id] }
 

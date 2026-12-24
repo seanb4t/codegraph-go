@@ -1,0 +1,227 @@
+package resolve
+
+import (
+	"slices"
+
+	"github.com/seanb4t/codegraph-go/internal/indexer/goextract"
+	"github.com/seanb4t/codegraph-go/internal/indexer/symbols"
+	"github.com/seanb4t/codegraph-go/internal/schema"
+)
+
+// receiverFill is what fillReceiver finds for a receiver, or for a part
+// of one.
+type receiverFill struct {
+	// typ is the type of the value as written, or "" when ownerID names
+	// the value.
+	typ string
+	// module is where typ resolves. With recorded set, a node recorded
+	// typ, and module is the only module where its head type resolves.
+	// Otherwise module is the module of the callee whose return type typ
+	// is, or "" for a type that the calling file writes.
+	module   string
+	recorded bool
+	// ownerID is the node that holds the members of the value when no
+	// type text names it: the type that a name gave, a struct that a Go
+	// struct embeds, or a field whose type is a struct with no name.
+	ownerID string
+	// read holds the ids of the field and variable nodes that the fill
+	// read, in the order of the receiver.
+	read []string
+	// waitModule and waitName name the declaration whose absence stopped
+	// the fill, or "" for none.
+	waitModule, waitName string
+	// ok is false when the fill found no value.
+	ok bool
+}
+
+// wait returns the name that a stopped fill waits on, or nil.
+func (f receiverFill) wait() *schema.UnresolvedName {
+	if f.ok || f.waitName == "" {
+		return nil
+	}
+	return &schema.UnresolvedName{ModuleKey: f.waitModule, Name: f.waitName}
+}
+
+// dependsOnCall reports whether typ is the deferred type of a call, or a
+// member form whose innermost owner is one. Such a type needs the target
+// of another call of the file.
+func dependsOnCall(typ string) bool {
+	for {
+		d, ok := goextract.ReadDeferred(typ)
+		if !ok {
+			return false
+		}
+		if d.Kind != goextract.DeferredMemberForm {
+			return d.Kind == goextract.DeferredCallForm
+		}
+		typ = d.Owner
+	}
+}
+
+// fillReceiver reads the receiver text typ of the call ref in file r: a
+// type as written, or a deferred type of any form. A member form reads
+// one field for each step, and a variable form reads a type or a
+// variable of that name. It reads only the symbol view and the targets
+// of the calls of r.
+func (rs *resolver) fillReceiver(r goextract.FileResult, ref goextract.UnresolvedRef, typ string) receiverFill {
+	// The steps of a chain, outermost first.
+	var steps []string
+	root := typ
+	for {
+		d, ok := goextract.ReadDeferred(root)
+		if !ok || d.Kind != goextract.DeferredMemberForm {
+			break
+		}
+		steps = append(steps, d.Name)
+		root = d.Owner
+	}
+
+	var f receiverFill
+	switch d, ok := goextract.ReadDeferred(root); {
+	case !ok && isDeferred(root):
+		// Text with the prefix of a form that no constructor writes.
+	case !ok:
+		f = receiverFill{typ: root, ok: root != ""}
+	case d.Kind == goextract.DeferredCallForm:
+		f.typ, f.module, f.ok = rs.fillDeferred(r.RelPath, root)
+	default:
+		f = rs.fillVar(r, ref, d.Alias, d.Name)
+	}
+	for _, name := range slices.Backward(steps) {
+		if !f.ok {
+			break
+		}
+		f = rs.fillMember(r, ref, f, name)
+	}
+	return f
+}
+
+// fillVar reads the name of the module that alias names in r, or of the
+// module of r for an empty alias. A type of that name wins. With no type,
+// the name is a variable or a constant, chosen as a read of the name
+// chooses it. In Java, a bare name with no variable is a field of the
+// enclosing type or of a superclass.
+func (rs *resolver) fillVar(r goextract.FileResult, ref goextract.UnresolvedRef, alias, name string) receiverFill {
+	module := r.ImportPath
+	if alias != "" {
+		mod, ok := r.Imports[alias]
+		if !ok {
+			return receiverFill{}
+		}
+		module = mod
+		if c, ok := rs.typeIn(r, mod, name); ok {
+			return receiverFill{ownerID: c.ID, ok: true}
+		}
+	} else if c, _, ok := rs.findType(r, "", name, "", ref.Line, ref.Col); ok {
+		return receiverFill{ownerID: c.ID, ok: true}
+	}
+	read := goextract.UnresolvedRef{Name: name, PkgAlias: alias, Line: ref.Line, Col: ref.Col}
+	if id, ok := rs.resolveRef(r, read, false); ok {
+		if n := rs.view.Node(id); n != nil && (n.Kind == goextract.KindVariable || n.Kind == goextract.KindConstant) {
+			return rs.fromNode(n, nil)
+		}
+	}
+	if r.Language == "java" && alias == "" {
+		if owner, ok := rs.h.OwnerOf(ref.FromID); ok {
+			if n := rs.fieldOf(r.Language, owner, name); n != nil {
+				return rs.fromNode(n, nil)
+			}
+		}
+	}
+	return receiverFill{waitModule: module, waitName: name}
+}
+
+// fillMember reads the field name of the value owner.
+func (rs *resolver) fillMember(r goextract.FileResult, ref goextract.UnresolvedRef, owner receiverFill, name string) receiverFill {
+	ownerID, module, ok := rs.fillOwner(r, ref, owner)
+	if !ok {
+		return receiverFill{read: owner.read, waitModule: module, waitName: baseTypeName(owner.typ)}
+	}
+	if n := rs.fieldOf(r.Language, ownerID, name); n != nil {
+		return rs.fromNode(n, owner.read)
+	}
+	if r.Language == "go" {
+		// A step can name a struct that the owner embeds, which has no
+		// field node.
+		embedded := ""
+		rs.h.WalkSupertypes(ownerID, func(sup string) bool {
+			if rs.view.Name(sup) == name {
+				embedded = sup
+			}
+			return embedded != ""
+		})
+		if embedded != "" {
+			return receiverFill{ownerID: embedded, read: owner.read, ok: true}
+		}
+	}
+	return receiverFill{read: owner.read, waitModule: module, waitName: name}
+}
+
+// fillOwner returns the node that holds the members of the value f, and
+// the module of that node. When the type of f names no node, it returns
+// false and the module where the type is missing.
+func (rs *resolver) fillOwner(r goextract.FileResult, ref goextract.UnresolvedRef, f receiverFill) (id, module string, ok bool) {
+	switch {
+	case f.ownerID != "":
+		if n := rs.view.Node(f.ownerID); n != nil {
+			module = rs.view.ModuleOf(n.FilePath)
+		}
+		return f.ownerID, module, true
+	case f.recorded:
+		c, ok := rs.typeIn(r, f.module, baseTypeName(f.typ))
+		return c.ID, f.module, ok
+	}
+	c, module, ok := rs.findType(r, "", f.typ, f.module, ref.Line, ref.Col)
+	return c.ID, module, ok
+}
+
+// fieldOf returns the field name of ownerID, or of the nearest supertype
+// that supplies one: a struct that a Go struct embeds, or a superclass,
+// whose private fields a subclass does not reach. It returns nil when
+// there is none.
+func (rs *resolver) fieldOf(lang, ownerID, name string) *schema.Node {
+	fields := fieldsOnly(rs.view.Members(ownerID, name))
+	if len(fields) == 0 {
+		fields = rs.inSupertypes(ownerID, name, func(ms []symbols.Candidate) []symbols.Candidate {
+			if lang != "go" {
+				ms = inheritableMembers(lang, ms)
+			}
+			return fieldsOnly(ms)
+		})
+	}
+	if len(fields) == 0 {
+		return nil
+	}
+	winner := symbols.Pick(fields)
+	for _, c := range fields {
+		if c.ID == winner {
+			return c.Node
+		}
+	}
+	return nil
+}
+
+// fromNode is the fill that the field or variable node n gives, after the
+// nodes in read: its recorded type, or the node itself for a field whose
+// type is a struct with no name. A node that records no type and holds no
+// field gives no value.
+func (rs *resolver) fromNode(n *schema.Node, read []string) receiverFill {
+	read = append(slices.Clip(read), n.Id)
+	switch {
+	case n.DeclaredType != "":
+		return receiverFill{typ: n.DeclaredType, module: n.DeclaredTypeModule, recorded: true, read: read, ok: true}
+	case n.Kind == goextract.KindField && rs.view.HasMembers(n.Id):
+		return receiverFill{ownerID: n.Id, read: read, ok: true}
+	}
+	return receiverFill{read: read}
+}
+
+// methodOn decides the call ref on a receiver with the value f. A type
+// that f names and that the index does not hold is the name to wait on.
+func (rs *resolver) methodOn(r goextract.FileResult, ref goextract.UnresolvedRef, f receiverFill, argTypes []string) callOutcome {
+	ownerID, module, ok := rs.fillOwner(r, ref, f)
+	if !ok {
+		return waitOn(module, baseTypeName(f.typ))
+	}
+	return rs.choose(r, ref, rs.membersOf(r.Language, ownerID, ref.Name), argTypes, module)
+}

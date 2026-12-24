@@ -217,7 +217,7 @@ func TestSpillRoundTripProperty(t *testing.T) {
 			return goextract.UnresolvedRef{
 				FromID: s("fromID"), Name: s("refName"), PkgAlias: s("alias"), Kind: s("refKind"),
 				Line: n("line"), Col: n("col"), EndLine: n("endLine"), EndCol: n("endCol"),
-				ReceiverType: s("receiver"), ArgCount: n("argCount"), HasSpread: rapid.Bool().Draw(t, "spread"),
+				ReceiverType: s("receiver"), ReceiverPath: s("receiverPath"), ArgCount: n("argCount"), HasSpread: rapid.Bool().Draw(t, "spread"),
 				ArgTypes:  drawSlice(t, "argTypes", func(int) string { return s("argType") }),
 				ArgLabels: drawSlice(t, "argLabels", func(int) string { return s("argLabel") }),
 			}

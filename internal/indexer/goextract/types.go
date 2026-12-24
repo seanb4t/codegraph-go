@@ -213,6 +213,15 @@ type UnresolvedRef struct {
 	ArgTypes     []string
 	ArgLabels    []string
 
+	// ReceiverPath is the receiver expression of a RefKindCalls ref as
+	// the fields and the variables that it names: a DeferredMember or a
+	// DeferredVar form, also where ReceiverType holds the type that a
+	// table of the file gives. It is "" for a receiver that names no
+	// field and no variable. Pass 2 reads each node that it names, for
+	// the references edges of the call, and for the type of a receiver
+	// whose ReceiverType names no type.
+	ReceiverPath string
+
 	// Access is the role of a RefKindReferences ref that reads or writes
 	// a data symbol: AccessRead, AccessWrite or AccessReadWrite. It is ""
 	// for a ref whose extractor does not record the role. The resolver
