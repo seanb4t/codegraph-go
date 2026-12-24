@@ -235,6 +235,88 @@ func TestDataSymbolSyncEquivalence_Inheritance(t *testing.T) {
 	})
 }
 
+// TestDataSymbolSyncEquivalence_NewSupertype adds and removes a class
+// between a field and the files that read it (#528). The reader and the
+// file of the field stay unchanged, and the new class declares no field,
+// so only the fields that it inherits lead the sync to the reader.
+func TestDataSymbolSyncEquivalence_NewSupertype(t *testing.T) {
+	cases := []struct {
+		name, mid, src, base string
+		files                map[string]string
+		reader               countReader
+	}{
+		{
+			name: "typescript", mid: "mid.ts", base: "base.ts",
+			src: "import { Base } from './base';\n\nexport class Mid extends Base {}\n",
+			files: map[string]string{
+				"base.ts":    "export class Base {\n  count = 0;\n}\n",
+				"derived.ts": "import { Mid } from './mid';\n\nexport class Derived extends Mid {}\n",
+				"reader.ts":  "import { Derived } from './derived';\n\nexport function use(d: Derived) {\n  return d.count;\n}\n",
+			},
+			reader: countReader{"reader.ts", goextract.KindFunction, "use"},
+		},
+		{
+			name: "python", mid: "mid.py", base: "base.py",
+			src: "from base import Base\n\n\nclass Mid(Base):\n    pass\n",
+			files: map[string]string{
+				"base.py":    "class Base:\n    count = 0\n",
+				"derived.py": "from mid import Mid\n\n\nclass Derived(Mid):\n    pass\n",
+				"reader.py":  "from derived import Derived\n\n\nclass Reader(Derived):\n    def use(self):\n        return self.count\n",
+			},
+			reader: countReader{"reader.py", goextract.KindMethod, "use"},
+		},
+		{
+			name: "java", mid: "p/Mid.java", base: "p/Base.java",
+			src: "package p;\n\npublic class Mid extends Base {\n}\n",
+			files: map[string]string{
+				"p/Base.java":    "package p;\n\npublic class Base {\n    protected int count;\n}\n",
+				"p/Derived.java": "package p;\n\npublic class Derived extends Mid {\n}\n",
+				"p/Reader.java":  "package p;\n\npublic class Reader {\n    int use(Derived d) {\n        return d.count;\n    }\n}\n",
+			},
+			reader: countReader{"p/Reader.java", goextract.KindMethod, "use"},
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			runInheritSteps(t, c.files, []inheritStep{
+				{"the middle class appears", map[string]*string{c.mid: new(c.src)}, readsCount(c.reader, c.base, "Base")},
+				{"the middle class goes", map[string]*string{c.mid: nil}, readsCount(c.reader, "", "")},
+				{"the middle class comes back", map[string]*string{c.mid: new(c.src)}, readsCount(c.reader, c.base, "Base")},
+			}, nil)
+		})
+	}
+
+	// The new class is the first of two base classes, and both declare
+	// the field. The file of the subclass changes its owner chain in a
+	// later wave than the one that adds the class.
+	t.Run("python first of two base classes", func(t *testing.T) {
+		reader := countReader{"reader.py", goextract.KindMethod, "use"}
+		runInheritSteps(t, map[string]string{
+			"second.py":  "class Second:\n    count = 0\n",
+			"derived.py": "from first import First\nfrom second import Second\n\n\nclass Derived(First, Second):\n    pass\n",
+			"reader.py":  "from derived import Derived\n\n\nclass Reader(Derived):\n    def use(self):\n        return self.count\n",
+		}, []inheritStep{
+			{"the first base class appears", map[string]*string{"first.py": new("class First:\n    count = 1\n")}, readsCount(reader, "", "")},
+			{"the first base class goes", map[string]*string{"first.py": nil}, readsCount(reader, "second.py", "Second")},
+		}, nil)
+	})
+
+	// The second base class is on a subclass of the class whose owner
+	// chain changes, so it is no ancestor of that class.
+	t.Run("python second base class on a subclass", func(t *testing.T) {
+		reader := countReader{"reader.py", goextract.KindMethod, "use"}
+		runInheritSteps(t, map[string]string{
+			"second.py":  "class Second:\n    count = 0\n",
+			"middle.py":  "from first import First\n\n\nclass Middle(First):\n    pass\n",
+			"derived.py": "from middle import Middle\nfrom second import Second\n\n\nclass Derived(Middle, Second):\n    pass\n",
+			"reader.py":  "from derived import Derived\n\n\nclass Reader(Derived):\n    def use(self):\n        return self.count\n",
+		}, []inheritStep{
+			{"the first base class appears", map[string]*string{"first.py": new("class First:\n    count = 1\n")}, readsCount(reader, "", "")},
+			{"the first base class goes", map[string]*string{"first.py": nil}, readsCount(reader, "second.py", "Second")},
+		}, nil)
+	})
+}
+
 // TestOwnerDependents_UnindexedSupertype edits a file that holds a class
 // whose supertype is not indexed. The store has no edge to that
 // supertype, so an edit of a method body is not an owner change and

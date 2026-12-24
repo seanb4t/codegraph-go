@@ -35,8 +35,12 @@ type storeIndex struct {
 	// supers maps a type id to the targets of its embeds, extends and
 	// implements edges.
 	supers map[string][]string
+	// subs is the reverse of supers.
+	subs map[string][]string
 	// members maps a type id to the ids of the fields it contains.
 	members map[string][]string
+	// fieldName maps a field id to the name of the field.
+	fieldName map[string]string
 	// includers maps a C or C++ file to the paths of the files that
 	// include it, one entry per include edge.
 	includers map[string][]string
@@ -70,7 +74,9 @@ func (x *storeIndex) load() error {
 	x.types = make(map[string][]string)
 	x.readers = make(map[string][]string)
 	x.supers = make(map[string][]string)
+	x.subs = make(map[string][]string)
 	x.members = make(map[string][]string)
+	x.fieldName = make(map[string]string)
 	x.includers = make(map[string][]string)
 
 	declared := make(map[string]string)
@@ -99,6 +105,9 @@ func (x *storeIndex) load() error {
 		switch {
 		case isDataID(n.Id):
 			x.data = append(x.data, dataNode{n.Id, n.Name, n.FilePath, x.moduleOf(n.FilePath, declared[n.FilePath])})
+			if n.Kind == goextract.KindField {
+				x.fieldName[n.Id] = n.Name
+			}
 		case symbols.IsTypeKind(n.Kind) && resolve.InheritsMembers(n.Language):
 			x.types[n.Name] = append(x.types[n.Name], n.Id)
 		}
@@ -118,6 +127,7 @@ func (x *storeIndex) load() error {
 		switch e.Kind {
 		case goextract.RefKindEmbeds, goextract.EdgeKindExtends, goextract.EdgeKindImplements:
 			x.supers[e.Source] = append(x.supers[e.Source], e.Target)
+			x.subs[e.Target] = append(x.subs[e.Target], e.Source)
 		case goextract.RefKindContains:
 			if nodeid.KindOf(e.Target) == goextract.KindField {
 				x.members[e.Source] = append(x.members[e.Source], e.Target)

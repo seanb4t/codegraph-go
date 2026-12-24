@@ -603,8 +603,9 @@ func syncIncremental(repoRoot, storeDir string, opts Options, start time.Time) (
 	waiting = mergeSortedPaths(waiting, outbid, more, readers, owners)
 	// The later waves. A file of a wave can emit a shared id that the
 	// cycle did not hold yet, or change the binding facts of a data
-	// symbol, and the files that emit that id or read that symbol then
-	// form the next wave. The loop ends when a wave adds no file.
+	// symbol or the owner chain of a field, and the files that emit that
+	// id or read that symbol or field then form the next wave. The loop
+	// ends when a wave adds no file.
 	for len(waiting) > 0 {
 		waitingFiles := make([]discover.DiscoveredFile, 0, len(waiting))
 		for _, path := range waiting {
@@ -644,6 +645,15 @@ func syncIncremental(repoRoot, storeDir string, opts Options, start time.Time) (
 			w.Close()
 			return Stats{}, err
 		}
+		// A file of a wave did not change, but a supertype that it names
+		// can resolve now. The pass gets the results of every wave, because
+		// an earlier wave can hold the new supertype.
+		owners, err := ownerDependents(deps, results, wavePaths, inBatch)
+		if err != nil {
+			w.Close()
+			return Stats{}, err
+		}
+		waiting = mergeSortedPaths(waiting, owners)
 		if len(shared) != before {
 			more, err := emitters()
 			if err != nil {
