@@ -298,7 +298,6 @@ A rollback is a revert of the pull request. The revert raises the revision again
 - A call whose receiver is past a limit of D4. It resolves as today.
 - A field or a variable whose recorded type is a union, such as `Counter | null` in TypeScript. The type names no owner (D5).
 - A name that a named import binds and that records no type, where the module of the import also declares a callable with the name of the method. The call resolves to that callable, as today.
-- A Go method that another file than the file of its type declares. It is no member of the type for a call, as today.
 - A bare name in a Java anonymous class that the class inherits. Pass 1 reads it as a field of the class around it.
 - A read or a write of a field of a Go struct with no name in the file that declares the struct. It gets no edge to the new field node.
 - A field that a struct embedded in a Go struct with no name promotes, such as `set` in `mu struct{ Base }`. An embeds edge from a field node is no part of this change.

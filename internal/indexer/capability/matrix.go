@@ -120,7 +120,6 @@ var matrix = map[string]CapabilityEntry{
 			"A struct with no name that embeds a struct gives no field of the embedded struct to a call. With `mu struct{ Base }`, the call `d.mu.set.Inc(1)` stays unresolved.",
 			"A struct that another struct embeds with a tag or with type arguments, such as `Base[int]`, gives no field and no method to a call on the outer struct.",
 			"A type that a dot import brings in records the package of the declaring file. So a call from another file through a field of that type stays unresolved.",
-			"A method that another file than the file of its type declares is no member of the type for a call. So a call such as `s.M()` stays unresolved, or it reaches a method `M` of an embedded struct.",
 			"A package name can differ from the last element of its import path, as in `example.com/dep/v2`. Without a name in the import, a type of such a package records no type. A call on a value of that type stays unresolved.",
 			"A read or a write of a field of a struct with no name gets no edge in the file that declares the struct. `d.mu.versions = x` is such a write.",
 			gapReceiverContainer,
