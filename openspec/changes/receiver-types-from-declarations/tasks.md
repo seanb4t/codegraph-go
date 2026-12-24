@@ -36,11 +36,11 @@
 ## 6. Documents, corpora and integration
 
 - [x] 6.1 Change the rows of Go, TypeScript, JavaScript and Java in `internal/indexer/capability/matrix.go` and in `docs/LANGUAGE-CAPABILITY-MATRIX.md`: the new receiver forms, and the limits of the section `Not covered` of the design. Verify with `mise exec -- go test -count=1 -run TestMatrix ./internal/indexer/capability/`. Covers: none
-- [ ] 6.2 Run `task corpora:measure`, and put the nodes, the edges, the index size and the time of a full index of each corpus before and after into the pull request description. Verify with `mise exec -- task corpora:verify`. Covers: none
-- [ ] 6.3 Regenerate the CLI reference. Verify with `mise exec -- task docs:cli:drift`. Covers: none
+- [x] 6.2 Run `task corpora:measure`, and put the nodes, the edges, the index size and the time of a full index of each corpus before and after into the pull request description. Verify with `mise exec -- task corpora:verify`. Covers: none
+- [x] 6.3 Regenerate the CLI reference. Verify with `mise exec -- task docs:cli:drift`. Covers: none
 - [ ] 6.4 Run `task indexer:revision` after the last edit of a file under `internal/indexer`, and commit the record. Verify with `mise exec -- task indexer:revision:drift`. Covers: none
 - [ ] 6.5 Run the whole suite and the linters. Verify with `mise exec -- task test lint`. Covers: none
-- [ ] 6.6 Add the changelog fragment: `task changie -- new --interactive=false -k Features -b "A method call through a field or a package variable that another file declares now gets its call edge in Go, TypeScript, JavaScript and Java, and codegraph node on a field or a variable lists the callers that read it."` Verify with `git status --short .changes/unreleased`. Covers: none
+- [x] 6.6 Add the changelog fragment: `task changie -- new --interactive=false -k Features -b "A method call through a field or a package variable that another file declares now gets its call edge in Go, TypeScript, JavaScript and Java, and codegraph node on a field or a variable lists the callers that read it."` Verify with `git status --short .changes/unreleased`. Covers: none
 
 ## Workflow follow-up
 
