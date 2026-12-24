@@ -539,6 +539,7 @@ func (ex *extractor) emitConstVarSpec(kind string, spec *tree_sitter.Node) {
 	for k := uint(0); k < spec.NamedChildCount() && spec.NamedChild(k).Kind() == "identifier"; k++ {
 		names++
 	}
+	writtenType, writtenModule := ex.declaredType(written)
 	for k := uint(0); k < spec.NamedChildCount(); k++ {
 		c := spec.NamedChild(k)
 		if c.Kind() != "identifier" {
@@ -554,10 +555,10 @@ func (ex *extractor) emitConstVarSpec(kind string, spec *tree_sitter.Node) {
 		}
 		// A name records the written type of its spec, or else the type
 		// that its own initializer shows.
-		declaredType, declaredModule := ex.declaredType(written)
+		declaredType, declaredModule := writtenType, writtenModule
 		if written == nil && len(values) == names {
 			if typ, t := ex.initializerType(values[k]); t != nil {
-				declaredType, declaredModule = typ, ex.headTypeModule(t)
+				declaredType, declaredModule = ex.recordedType(typ, t)
 			}
 		}
 		id := ex.alloc.Declare(kind, name, "", c.StartByte())

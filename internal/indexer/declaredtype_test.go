@@ -266,3 +266,66 @@ func TestDeclaredTypeOnDataNodes(t *testing.T) {
 		}
 	})
 }
+
+// TestTypesThatRecordNothing checks the declarations whose node records no
+// type: a type past the length limit, a type whose qualifier names no
+// import of the file, and a TypeScript type that names no type. A type at
+// the limit and a union type record their text.
+func TestTypesThatRecordNothing(t *testing.T) {
+	atLimit := strings.Repeat("T", goextract.MaxRecordedTypeLen)
+	past := atLimit + "T"
+	groups := []struct {
+		language string
+		files    map[string]string
+		cases    []declaredCase
+	}{
+		{"go", map[string]string{
+			"go.mod": "module example.com/m\n\ngo 1.24\n",
+			"p/p.go": "package p\n\nimport \"example.com/dep/v2\"\n\nvar atLimit " + atLimit + "\n\nvar past " + past + "\n\n" +
+				"var first, second " + past + "\n\nvar lit = " + past + "{}\n\ntype DB struct {\n\tdb *dep.DB\n\tlong " + past + "\n}\n",
+		}, []declaredCase{
+			{"a type at the limit", "p/p.go", goextract.KindVariable, "atLimit", atLimit, "example.com/m/p"},
+			{"a type past the limit", "p/p.go", goextract.KindVariable, "past", "", ""},
+			{"the second name of a type past the limit", "p/p.go", goextract.KindVariable, "second", "", ""},
+			{"a literal of a type past the limit", "p/p.go", goextract.KindVariable, "lit", "", ""},
+			{"a field of a type past the limit", "p/p.go", goextract.KindField, "long", "", ""},
+			{"a qualifier that names no import", "p/p.go", goextract.KindField, "db", "", ""},
+		}},
+		{"typescript", map[string]string{
+			"src/h.ts": "export class Counter {}\nfunction make(): any { return null }\nexport class Holder {\n" +
+				"  atLimit: " + atLimit + ";\n  past: " + past + ";\n  qualified: NodeJS.Counter;\n" +
+				"  indexed: Counter[\"x\"];\n  object: { items: Counter[] };\n" +
+				"  conditional: string extends object ? string : Counter;\n  query: typeof make;\n" +
+				"  union: Counter | null;\n}\n",
+		}, []declaredCase{
+			{"a type at the limit", "src/h.ts", goextract.KindField, "atLimit", atLimit, "src/h"},
+			{"a type past the limit", "src/h.ts", goextract.KindField, "past", "", ""},
+			{"a qualifier that names no import", "src/h.ts", goextract.KindField, "qualified", "", ""},
+			{"an indexed access type", "src/h.ts", goextract.KindField, "indexed", "", ""},
+			{"an object type", "src/h.ts", goextract.KindField, "object", "", ""},
+			{"a conditional type", "src/h.ts", goextract.KindField, "conditional", "", ""},
+			{"a type query", "src/h.ts", goextract.KindField, "query", "", ""},
+			{"a union type", "src/h.ts", goextract.KindField, "union", "Counter | null", "src/h"},
+		}},
+		{"java", map[string]string{
+			"p/H.java": "package p;\n\nclass H {\n  " + atLimit + " atLimit;\n  " + past + " past;\n}\n",
+		}, []declaredCase{
+			{"a type at the limit", "p/H.java", goextract.KindField, "atLimit", atLimit, "p"},
+			{"a type past the limit", "p/H.java", goextract.KindField, "past", "", ""},
+		}},
+	}
+	for _, group := range groups {
+		t.Run(group.language, func(t *testing.T) {
+			g := indexTree(t, group.files)
+			for _, c := range group.cases {
+				t.Run(c.scenario, func(t *testing.T) {
+					n := g.node(t, c.file, c.kind, c.name, "")
+					if n.DeclaredType != c.wantType || n.DeclaredTypeModule != c.wantM {
+						t.Errorf("%s %s records the type %.40q in the module %q, want %.40q in %q",
+							c.kind, c.name, n.DeclaredType, n.DeclaredTypeModule, c.wantType, c.wantM)
+					}
+				})
+			}
+		})
+	}
+}

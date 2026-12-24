@@ -23,10 +23,14 @@ func (ex *extractor) declaratorType(env *goextract.TypeEnv, d *tree_sitter.Node,
 // declaredType returns what the data node of the declarator or field
 // definition d records: its type, and the module key where the head type
 // resolves. A head type that the file imports under another local name is
-// written with the name that its module exports.
+// written with the name that its module exports. These types record
+// nothing: a type past goextract.MaxRecordedTypeLen, a type whose
+// qualifier names no import of the file, and a written type that names no
+// type and whose text can read as one, such as an object type or an
+// indexed access type.
 func (ex *extractor) declaredType(d *tree_sitter.Node) (typ, module string) {
 	typ = ex.declaratorType(goextract.NewTypeEnv(nil), d, true)
-	if typ == "" {
+	if typ == "" || len(typ) > goextract.MaxRecordedTypeLen {
 		return "", ""
 	}
 	var written, qualifier, name *tree_sitter.Node
@@ -43,6 +47,9 @@ func (ex *extractor) declaredType(d *tree_sitter.Node) (typ, module string) {
 		if target, ok := ex.result.Imports[qualifier.Utf8Text(ex.src)]; ok {
 			return typ, target
 		}
+		return "", ""
+	case name == nil && written != nil && !plainTypeKinds[written.Kind()]:
+		return "", ""
 	case name != nil:
 		local := name.Utf8Text(ex.src)
 		origin, imported := ex.namedImportOrigin[local]
@@ -59,6 +66,13 @@ func (ex *extractor) declaredType(d *tree_sitter.Node) (typ, module string) {
 		return typ, ex.result.Imports[local]
 	}
 	return typ, ex.result.ImportPath
+}
+
+// plainTypeKinds holds the kinds of a written type with no head type
+// whose text cannot read as the name of a type.
+var plainTypeKinds = map[string]bool{
+	"predefined_type": true, "literal_type": true, "union_type": true, "intersection_type": true,
+	"tuple_type": true, "array_type": true, "parenthesized_type": true,
 }
 
 // headType returns the name node of the head type of the type or

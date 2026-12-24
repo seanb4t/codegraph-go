@@ -4,13 +4,15 @@ import (
 	"strings"
 
 	tree_sitter "github.com/tree-sitter/go-tree-sitter"
+
+	"github.com/seanb4t/codegraph-go/internal/indexer/goextract"
 )
 
 // declaredType returns what a field node records for the type node t of
 // its declaration: the type as written, and the module key where its head
-// type resolves.
+// type resolves. A type past goextract.MaxRecordedTypeLen records nothing.
 func (ex *extractor) declaredType(t *tree_sitter.Node) (typ, module string) {
-	if t == nil {
+	if t == nil || t.EndByte()-t.StartByte() > goextract.MaxRecordedTypeLen {
 		return "", ""
 	}
 	return t.Utf8Text(ex.src), ex.headTypeModule(t)

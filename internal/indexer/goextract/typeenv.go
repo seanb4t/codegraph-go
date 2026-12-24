@@ -140,6 +140,11 @@ const (
 	MaxReceiverFormLen = 512
 )
 
+// MaxRecordedTypeLen is the limit of the type text that a data node
+// records. A node whose type is longer records no type, so the recorded
+// types of a file stay in proportion to its size.
+const MaxRecordedTypeLen = 512
+
 // ReceiverFormFits reports whether a receiver type and a receiver path
 // are within MaxReceiverFormLen.
 func ReceiverFormFits(typ, path string) bool {
