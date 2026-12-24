@@ -96,6 +96,11 @@ func TestReceiverDeclarationSyncEquivalence(t *testing.T) {
 	)
 	caller := declRef{"use.go", goextract.KindFunction, "use"}
 	javaCaller := declRef{"p/Use.java", goextract.KindMethod, "run"}
+	tsCaller := declRef{"src/use.ts", goextract.KindFunction, "use"}
+	const (
+		tsUse = "import { DB } from \"./db\";\nexport function use(d: DB) { d.set.inc(1) }\n"
+		tsDB  = "import { Set1 } from \"./set\";\nexport class DB { set: Set1 = new Set1() }\n"
+	)
 
 	cases := []struct {
 		scenario string
@@ -295,12 +300,155 @@ func TestReceiverDeclarationSyncEquivalence(t *testing.T) {
 					check: callsOnly(javaCaller, "p/Base.java Base.bump")},
 			},
 		},
+		{
+			scenario: "the type of a field gains a method that its embedded struct has",
+			files: map[string]string{
+				"use.go":   use,
+				"types.go": pkg + "type DB struct{ set *Set }\n",
+				"set.go":   pkg + "type Set struct{ Base }\n",
+				"base.go":  base,
+			},
+			steps: []inheritStep{
+				{name: "Set gains Inc", files: map[string]*string{"set.go": text(pkg + "type Set struct{ Base }\n\nfunc (s *Set) Inc(n int) {}\n")},
+					check: callsOnly(caller, "set.go Set.Inc")},
+				{name: "Set loses Inc", files: map[string]*string{"set.go": text(pkg + "type Set struct{ Base }\n")},
+					check: callsOnly(caller, "base.go Base.Inc")},
+			},
+		},
+		{
+			scenario: "an embedded struct of another package gains the method",
+			files: map[string]string{
+				"use.go":    use,
+				"types.go":  pkg + "type DB struct{ set *Set }\n",
+				"set.go":    pkg + "import \"example.com/syncfixture/b\"\n\ntype Set struct{ b.Base }\n",
+				"b/base.go": "package b\n\ntype Base struct{}\n",
+			},
+			steps: []inheritStep{
+				{name: "Base gains Inc", files: map[string]*string{"b/base.go": text("package b\n\ntype Base struct{}\n\nfunc (b *Base) Inc(n int) {}\n")},
+					check: callsOnly(caller, "b/base.go Base.Inc")},
+				{name: "Base loses Inc", files: map[string]*string{"b/base.go": text("package b\n\ntype Base struct{}\n")},
+					check: callsOnly(caller)},
+			},
+		},
+		{
+			scenario: "a struct two levels up drops its embedded struct",
+			files: map[string]string{
+				"use.go":   use,
+				"types.go": pkg + "type DB struct{ set *Set }\n",
+				"set.go":   pkg + "type Set struct{ Mid }\n",
+				"mid.go":   pkg + "type Mid struct{ Base }\n",
+				"base.go":  base,
+			},
+			steps: []inheritStep{
+				{name: "Mid drops Base", files: map[string]*string{"mid.go": text(pkg + "type Mid struct{}\n")},
+					check: callsOnly(caller)},
+				{name: "Mid embeds Base again", files: map[string]*string{"mid.go": text(pkg + "type Mid struct{ Base }\n")},
+					check: callsOnly(caller, "base.go Base.Inc")},
+			},
+		},
+		{
+			scenario: "a superclass in another file gains the method",
+			files: map[string]string{
+				"src/use.ts":  tsUse,
+				"src/db.ts":   tsDB,
+				"src/set.ts":  "import { Base } from \"./base\";\nexport class Set1 extends Base {}\n",
+				"src/base.ts": "export class Base {}\n",
+			},
+			steps: []inheritStep{
+				{name: "Base gains inc", files: map[string]*string{"src/base.ts": text("export class Base { inc(n: number) {} }\n")},
+					check: both(callsOnly(tsCaller, "src/base.ts Base.inc"), readsOnly(tsCaller, "src/db.ts DB.set"))},
+				{name: "Base loses inc", files: map[string]*string{"src/base.ts": text("export class Base {}\n")},
+					check: callsOnly(tsCaller)},
+			},
+		},
+		{
+			scenario: "a class between the type of a field and its base gains the method",
+			files: map[string]string{
+				"src/use.ts":  tsUse,
+				"src/db.ts":   tsDB,
+				"src/set.ts":  "import { Mid } from \"./mid\";\nexport class Set1 extends Mid {}\n",
+				"src/mid.ts":  "import { Base } from \"./base\";\nexport class Mid extends Base {}\n",
+				"src/base.ts": "export class Base { inc(n: number) {} }\n",
+			},
+			steps: []inheritStep{
+				{name: "Mid gains inc", files: map[string]*string{"src/mid.ts": text("import { Base } from \"./base\";\nexport class Mid extends Base { inc(n: number) {} }\n")},
+					check: callsOnly(tsCaller, "src/mid.ts Mid.inc")},
+				{name: "Mid loses inc", files: map[string]*string{"src/mid.ts": text("import { Base } from \"./base\";\nexport class Mid extends Base {}\n")},
+					check: callsOnly(tsCaller, "src/base.ts Base.inc")},
+			},
+		},
+		{
+			scenario: "the class of a field drops its base",
+			files: map[string]string{
+				"src/use.ts":  tsUse,
+				"src/db.ts":   tsDB,
+				"src/set.ts":  "import { Base } from \"./base\";\nexport class Set1 extends Base {}\n",
+				"src/base.ts": "export class Base { inc(n: number) {} }\n",
+			},
+			steps: []inheritStep{
+				{name: "Set1 drops Base", files: map[string]*string{"src/set.ts": text("export class Set1 {}\n")},
+					check: callsOnly(tsCaller)},
+				{name: "Set1 extends Base again", files: map[string]*string{"src/set.ts": text("import { Base } from \"./base\";\nexport class Set1 extends Base {}\n")},
+					check: callsOnly(tsCaller, "src/base.ts Base.inc")},
+			},
+		},
+		{
+			scenario: "the type of a field of a class changes",
+			files: map[string]string{
+				"src/use.ts":   tsUse,
+				"src/db.ts":    tsDB,
+				"src/set.ts":   "export class Set1 { inc(n: number) {} }\n",
+				"src/other.ts": "export class Other { inc(n: number) {} }\n",
+			},
+			steps: []inheritStep{
+				{name: "to Other", files: map[string]*string{"src/db.ts": text("import { Other } from \"./other\";\nexport class DB { set: Other = new Other() }\n")},
+					check: callsOnly(tsCaller, "src/other.ts Other.inc")},
+				{name: "back to Set1", files: map[string]*string{"src/db.ts": text(tsDB)},
+					check: callsOnly(tsCaller, "src/set.ts Set1.inc")},
+			},
+		},
+		{
+			scenario: "a superclass of the type of a field gains an overload",
+			files: map[string]string{
+				"p/Base.java":    "package p;\n\nclass Base { void bump(String s) {} }\n",
+				"p/Counter.java": "package p;\n\nclass Counter extends Base {}\n",
+				"p/Holder.java":  "package p;\n\nclass Holder { Counter counter; }\n",
+				"p/Use.java":     "package p;\n\nclass Use { void run(Holder h) { h.counter.bump(1); } }\n",
+			},
+			steps: []inheritStep{
+				{name: "Base gains bump(int)", files: map[string]*string{"p/Base.java": text("package p;\n\nclass Base {\n  void bump(String s) {}\n  void bump(int n) {}\n}\n")},
+					check: func(t *testing.T, r graphstore.Reader) {
+						t.Helper()
+						if got := edgeTargetsOf(t, r, javaCaller, goextract.RefKindCalls); len(got) != 1 || got[0] != "p/Base.java Base.bump" {
+							t.Errorf("run calls %v, want one method bump of Base", got)
+						}
+					}},
+				{name: "Base loses every bump", files: map[string]*string{"p/Base.java": text("package p;\n\nclass Base {}\n")},
+					check: callsOnly(javaCaller)},
+			},
+		},
 	}
 	for _, c := range cases {
 		t.Run(c.scenario, func(t *testing.T) {
 			runInheritSteps(t, c.files, c.steps, nil)
 		})
 	}
+
+	t.Run("only a change of a method or a type reparses the file that reads the field", func(t *testing.T) {
+		const setFile = pkg + "type Set struct{}\n\nfunc (s *Set) Inc(n int) {}\n"
+		files := map[string]string{
+			"use.go":   pkg + "func use(d *DB) { _ = d.set }\n",
+			"types.go": pkg + "type DB struct{ set *Set }\n",
+			"iface.go": pkg + "type Incer interface{ Inc(n int) }\n",
+			"set.go":   setFile,
+		}
+		runInheritSteps(t, files, []inheritStep{
+			{name: "a function arrives", files: map[string]*string{"set.go": text(setFile + "\nfunc unused() {}\n")},
+				check: readsOnly(caller, "types.go DB.set")},
+			{name: "a method arrives", files: map[string]*string{"set.go": text(setFile + "\nfunc unused() {}\n\nfunc (s *Set) Dec(n int) {}\n")},
+				check: readsOnly(caller, "types.go DB.set")},
+		}, map[string]int{"a function arrives": 1, "a method arrives": 2})
+	})
 
 	t.Run("a second declaration of a variable is added", func(t *testing.T) {
 		files := map[string]string{

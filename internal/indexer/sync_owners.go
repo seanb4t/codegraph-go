@@ -34,9 +34,15 @@ import (
 //   - a file that refers to a field or a variable whose recorded type
 //     names an affected type, or a stored subtype of one, because a call
 //     through it looks for its method on that type
+//
+// A path that gains or loses a method changes only the last group: the
+// type of the method counts there as an affected type.
 func ownerDependents(idx *storeIndex, results []goextract.FileResult, paths []string, inBatch map[string]bool) ([]string, error) {
 	typeNames := make(map[string]bool)
 	fieldNames := make(map[string]bool)
+	// methodTypes holds the names of the types that gain or lose a
+	// method.
+	methodTypes := make(map[string]bool)
 	byPath := make(map[string]*goextract.FileResult, len(results))
 	for i := range results {
 		byPath[results[i].RelPath] = &results[i]
@@ -50,6 +56,16 @@ func ownerDependents(idx *storeIndex, results []goextract.FileResult, paths []st
 			return nil, err
 		}
 		after := newOwnerFacts(byPath[p])
+		for id, owner := range before.methods {
+			if _, ok := after.methods[id]; !ok {
+				methodTypes[owner] = true
+			}
+		}
+		for id, owner := range after.methods {
+			if _, ok := before.methods[id]; !ok {
+				methodTypes[owner] = true
+			}
+		}
 		if !before.equal(after) {
 			if known == nil {
 				if known, err = knownTypeNames(idx, results); err != nil {
@@ -74,7 +90,7 @@ func ownerDependents(idx *storeIndex, results []goextract.FileResult, paths []st
 			}
 		}
 	}
-	if len(typeNames) == 0 && len(fieldNames) == 0 {
+	if len(typeNames) == 0 && len(fieldNames) == 0 && len(methodTypes) == 0 {
 		return nil, nil
 	}
 
@@ -109,11 +125,16 @@ func ownerDependents(idx *storeIndex, results []goextract.FileResult, paths []st
 			}
 		}
 	}
-	// named holds the names of the affected types and of their stored
-	// subtypes.
+	// named holds the names of the affected types, of the types that
+	// gain or lose a method, and of the stored subtypes of both.
 	named := maps.Clone(typeNames)
 	seen := maps.Clone(types)
-	for queue := sortedBoolKeys(types); len(queue) > 0; queue = queue[1:] {
+	for name := range methodTypes {
+		for _, id := range idx.types[name] {
+			seen[id] = true
+		}
+	}
+	for queue := sortedBoolKeys(seen); len(queue) > 0; queue = queue[1:] {
 		named[idx.names[queue[0]]] = true
 		for _, sub := range idx.subtypes[queue[0]] {
 			if !seen[sub] {
@@ -148,13 +169,17 @@ func ownerDependents(idx *storeIndex, results []goextract.FileResult, paths []st
 type ownerFact struct{ name, visibility string }
 
 // ownerFacts are the facts of one file that the owner chains of other
-// files depend on: its types, the names of their supertypes, and its
-// fields by id. Only the languages of resolve.TracksOwners count.
+// files depend on: its types, the names of their supertypes, its fields
+// by id, and its methods by id, each with the name of its type. Only the
+// languages of resolve.TracksOwners count.
 type ownerFacts struct {
 	types, supers map[string]bool
 	fields        map[string]ownerFact
+	methods       map[string]string
 }
 
+// equal reports whether a and b hold the same types, supertypes and
+// fields. It does not compare the methods.
 func (a ownerFacts) equal(b ownerFacts) bool {
 	return maps.Equal(a.types, b.types) && maps.Equal(a.supers, b.supers) && maps.Equal(a.fields, b.fields)
 }
@@ -168,6 +193,10 @@ func (f *ownerFacts) add(n *schema.Node) {
 		f.types[n.Name] = true
 	case n.Kind == goextract.KindField:
 		f.fields[n.Id] = ownerFact{n.Name, n.Visibility}
+	case n.Kind == goextract.KindMethod:
+		if owner, _, ok := strings.CutLast(n.QualifiedName, "."); ok {
+			f.methods[n.Id] = owner[strings.LastIndex(owner, ".")+1:]
+		}
 	}
 }
 
@@ -197,7 +226,7 @@ func knownTypeNames(idx *storeIndex, results []goextract.FileResult) (map[string
 }
 
 func emptyOwnerFacts() ownerFacts {
-	return ownerFacts{types: map[string]bool{}, supers: map[string]bool{}, fields: map[string]ownerFact{}}
+	return ownerFacts{types: map[string]bool{}, supers: map[string]bool{}, fields: map[string]ownerFact{}, methods: map[string]string{}}
 }
 
 // newOwnerFacts returns the owner facts of a new extraction result. A
