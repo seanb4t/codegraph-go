@@ -64,8 +64,8 @@ func dependsOnCall(typ string) bool {
 // fillReceiver reads the receiver text typ of the call ref in file r: a
 // type as written, or a deferred type of any form. A member form reads
 // one field for each step, and a variable form reads a type or a
-// variable of that name. It reads only the symbol view and the targets
-// of the calls of r.
+// variable of that name. It reads only the symbol view, the hierarchy
+// and the targets of the calls of r.
 func (rs *resolver) fillReceiver(r goextract.FileResult, ref goextract.UnresolvedRef, typ string) receiverFill {
 	// The steps of a chain, outermost first.
 	var steps []string
@@ -210,7 +210,7 @@ func (rs *resolver) recordedType(r goextract.FileResult, module, name, file stri
 // have none of the members of a type that the text holds.
 func namesOneType(typ string) bool {
 	t := strings.TrimLeft(strings.TrimSpace(typ), "*&")
-	for _, prefix := range []string{"[", "map[", "chan ", "<-chan ", "func(", "("} {
+	for _, prefix := range []string{"[", "map[", "chan ", "chan<-", "<-chan ", "func(", "("} {
 		if strings.HasPrefix(t, prefix) {
 			return false
 		}

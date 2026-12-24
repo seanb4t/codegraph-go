@@ -71,8 +71,6 @@ func (w *fillWorld) extends(sub, super string) {
 }
 
 func (w *fillWorld) resolver() *resolver {
-	// add sets the module of a member's file to "" after its type set
-	// it, so each file gets its module again.
 	view := w.b.Freeze()
 	return newResolver(view, symbols.NewHierarchy(view, w.edges))
 }
@@ -85,7 +83,7 @@ func TestFillReceiver(t *testing.T) {
 	member, variable := goextract.DeferredMember, goextract.DeferredVar
 
 	w := newFillWorld()
-	// Go, module m: db.go and use.go.
+	// Go, module m.
 	set := w.typ("m", "set.go", "go", "Set")
 	setInc := w.method(set, "Inc")
 	w.typ("m", "set.go", "go", "Other")
@@ -139,6 +137,8 @@ func TestFillReceiver(t *testing.T) {
 	jHolder := w.typ("p", "p/Holder.java", "java", "Holder")
 	jRun := w.method(jHolder, "run")
 	w.extends(jHolder, jBase)
+	// add sets the module of the file of a member to "" after its type
+	// set it, so each file gets its module again.
 	for file, module := range map[string]string{
 		"set.go": "m", "db.go": "m", "base.go": "m", "chain.go": "m", "a.go": "m", "thing.go": "m",
 		"store/store.go": "m/store", "manifest/set.go": "m/manifest", "db/db.go": "m/db", "tool/mutex.go": "m/tool",

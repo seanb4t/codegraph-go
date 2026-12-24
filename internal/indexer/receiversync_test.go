@@ -13,7 +13,7 @@ import (
 type declRef struct{ path, kind, name string }
 
 // edgeTargetsOf returns the targets of the edges of kind from the
-// declaration src, each as "file qualified name", in order.
+// declaration src, each as "file qualified name", sorted.
 func edgeTargetsOf(t *testing.T, r graphstore.Reader, src declRef, kind string) []string {
 	t.Helper()
 	srcs := declaredNodes(t, r, src.path, src.kind, src.name)

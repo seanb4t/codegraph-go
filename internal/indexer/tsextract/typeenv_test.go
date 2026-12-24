@@ -144,7 +144,7 @@ export function block() {
 
 // TestReceiverFormsStayInProportion checks the limits of the deferred
 // forms of a receiver: a chain past goextract.MaxReceiverSteps, and a
-// name past goextract.MaxReceiverFormLen, give the receiver of today and
+// name past goextract.MaxReceiverFormLen, give the result of receiver and
 // no path, and a chain at the limit gives a form.
 func TestReceiverFormsStayInProportion(t *testing.T) {
 	chain := func(steps int) string { return "h" + strings.Repeat(".f", steps) }

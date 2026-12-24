@@ -251,7 +251,8 @@ func (ex *extractor) collectStructEmbeds(structID string, structType *tree_sitte
 
 // maxNestedFieldDepth is how many structs with no name deep
 // emitStructFields writes field nodes. A qualified name grows with each
-// level, so the limit keeps the nodes of a file in proportion to its size.
+// level, so the limit bounds the length of a name. It does not bound the
+// count of the fields of one level.
 const maxNestedFieldDepth = 32
 
 // emitStructFields emits a field node for each explicitly named field of
@@ -262,7 +263,8 @@ const maxNestedFieldDepth = 32
 // name, or a pointer to one, records no type and owns the fields of that
 // struct. When one declaration gives that struct to several names, the
 // first name owns its fields, so each struct is walked one time. depth
-// counts the structs with no name around structType.
+// counts the structs with no name from the declaration down to
+// structType, which counts too when it has no name.
 func (ex *extractor) emitStructFields(ownerID, ownerName string, structType *tree_sitter.Node, depth int) {
 	list := FirstNamedChildOfKind(structType, "field_declaration_list")
 	if list == nil {

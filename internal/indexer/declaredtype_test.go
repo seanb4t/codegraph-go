@@ -130,8 +130,8 @@ public class Holder {
 `
 
 // TestDeclaredTypeOnDataNodes checks the type and the module that the node
-// of a field, a variable or a constant records, one case for each scenario
-// of the two requirements, and that the type is no part of the node id.
+// of a field, a variable or a constant records, and that the type is no
+// part of the node id.
 func TestDeclaredTypeOnDataNodes(t *testing.T) {
 	const (
 		dbFile   = "internal/db/db.go"

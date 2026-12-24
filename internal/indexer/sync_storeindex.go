@@ -43,7 +43,8 @@ type storeIndex struct {
 	supers map[string][]string
 	// subtypes maps a type id to the sources of those edges.
 	subtypes map[string][]string
-	// members maps a type id to the ids of the fields it contains.
+	// members maps the id of a type, or of a Go field whose type is a
+	// struct with no name, to the ids of the fields it contains.
 	members map[string][]string
 	// includers maps a C or C++ file to the paths of the files that
 	// include it, one entry per include edge.

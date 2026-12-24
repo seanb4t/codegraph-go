@@ -13,14 +13,15 @@ import (
 // orders the two lists apart (design D6).
 type CallOutput struct {
 	relPath string
-	// edges and pending are the calls without a deferred type that
-	// resolved and that did not, in reference order. edges also holds
-	// the read of each field and variable of a receiver, before the edge
-	// of its call.
+	// edges and pending are the calls that need the target of no other
+	// call, those that resolved and those that did not, in reference
+	// order. edges also holds the read of each field and variable of a
+	// receiver, before the edge of its call.
 	edges   []*schema.Edge
 	pending []pendingRef
-	// deferredEdges and deferredPending are the calls with a deferred
-	// type, in end-position order.
+	// deferredEdges and deferredPending are the calls that need the
+	// target of another call, in end-position order. deferredEdges holds
+	// the reads of a receiver the same way.
 	deferredEdges   []*schema.Edge
 	deferredPending []pendingRef
 	resolved        int

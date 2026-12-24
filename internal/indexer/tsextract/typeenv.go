@@ -244,14 +244,14 @@ func (ex *extractor) callReceiver(env *goextract.TypeEnv, object *tree_sitter.No
 		props = append(props, prop)
 		root = obj
 	}
-	// today is the result for a receiver that is past the limits of a
+	// plain is the result for a receiver that is past the limits of a
 	// deferred form.
-	today := func() (string, string, string) {
+	plain := func() (string, string, string) {
 		pkgAlias, receiverType := ex.receiver(env, object)
 		return pkgAlias, receiverType, ""
 	}
 	if len(props) > goextract.MaxReceiverSteps {
-		return today()
+		return plain()
 	}
 
 	typ, fromThis := "", false
@@ -307,11 +307,11 @@ func (ex *extractor) callReceiver(env *goextract.TypeEnv, object *tree_sitter.No
 			typ = path
 		}
 		if !goextract.ReceiverFormFits(typ, path) {
-			return today()
+			return plain()
 		}
 	}
 	if !goextract.ReceiverFormFits(typ, path) {
-		return today()
+		return plain()
 	}
 
 	switch object.Kind() {

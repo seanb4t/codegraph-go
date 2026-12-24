@@ -68,9 +68,11 @@ type callOutcome struct {
 	// receiver, or nil. The file waits on it whatever the call resolves
 	// to.
 	pathWait *schema.UnresolvedName
-	// filled reports that pass 2 found the type of the receiver from a
-	// field or a variable, and receiverType is that type as written, or
-	// "" for a struct with no name.
+	// filled reports that the receiver type of pass 1 was a member or a
+	// variable form, or that the receiver path gave the receiver.
+	// receiverType replaces that type on the edge: the recorded type as
+	// written, or "" when the fill found no type or a node names the
+	// value.
 	filled       bool
 	receiverType string
 }
@@ -129,8 +131,8 @@ func parseDeferredPosition(typ string) (line, col int32, ok bool) {
 	return d.Line, d.Col, true
 }
 
-// isDeferred reports whether typ is a deferred type (D17): the return
-// type of a call, the type of a field of a type, or the type that a name
+// isDeferred reports whether typ is a deferred type: the return type of
+// a call, the type of a field of a type, or the type that a name
 // gives.
 func isDeferred(typ string) bool {
 	return goextract.IsDeferred(typ)

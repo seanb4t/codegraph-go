@@ -15,12 +15,12 @@ func isMemberOrVarForm(typ string) bool {
 	return ok && d.Kind != goextract.DeferredCallForm
 }
 
-// TestNewFormsStayOnReceivers checks where pass 1 writes the deferred
+// TestDeferredFormsStayOnReceivers checks where pass 1 writes the deferred
 // forms for a field and a variable. Each fixture holds a call through a
 // field of another file, the same expression as an argument of a call,
 // and a write through it. The receiver of the call carries a form. No
 // argument type and no reference other than a call carries one.
-func TestNewFormsStayOnReceivers(t *testing.T) {
+func TestDeferredFormsStayOnReceivers(t *testing.T) {
 	cases := []struct {
 		language string
 		files    map[string]string

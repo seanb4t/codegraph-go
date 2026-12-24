@@ -82,7 +82,7 @@ func namelessStructType(n *tree_sitter.Node) string {
 
 // IsNamelessStruct reports whether typ is the type of a Go field whose
 // type is a struct with no name (namelessStructType). The type is known,
-// and no node has its name.
+// and no type node has its name: the field owns the fields of the struct.
 func IsNamelessStruct(typ string) bool {
 	return strings.HasPrefix(typ, namelessStructPrefix)
 }
@@ -435,14 +435,14 @@ func (ex *extractor) callReceiver(env *TypeEnv, operand *tree_sitter.Node) (pkgA
 		fields = append(fields, field)
 		root = inner
 	}
-	// today is the result for a receiver that is past the limits of a
+	// plain is the result for a receiver that is past the limits of a
 	// deferred form.
-	today := func() (string, string, string) {
+	plain := func() (string, string, string) {
 		pkgAlias, receiverType := ex.receiver(env, operand)
 		return pkgAlias, receiverType, ""
 	}
 	if len(fields) > MaxReceiverSteps {
-		return today()
+		return plain()
 	}
 
 	typ := ""
@@ -487,7 +487,8 @@ func (ex *extractor) callReceiver(env *TypeEnv, operand *tree_sitter.Node) (pkgA
 				typ = tableType
 			case IsNamelessStruct(typ):
 				// The file holds each field of a struct with no name, so
-				// the field has no type. The path can still fill it.
+				// the field has no type. A later step takes its type
+				// from the path.
 				typ = ""
 			default:
 				typ = DeferredMember(typ, name)
@@ -497,11 +498,11 @@ func (ex *extractor) callReceiver(env *TypeEnv, operand *tree_sitter.Node) (pkgA
 			typ = path
 		}
 		if !ReceiverFormFits(typ, path) {
-			return today()
+			return plain()
 		}
 	}
 	if !ReceiverFormFits(typ, path) {
-		return today()
+		return plain()
 	}
 
 	switch {

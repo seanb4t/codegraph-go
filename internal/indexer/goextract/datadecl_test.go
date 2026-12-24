@@ -131,7 +131,7 @@ func TestNestedFieldNodesStayInProportion(t *testing.T) {
 
 // TestReceiverFormsStayInProportion checks the limits of the deferred
 // forms of a receiver: a chain past MaxReceiverSteps, and a name past
-// MaxReceiverFormLen, give the receiver of today and no path, and a
+// MaxReceiverFormLen, give the result of receiver and no path, and a
 // chain at the limit gives a form.
 func TestReceiverFormsStayInProportion(t *testing.T) {
 	chain := func(steps int) string { return "d" + strings.Repeat(".f", steps) }

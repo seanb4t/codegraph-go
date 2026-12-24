@@ -59,10 +59,10 @@ type propModel struct {
 }
 
 // propReceiver is the part of the model whose declarations type the
-// receiver of a call from another file. It is one Go package with one
-// declaration in each file, so an edit of one declaration leaves the file
-// of each caller and of each other declaration as it is. No operation on
-// the files of the model reaches these files.
+// receiver of a call from another file. It is one Go package. Each caller
+// has a file of its own, and no declaration shares a file with a caller,
+// so an edit of a declaration leaves the file of each caller as it is. No
+// operation on the files of the model reaches these files.
 type propReceiver struct {
 	// Field is the type of the field set of Holder, Set or Other, or ""
 	// for no field.
@@ -713,7 +713,7 @@ func callsThroughField(t *rapid.T, r graphstore.Reader) bool {
 // TestSyncEqualsFreshIndex runs Sync after each step of a generated
 // sequence of file and declaration edits, checks the invariants after each
 // sync, and then checks that the store equals a fresh index of the final
-// tree (INDX-03, INDX-04). Half of the runs draw only the operations of
+// tree. Half of the runs draw only the operations of
 // the receiver part. At least one run must edit a declaration of the
 // receiver part and end with a call edge through a field, so the
 // property reaches the receivers that a declaration types.

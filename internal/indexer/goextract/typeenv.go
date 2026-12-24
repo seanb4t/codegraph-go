@@ -124,8 +124,10 @@ func DeferredType(n *tree_sitter.Node) string {
 	return fmt.Sprintf("%s%d:%d", DeferredTypePrefix, EndLine(n), EndCol(n))
 }
 
-// The prefixes of the two deferred types that name a declaration. No
-// type as written starts with one.
+// The prefixes of the deferred types that name a declaration. No Go and
+// no TypeScript type as written starts with one. A Java type can start
+// with an annotation of such a name, and the fill of pass 2 then finds no
+// declaration for it.
 const (
 	deferredMemberPrefix = "@member "
 	deferredVarPrefix    = "@var "
