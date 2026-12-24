@@ -5,6 +5,7 @@ import (
 	"maps"
 	"strings"
 
+	"github.com/seanb4t/codegraph-go/internal/bfs"
 	"github.com/seanb4t/codegraph-go/internal/graphstore"
 	"github.com/seanb4t/codegraph-go/internal/indexer/goextract"
 	"github.com/seanb4t/codegraph-go/internal/indexer/resolve"
@@ -15,18 +16,25 @@ import (
 // ownerDependents returns the files outside inBatch whose field
 // references can resolve differently after the reparse of paths, in path
 // order. It covers the languages whose classes reach the fields of their
-// base classes. results are the new extraction results of paths.
+// base classes. results hold the new extraction results of paths, and
+// those of every earlier wave of the sync.
 //
 // A reference to a field depends on the owner chain of the receiver: a
 // subclass can gain or lose a shadowing field, a base class can gain or
 // lose the field or change its access, and a new or removed subclass
 // opens or closes a field to replacement. Only a path whose owner facts
 // change counts: its types, their supertypes that name a stored or new
-// type, or its fields and their visibility. The affected types are the types of such a path, before
-// and after, and the supertypes they name, with all their stored
-// ancestors. A file that refers to a field of an affected type is a
-// dependent. So is a file with an unresolved name that is the name of a
-// field of such a path, because that field can now resolve it.
+// type, or its fields and their visibility. The affected types are the
+// types of such a path, before and after, and the supertypes they name.
+// They are also the stored subtypes of these that have more than one
+// supertype, because a member of one branch can hide a member of the
+// other. The stored ancestors of all of these are affected too.
+//
+// A file that refers to a field of an affected type is a dependent. So is
+// a file with an unresolved name that is the name of a field of such a
+// path or of an affected type, because that field can now resolve it: a
+// new class between a reader and a field brings the field into reach and
+// declares none.
 func ownerDependents(idx *storeIndex, results []goextract.FileResult, paths []string, inBatch map[string]bool) ([]string, error) {
 	typeNames := make(map[string]bool)
 	fieldNames := make(map[string]bool)
@@ -81,6 +89,18 @@ func ownerDependents(idx *storeIndex, results []goextract.FileResult, paths []st
 		}
 	}
 
+	// A subtype with one supertype reaches no other ancestors than the
+	// types above, so it adds nothing.
+	for _, id := range sortedBoolKeys(types) {
+		bfs.Levels(id, func(id string) []string { return idx.subs[id] }, func(level []string) bool {
+			for _, s := range level {
+				if len(idx.supers[s]) > 1 {
+					types[s] = true
+				}
+			}
+			return false
+		})
+	}
 	for _, id := range sortedBoolKeys(types) {
 		symbols.WalkSupertypes(id, idx.supers, func(s string) bool {
 			types[s] = true
@@ -96,6 +116,7 @@ func ownerDependents(idx *storeIndex, results []goextract.FileResult, paths []st
 	}
 	for id := range types {
 		for _, f := range idx.members[id] {
+			fieldNames[idx.fieldName[f]] = true
 			for _, p := range idx.readers[f] {
 				add(p)
 			}

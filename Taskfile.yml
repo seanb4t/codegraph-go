@@ -344,7 +344,7 @@ tasks:
     cmds:
       - |
         set -euo pipefail
-        for prop in ./internal/indexer:TestSyncEqualsFreshIndex ./internal/watch:TestWatcherCoversEveryDirectory; do
+        for prop in ./internal/indexer:TestSyncEqualsFreshIndex ./internal/indexer:TestSyncEqualsFreshIndex_Inheritance ./internal/watch:TestWatcherCoversEveryDirectory; do
           pkg=${prop%%:*}
           name=${prop##*:}
           listed=$(go test -list "^${name}\$" "$pkg")
