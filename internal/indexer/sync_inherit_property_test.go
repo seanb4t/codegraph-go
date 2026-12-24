@@ -25,7 +25,7 @@ var (
 	// A class of the languages in inheritFieldLangs has the fields of its
 	// base classes. In each language, a class has their methods.
 	inheritFieldLangs  = []string{"py", "ts", "java"}
-	inheritMethodLangs = []string{"py", "ts", "java", "cs", "go", goSplit}
+	inheritMethodLangs = []string{"py", "ts", "java", "cs", csPartial, "go", goSplit}
 	inheritMembers     = []string{"alpha", "beta"}
 	// A reader calls a method through a value of a known class, through
 	// its own instance as a subclass, or through a value of unknown type
@@ -35,6 +35,10 @@ var (
 
 // goSplit is Go with the methods of each type in another file than the type.
 const goSplit = "go split"
+
+// csPartial is C# with each class in two parts: one names the base class,
+// and the other, in its own file, declares the members.
+const csPartial = "cs partial"
 
 // inheritClass is one class of the model. A class extends only classes of
 // a lower number, so the model has no inheritance cycle.
@@ -154,8 +158,11 @@ func (m *inheritTree) files() map[string]string {
 		if c.Present {
 			name := fmt.Sprintf("C%d", i)
 			out[m.path(name)] = m.renderClass(name, c)
-			if m.Lang == goSplit {
+			switch m.Lang {
+			case goSplit:
 				out[m.path(name+"_methods")] = "package prop\n" + renderGoMethods(name, c)
+			case csPartial:
+				out[m.path(name+"_members")] = renderCSharpClass("partial class "+name, c.Members)
 			}
 		}
 	}
@@ -175,10 +182,23 @@ func (m *inheritTree) path(name string) string {
 
 // ext returns the file extension of the language of the tree.
 func (m *inheritTree) ext() string {
-	if m.Lang == goSplit {
+	switch m.Lang {
+	case goSplit:
 		return "go"
+	case csPartial:
+		return "cs"
 	}
 	return m.Lang
+}
+
+func renderCSharpClass(declaration string, members []string) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "namespace P;\n\npublic %s\n{\n", declaration)
+	for _, member := range members {
+		fmt.Fprintf(&b, "    public void %s() {}\n", member)
+	}
+	b.WriteString("}\n")
+	return b.String()
 }
 
 func renderGoMethods(name string, c inheritClass) string {
@@ -235,15 +255,14 @@ func (m *inheritTree) renderClass(name string, c inheritClass) string {
 			}
 		}
 		b.WriteString("}\n")
-	case "cs":
+	case "cs", csPartial:
 		if len(bases) > 0 {
 			extends = " : " + bases[0]
 		}
-		fmt.Fprintf(&b, "namespace P;\n\npublic class %s%s\n{\n", name, extends)
-		for _, member := range c.Members {
-			fmt.Fprintf(&b, "    public void %s() {}\n", member)
+		if m.Lang == csPartial {
+			return renderCSharpClass("partial class "+name+extends, nil)
 		}
-		b.WriteString("}\n")
+		return renderCSharpClass("class "+name+extends, c.Members)
 	case "go", goSplit:
 		fmt.Fprintf(&b, "package prop\n\ntype %s struct {\n", name)
 		for _, base := range bases {
@@ -306,7 +325,7 @@ func (m *inheritTree) renderCaller(name, class string, r inheritReader) string {
 			param, recv = "d: any", "d"
 		}
 		return fmt.Sprintf("import { %s } from './%s';\n\nexport class %s%s {\n  use(%s) {\n    %s.%s();\n  }\n}\n", class, file, name, extends, param, recv, r.Member)
-	case "cs":
+	case "cs", csPartial:
 		extends := " : " + class
 		switch r.Receiver {
 		case "value":

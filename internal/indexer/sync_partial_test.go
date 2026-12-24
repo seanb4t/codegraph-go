@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -12,6 +13,7 @@ import (
 	"github.com/seanb4t/codegraph-go/internal/graphstore/storetest"
 	"github.com/seanb4t/codegraph-go/internal/indexer/goextract"
 	"github.com/seanb4t/codegraph-go/internal/indexer/invariant"
+	"github.com/seanb4t/codegraph-go/internal/indexer/nodeid"
 	"github.com/seanb4t/codegraph-go/internal/schema"
 )
 
@@ -94,6 +96,83 @@ func TestSyncPartialTypeMatchesIndex(t *testing.T) {
 		change func(t *testing.T, root string)
 		after  func(t *testing.T, r graphstore.Reader)
 	}{
+		{
+			// B.cs holds no part, so the sync reads the class from the store.
+			name: "a file that refers to the type changes",
+			files: with(map[string]string{
+				"A.cs":  ns + "public partial class Order\n{\n    public void Go() {}\n}\n",
+				"A2.cs": ns + "public partial class Order\n{\n}\n",
+				"B.cs":  ns + "public class B : Order\n{\n    void Use(Order o)\n    {\n        o.Go();\n    }\n}\n",
+			}),
+			change: write("B.cs", ns+"public class B : Order\n{\n    void Use(Order o)\n    {\n        o.Go();\n    }\n}\n// edited\n"),
+			after: func(t *testing.T, r graphstore.Reader) {
+				if got := edgesFrom(t, r, goextract.KindMethod, "Use"); !has(got, "calls Go") {
+					t.Errorf("edges from Use = %v, want the call of Go", got)
+				}
+				if got := edgesFrom(t, r, goextract.KindStruct, "B"); !has(got, "extends Order") {
+					t.Errorf("edges from B = %v, want the edge to Order", got)
+				}
+			},
+		},
+		{
+			// The store has no module key for a deleted file that declares
+			// no namespace, so only the edge to the class names Order.
+			name: "the base class of a type is deleted, and no file declares a namespace",
+			files: with(map[string]string{
+				"Base.cs": "public class Base\n{\n}\n",
+				"A.cs":    "public partial class Order : Base\n{\n}\n",
+				"A2.cs":   "public partial class Order\n{\n    public void Go() {}\n}\n",
+			}),
+			before: func(t *testing.T, r graphstore.Reader) {
+				if got := edgesFrom(t, r, goextract.KindStruct, "Order"); !has(got, "extends Base") {
+					t.Errorf("edges from Order before the sync = %v, want the edge to Base", got)
+				}
+			},
+			change: remove("Base.cs"),
+			after: func(t *testing.T, r graphstore.Reader) {
+				if got := edgesFrom(t, r, goextract.KindStruct, "Order"); !slices.Equal(got, []string{"contains Go"}) {
+					t.Errorf("edges from Order = %v, want only the one to Go", got)
+				}
+			},
+		},
+		{
+			name: "the base class of a type is deleted, and it has parts too",
+			files: with(map[string]string{
+				"Base.cs": ns + "public partial class Base\n{\n}\n",
+				"A.cs":    part("public ", "Base"),
+				"A2.cs":   ns + "public partial class Order\n{\n    public void Go() {}\n}\n",
+			}),
+			change: remove("Base.cs"),
+			after: func(t *testing.T, r graphstore.Reader) {
+				if got := edgesFrom(t, r, goextract.KindStruct, "Order"); !slices.Equal(got, []string{"contains Go"}) {
+					t.Errorf("edges from Order = %v, want only the one to Go", got)
+				}
+			},
+		},
+		{
+			// The class in New.cs has the lower node id, so it wins the name.
+			name: "another class takes the name of the base class",
+			files: with(map[string]string{
+				"Base.cs": ns + "public class Base\n{\n}\n",
+				"A.cs":    part("public ", "Base"),
+				"A2.cs":   ns + "public partial class Order\n{\n}\n",
+			}),
+			change: write("New.cs", ns+"public class Base\n{\n}\n"),
+			after: func(t *testing.T, r graphstore.Reader) {
+				order := storeNodesIn(t, r, goextract.KindStruct, "Order")
+				if len(order) != 1 {
+					t.Fatalf("%d Order nodes, want 1", len(order))
+				}
+				rev, err := buildReverseAdjacency(r, goextract.EdgeKindExtends)
+				if err != nil {
+					t.Fatalf("buildReverseAdjacency: %v", err)
+				}
+				winner := nodeid.DeclID(goextract.KindStruct, "Base", "New.cs", "")
+				if in := rev[winner]; len(in) != 1 || in[0].Source != order[0].Id {
+					t.Errorf("edges into the class of New.cs = %v, want the one from Order", in)
+				}
+			},
+		},
 		{
 			name:   "a part drops its public modifier",
 			files:  with(map[string]string{"A.cs": part("", "IA"), "B.cs": part("public ", "IB")}),
