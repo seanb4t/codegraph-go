@@ -227,7 +227,7 @@ For each field and each variable that the receiver of a call names and that the 
 #### Scenario: A call through one field
 
 - **WHEN** `use.go` declares `func crossField(d *DB) { d.set.Inc(1) }` and the call resolves to `Set.Inc`
-- **THEN** a references edge goes from `crossField` to the field `DB.set`, and `codegraph references set` lists `crossField`
+- **THEN** a references edge goes from `crossField` to the field `DB.set`, and `codegraph node set` lists `crossField` among the functions that access the field
 
 #### Scenario: The field and the call in one file
 

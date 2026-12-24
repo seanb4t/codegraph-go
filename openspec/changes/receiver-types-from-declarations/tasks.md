@@ -40,7 +40,7 @@
 - [ ] 6.3 Regenerate the CLI reference. Verify with `mise exec -- task docs:cli:drift`. Covers: none
 - [ ] 6.4 Run `task indexer:revision` after the last edit of a file under `internal/indexer`, and commit the record. Verify with `mise exec -- task indexer:revision:drift`. Covers: none
 - [ ] 6.5 Run the whole suite and the linters. Verify with `mise exec -- task test lint`. Covers: none
-- [ ] 6.6 Add the changelog fragment: `task changie -- new --interactive=false -k Features -b "A method call through a field or a package variable that another file declares now gets its call edge in Go, TypeScript, JavaScript and Java, and references on a field or a variable lists the callers that read it."` Verify with `git status --short .changes/unreleased`. Covers: none
+- [ ] 6.6 Add the changelog fragment: `task changie -- new --interactive=false -k Features -b "A method call through a field or a package variable that another file declares now gets its call edge in Go, TypeScript, JavaScript and Java, and codegraph node on a field or a variable lists the callers that read it."` Verify with `git status --short .changes/unreleased`. Covers: none
 
 ## Workflow follow-up
 

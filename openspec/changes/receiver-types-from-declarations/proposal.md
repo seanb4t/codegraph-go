@@ -16,7 +16,7 @@ A prototype of the Go part on pebble adds 784 call edges, about 5% of its call e
 - A variable with no written type takes the type of one of these initializers: a composite literal, the address of one, `new(T)` or a `new` expression.
 - In Go, a field of a struct type with no name gets a node. `codegraph search` then finds it, under a qualified name such as `DB.mu.versions`. The lookup also finds a field that an embedded struct promotes.
 - In TypeScript, JavaScript and Java, the lookup finds a field that a superclass declares.
-- A call whose receiver names a field or a variable also records that its caller reads that field or variable, in the file of the declaration and in each other file. `codegraph references` on a field or a variable then lists these callers, which it does not list today.
+- A call whose receiver names a field or a variable also records that its caller reads that field or variable, in the file of the declaration and in each other file. `codegraph node` on a field or a variable then lists these callers, which it does not list today.
 - A local name of a function body always hides a variable of the module for the receiver of a call. In Go, a call on a named result resolves through its written type.
 - A sync gives the same call edges as a full index after the type of a field or a variable changes in another file, and after a file adds a field or a variable that a call waits on.
 - The first sync after the upgrade rebuilds each store one time, through the indexer revision of #492.
