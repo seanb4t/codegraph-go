@@ -10,8 +10,8 @@ import (
 	"github.com/seanb4t/codegraph-go/internal/schema"
 )
 
-// storeIndex holds what bindingDependents, ownerDependents and
-// includeDependents read from every stored file, node and edge of the
+// storeIndex holds what bindingDependents, ownerDependents,
+// methodDependents and includeDependents read from every stored file, node and edge of the
 // sync snapshot r0. One scan of each fills it on first use. r0 is a
 // point-in-time snapshot that a sync never writes, so one index serves
 // every wave.
@@ -33,7 +33,9 @@ type storeIndex struct {
 	// to it, one entry per references edge.
 	readers map[string][]string
 	// supers maps a type id to the targets of its embeds, extends and
-	// implements edges.
+	// implements edges. An implements edge that the sync synthesizes from
+	// the methods of a Go type is left out, because no member goes
+	// through it.
 	supers map[string][]string
 	// subs is the reverse of supers.
 	subs map[string][]string
@@ -41,6 +43,24 @@ type storeIndex struct {
 	members map[string][]string
 	// fieldName maps a field id to the name of the field.
 	fieldName map[string]string
+	// modules maps a path to its module key.
+	modules map[string]string
+	// className maps the id of a type, in any language, to its name, and
+	// classFiles to the files that declare it. A C# partial type can have
+	// several files, and the node of such a type has no path.
+	className  map[string]string
+	classFiles map[string][]string
+	// classes maps a module key and a name to the ids of the types.
+	classes map[unresolvedKey][]string
+	// classesIn maps a path to the types that it declares or adds a
+	// method to.
+	classesIn map[string][]string
+	// methods maps a type id to the methods it contains and to the
+	// overload sets that hold some of them.
+	methods map[string][]methodNode
+	// callers maps the id of a method or an overload set to the paths of
+	// the files that call it or refer to it, one entry per edge.
+	callers map[string][]string
 	// includers maps a C or C++ file to the paths of the files that
 	// include it, one entry per include edge.
 	includers map[string][]string
@@ -48,6 +68,10 @@ type storeIndex struct {
 
 // dataNode is one stored data symbol and the module key of its file.
 type dataNode struct{ id, name, path, module string }
+
+// methodNode is one stored method or overload set. The path of a set
+// whose members span files is empty.
+type methodNode struct{ id, name, visibility, path string }
 
 // newStoreIndex returns an index of r0. discovered are the files of the
 // tree that the sync found.
@@ -78,16 +102,21 @@ func (x *storeIndex) load() error {
 	x.members = make(map[string][]string)
 	x.fieldName = make(map[string]string)
 	x.includers = make(map[string][]string)
+	x.modules = make(map[string]string)
+	x.className = make(map[string]string)
+	x.classFiles = make(map[string][]string)
+	x.classes = make(map[unresolvedKey][]string)
+	x.classesIn = make(map[string][]string)
+	x.methods = make(map[string][]methodNode)
+	x.callers = make(map[string][]string)
 
-	declared := make(map[string]string)
 	fit, err := x.r0.IterateFiles()
 	if err != nil {
 		return err
 	}
 	for fit.Next() {
-		if f := fit.File(); f.GetDeclaredModuleKey() != "" {
-			declared[f.GetPath()] = f.GetDeclaredModuleKey()
-		}
+		f := fit.File()
+		x.modules[f.GetPath()] = x.moduleOf(f.GetPath(), f.GetDeclaredModuleKey())
 	}
 	err = fit.Err()
 	fit.Close()
@@ -95,6 +124,7 @@ func (x *storeIndex) load() error {
 		return err
 	}
 
+	methodOf := make(map[string]methodNode)
 	nit, err := x.r0.IterateNodes()
 	if err != nil {
 		return err
@@ -104,12 +134,17 @@ func (x *storeIndex) load() error {
 		x.pathOf[n.Id] = n.FilePath
 		switch {
 		case isDataID(n.Id):
-			x.data = append(x.data, dataNode{n.Id, n.Name, n.FilePath, x.moduleOf(n.FilePath, declared[n.FilePath])})
+			x.data = append(x.data, dataNode{n.Id, n.Name, n.FilePath, x.modules[n.FilePath]})
 			if n.Kind == goextract.KindField {
 				x.fieldName[n.Id] = n.Name
 			}
-		case symbols.IsTypeKind(n.Kind) && resolve.InheritsMembers(n.Language):
-			x.types[n.Name] = append(x.types[n.Name], n.Id)
+		case symbols.IsTypeKind(n.Kind):
+			x.className[n.Id] = n.Name
+			if resolve.InheritsMembers(n.Language) {
+				x.types[n.Name] = append(x.types[n.Name], n.Id)
+			}
+		case n.Kind == goextract.KindMethod, n.Kind == goextract.KindOverloadSet:
+			methodOf[n.Id] = methodNode{n.Id, n.Name, n.Visibility, n.FilePath}
 		}
 	}
 	err = nit.Err()
@@ -118,6 +153,10 @@ func (x *storeIndex) load() error {
 		return err
 	}
 
+	// setMembers maps an overload set to its members, and classSets are
+	// the sets of each type.
+	setMembers := make(map[string][]string)
+	classSets := make(map[string][]string)
 	eit, err := x.r0.IterateEdges("")
 	if err != nil {
 		return err
@@ -126,17 +165,37 @@ func (x *storeIndex) load() error {
 		e := eit.Edge()
 		switch e.Kind {
 		case goextract.RefKindEmbeds, goextract.EdgeKindExtends, goextract.EdgeKindImplements:
+			if isSynthesizedEdge(e) {
+				continue
+			}
 			x.supers[e.Source] = append(x.supers[e.Source], e.Target)
 			x.subs[e.Target] = append(x.subs[e.Target], e.Source)
 		case goextract.RefKindContains:
-			if nodeid.KindOf(e.Target) == goextract.KindField {
+			switch kind := nodeid.KindOf(e.Target); {
+			case kind == goextract.KindField:
 				x.members[e.Source] = append(x.members[e.Source], e.Target)
+			case symbols.IsTypeKind(kind) && nodeid.KindOf(e.Source) == goextract.KindFile:
+				x.classFiles[e.Target] = append(x.classFiles[e.Target], x.pathOf[e.Source])
+			case nodeid.KindOf(e.Source) == goextract.KindOverloadSet:
+				setMembers[e.Source] = append(setMembers[e.Source], e.Target)
+			case symbols.IsTypeKind(nodeid.KindOf(e.Source)):
+				x.methods[e.Source] = append(x.methods[e.Source], methodOf[e.Target])
+				if kind == goextract.KindOverloadSet {
+					classSets[e.Source] = append(classSets[e.Source], e.Target)
+				}
 			}
 		case goextract.RefKindImports:
 			if resolve.IsIncludeEdge(e) {
 				x.includers[x.pathOf[e.Target]] = append(x.includers[x.pathOf[e.Target]], x.pathOf[e.Source])
 			}
+		case goextract.RefKindCalls:
+			if _, ok := methodOf[e.Target]; ok {
+				x.callers[e.Target] = append(x.callers[e.Target], x.pathOf[e.Source])
+			}
 		case goextract.RefKindReferences:
+			if _, ok := methodOf[e.Target]; ok {
+				x.callers[e.Target] = append(x.callers[e.Target], x.pathOf[e.Source])
+			}
 			if resolve.IsBindingEdge(e) {
 				x.binding = append(x.binding, e)
 			}
@@ -149,6 +208,25 @@ func (x *storeIndex) load() error {
 	eit.Close()
 	if err != nil {
 		return err
+	}
+	for class, sets := range classSets {
+		for _, set := range sets {
+			for _, m := range setMembers[set] {
+				x.methods[class] = append(x.methods[class], methodOf[m])
+			}
+		}
+	}
+	for id, files := range x.classFiles {
+		for _, p := range files {
+			key := unresolvedKey{x.modules[p], x.className[id]}
+			x.classes[key] = append(x.classes[key], id)
+			x.classesIn[p] = append(x.classesIn[p], id)
+		}
+	}
+	for id, methods := range x.methods {
+		for _, m := range methods {
+			x.classesIn[m.path] = append(x.classesIn[m.path], id)
+		}
 	}
 	x.loaded = true
 	return nil
