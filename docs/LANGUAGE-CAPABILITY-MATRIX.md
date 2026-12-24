@@ -124,27 +124,31 @@ The limits of each language are under Per-Language Gaps below. Record components
 ### `go`
 
 - The value of a composite-literal element is not recorded as a read. A keyed element still records its write to the field.
-- A method call through a field of a struct or through a package variable resolves through the type that the declaration records, also from another file or another package of the module. A field that an embedded struct declares resolves the same way.
+- A method call through a field of a struct or through a package variable resolves through the type that the declaration records. The declaration can be in another file or in another package of the module. A field that an embedded struct declares resolves the same way.
 - A variable or a constant records its written type, or the type of a composite literal, of the address of one, or of `new(T)`. With another initializer, such as a call, it records no type, and a method call on it stays unresolved.
 - In a declaration such as `left, right struct{ ... }`, only the first name gives its fields to a call from another file. A struct with no name below the depth `maxNestedFieldDepth` gives none.
-- A recorded type that is a slice, an array, a map, a channel, a function, a tuple, a union such as `Counter | null` or an intersection names no owner. So a call through an element of a field of another file, such as `x.items[0].m()`, stays unresolved.
+- A method that another file than the file of its type declares is no member of the type for a call. So a call such as `s.M()` stays unresolved, or it reaches a method `M` of an embedded struct.
+- A package name can differ from the last element of its import path, as in `example.com/dep/v2`. Without a name in the import, a type of such a package records no type.
+- A read or a write of a field of a struct with no name gets no edge in the file that declares the struct. `d.mu.versions = x` is such a write.
+- A slice, an array, a map, a channel, a function, a tuple, a union or an intersection names no owner as a recorded type. `Counter | null` is such a union. So a call through an element of a field of another file, such as `x.items[0].m()`, stays unresolved.
 - A method that depends on the type argument of a generic field type does not resolve through the field.
-- A local with no known type that shadows a variable of the module wins. A method call on it stays unresolved.
-- A read or a write of a field through a field of another file, such as `d.set.count = 1`, does not use the recorded type. Only a call does.
-- A receiver with more fields in its chain than `goextract.MaxReceiverSteps`, or with a longer form than `goextract.MaxReceiverFormLen`, gets no receiver path. Only the types that the calling file knows resolve it.
-- The sync rules for a recorded type follow a field and a variable. They do not follow a receiver whose type the calling file writes, such as a parameter.
+- A local name with no known type hides a variable of the module, and a method call on it stays unresolved. A parameter, a name of a pattern and a name that a function around the call declares are such names.
+- A read or a write of a field through a field of another file does not use the recorded type. `d.set.count = 1` is such a write. Only a call uses it.
+- A receiver with more fields in its chain than `goextract.MaxReceiverSteps`, or with a longer form than `goextract.MaxReceiverFormLen`, gets no receiver path. Only the types that the calling file knows resolve it. A declaration whose type text is longer than `goextract.MaxRecordedTypeLen` records no type.
+- The sync rules for a recorded type follow a field and a variable, also after a method of the type or of a supertype changes. They do not follow a receiver whose type the calling file writes, such as a parameter.
 
 ### `java`
 
 - A bare name that is not a local, a parameter or a field of the enclosing class resolves as a read through `this` does. Inside an anonymous or local class, the receiver is the enclosing named class. A method of the class with the same name as the field stops this lookup.
 - Record components and enum constants declare no field. Case `java/records-and-enums` records what the graph emits.
-- A call through a parameter, a local or a field resolves through the declared type of that name. The field can be one that another file declares, a static field such as `Holder.shared`, a constant of an interface, or a field of a superclass. A static import of a method from another package does not resolve.
+- A call through a parameter, a local or a field resolves through the declared type of that name. The field can be one that another file declares, a static field such as `Holder.shared`, or a constant of an interface. A field of a superclass resolves the same way. A static import of a method from another package does not resolve.
 - A pattern variable of `instanceof` or of `switch` has no type, so a method call on it stays unresolved.
-- A recorded type that is a slice, an array, a map, a channel, a function, a tuple, a union such as `Counter | null` or an intersection names no owner. So a call through an element of a field of another file, such as `x.items[0].m()`, stays unresolved.
+- When an anonymous class does not declare a bare name, the index reads the name as a field of the class around it. So a call through a field that the anonymous class inherits can resolve to the wrong field.
+- A slice, an array, a map, a channel, a function, a tuple, a union or an intersection names no owner as a recorded type. `Counter | null` is such a union. So a call through an element of a field of another file, such as `x.items[0].m()`, stays unresolved.
 - A method that depends on the type argument of a generic field type does not resolve through the field.
-- A read or a write of a field through a field of another file, such as `d.set.count = 1`, does not use the recorded type. Only a call does.
-- A receiver with more fields in its chain than `goextract.MaxReceiverSteps`, or with a longer form than `goextract.MaxReceiverFormLen`, gets no receiver path. Only the types that the calling file knows resolve it.
-- The sync rules for a recorded type follow a field and a variable. They do not follow a receiver whose type the calling file writes, such as a parameter.
+- A read or a write of a field through a field of another file does not use the recorded type. `d.set.count = 1` is such a write. Only a call uses it.
+- A receiver with more fields in its chain than `goextract.MaxReceiverSteps`, or with a longer form than `goextract.MaxReceiverFormLen`, gets no receiver path. Only the types that the calling file knows resolve it. A declaration whose type text is longer than `goextract.MaxRecordedTypeLen` records no type.
+- The sync rules for a recorded type follow a field and a variable, also after a method of the type or of a supertype changes. They do not follow a receiver whose type the calling file writes, such as a parameter.
 - TestCorpusBehavior_Java now resolves the Phase-1-locked guava corpus through hermetic internal/corpora resolution and FAILS LOUDLY on absence (02-03, D-10) — the old source-as-specification self-consistency fallback is retired.
 
 ### `csharp`
@@ -167,15 +171,15 @@ The limits of each language are under Per-Language Gaps below. Record components
 ### `typescript`
 
 - A class field with a computed or quoted name declares no field, and an assignment through `this` alone declares no field.
-- A method call through a class field or through a variable that another file declares resolves through the type that the declaration records. That type is the type annotation, or the class of a `new` expression.
+- A method call through a class field or through a variable that another file declares resolves through the type that the declaration records. That type is the type annotation, or the class of a `new` expression. An object type, an indexed access type, a conditional type and a type query record no type. A type whose qualifier names no import of the file, such as `NodeJS.Timeout`, records none.
 - A constructor parameter property, such as `constructor(private x: T)`, declares no field.
-- A recorded type that is a slice, an array, a map, a channel, a function, a tuple, a union such as `Counter | null` or an intersection names no owner. So a call through an element of a field of another file, such as `x.items[0].m()`, stays unresolved.
+- A slice, an array, a map, a channel, a function, a tuple, a union or an intersection names no owner as a recorded type. `Counter | null` is such a union. So a call through an element of a field of another file, such as `x.items[0].m()`, stays unresolved.
 - A method that depends on the type argument of a generic field type does not resolve through the field.
-- When the module of a named import also declares a callable with the name of the method, a call on the imported name resolves to that callable.
-- A local with no known type that shadows a variable of the module wins. A method call on it stays unresolved.
-- A read or a write of a field through a field of another file, such as `d.set.count = 1`, does not use the recorded type. Only a call does.
-- A receiver with more fields in its chain than `goextract.MaxReceiverSteps`, or with a longer form than `goextract.MaxReceiverFormLen`, gets no receiver path. Only the types that the calling file knows resolve it.
-- The sync rules for a recorded type follow a field and a variable. They do not follow a receiver whose type the calling file writes, such as a parameter.
+- A named import can give a name that records no type. A call on that name resolves to a callable of its module that has the name of the method.
+- A local name with no known type hides a variable of the module, and a method call on it stays unresolved. A parameter, a name of a pattern and a name that a function around the call declares are such names.
+- A read or a write of a field through a field of another file does not use the recorded type. `d.set.count = 1` is such a write. Only a call uses it.
+- A receiver with more fields in its chain than `goextract.MaxReceiverSteps`, or with a longer form than `goextract.MaxReceiverFormLen`, gets no receiver path. Only the types that the calling file knows resolve it. A declaration whose type text is longer than `goextract.MaxRecordedTypeLen` records no type.
+- The sync rules for a recorded type follow a field and a variable, also after a method of the type or of a supertype changes. They do not follow a receiver whose type the calling file writes, such as a parameter.
 - A renamed default import (`import Renamed from './foo'`) is an accepted gap — a default import only resolves when the local binding text coincides with the target's own declared symbol name.
 - Directory-style imports (`./utils` resolving to `utils/index.ts`) and node_modules/package.json main/exports-map resolution are not implemented — only relative-specifier and tsconfig paths/baseUrl-aliased specifiers resolve.
 - TestCorpusBehavior_TSJS reads the JavaScript files of the Phase-1-locked hugo corpus through hermetic internal/corpora resolution and FAILS LOUDLY on absence. That corpus holds no cross-file JavaScript call, so TestSemanticTypeScriptCorpusEdges takes cross-file TypeScript evidence from the pinned zustand corpus.
@@ -183,15 +187,15 @@ The limits of each language are under Per-Language Gaps below. Record components
 ### `tsx`
 
 - A class field with a computed or quoted name declares no field, and an assignment through `this` alone declares no field.
-- A method call through a class field or through a variable that another file declares resolves through the type that the declaration records. That type is the type annotation, or the class of a `new` expression.
+- A method call through a class field or through a variable that another file declares resolves through the type that the declaration records. That type is the type annotation, or the class of a `new` expression. An object type, an indexed access type, a conditional type and a type query record no type. A type whose qualifier names no import of the file, such as `NodeJS.Timeout`, records none.
 - A constructor parameter property, such as `constructor(private x: T)`, declares no field.
-- A recorded type that is a slice, an array, a map, a channel, a function, a tuple, a union such as `Counter | null` or an intersection names no owner. So a call through an element of a field of another file, such as `x.items[0].m()`, stays unresolved.
+- A slice, an array, a map, a channel, a function, a tuple, a union or an intersection names no owner as a recorded type. `Counter | null` is such a union. So a call through an element of a field of another file, such as `x.items[0].m()`, stays unresolved.
 - A method that depends on the type argument of a generic field type does not resolve through the field.
-- When the module of a named import also declares a callable with the name of the method, a call on the imported name resolves to that callable.
-- A local with no known type that shadows a variable of the module wins. A method call on it stays unresolved.
-- A read or a write of a field through a field of another file, such as `d.set.count = 1`, does not use the recorded type. Only a call does.
-- A receiver with more fields in its chain than `goextract.MaxReceiverSteps`, or with a longer form than `goextract.MaxReceiverFormLen`, gets no receiver path. Only the types that the calling file knows resolve it.
-- The sync rules for a recorded type follow a field and a variable. They do not follow a receiver whose type the calling file writes, such as a parameter.
+- A named import can give a name that records no type. A call on that name resolves to a callable of its module that has the name of the method.
+- A local name with no known type hides a variable of the module, and a method call on it stays unresolved. A parameter, a name of a pattern and a name that a function around the call declares are such names.
+- A read or a write of a field through a field of another file does not use the recorded type. `d.set.count = 1` is such a write. Only a call uses it.
+- A receiver with more fields in its chain than `goextract.MaxReceiverSteps`, or with a longer form than `goextract.MaxReceiverFormLen`, gets no receiver path. Only the types that the calling file knows resolve it. A declaration whose type text is longer than `goextract.MaxRecordedTypeLen` records no type.
+- The sync rules for a recorded type follow a field and a variable, also after a method of the type or of a supertype changes. They do not follow a receiver whose type the calling file writes, such as a parameter.
 - A renamed default import (`import Renamed from './foo'`) is an accepted gap — a default import only resolves when the local binding text coincides with the target's own declared symbol name.
 - Directory-style imports (`./utils` resolving to `utils/index.ts`) and node_modules/package.json main/exports-map resolution are not implemented — only relative-specifier and tsconfig paths/baseUrl-aliased specifiers resolve.
 - TestCorpusBehavior_TSJS reads the JavaScript files of the Phase-1-locked hugo corpus through hermetic internal/corpora resolution and FAILS LOUDLY on absence. That corpus holds no cross-file JavaScript call, so TestSemanticTypeScriptCorpusEdges takes cross-file TypeScript evidence from the pinned zustand corpus.
@@ -199,13 +203,13 @@ The limits of each language are under Per-Language Gaps below. Record components
 ### `javascript`
 
 - A class field with a computed or quoted name declares no field, and an assignment through `this` alone declares no field.
-- A method call through a class field or through a variable that another file declares resolves through the class of the `new` expression that initializes it. A field or a variable with another initializer records no type, and a parameter has no type.
-- A recorded type that is a slice, an array, a map, a channel, a function, a tuple, a union such as `Counter | null` or an intersection names no owner. So a call through an element of a field of another file, such as `x.items[0].m()`, stays unresolved.
-- When the module of a named import also declares a callable with the name of the method, a call on the imported name resolves to that callable.
-- A local with no known type that shadows a variable of the module wins. A method call on it stays unresolved.
-- A read or a write of a field through a field of another file, such as `d.set.count = 1`, does not use the recorded type. Only a call does.
-- A receiver with more fields in its chain than `goextract.MaxReceiverSteps`, or with a longer form than `goextract.MaxReceiverFormLen`, gets no receiver path. Only the types that the calling file knows resolve it.
-- The sync rules for a recorded type follow a field and a variable. They do not follow a receiver whose type the calling file writes, such as a parameter.
+- A method call through a class field or through a variable of another file resolves through the class of its `new` expression. A field or a variable with another initializer records no type, and a parameter has no type.
+- A slice, an array, a map, a channel, a function, a tuple, a union or an intersection names no owner as a recorded type. `Counter | null` is such a union. So a call through an element of a field of another file, such as `x.items[0].m()`, stays unresolved.
+- A named import can give a name that records no type. A call on that name resolves to a callable of its module that has the name of the method.
+- A local name with no known type hides a variable of the module, and a method call on it stays unresolved. A parameter, a name of a pattern and a name that a function around the call declares are such names.
+- A read or a write of a field through a field of another file does not use the recorded type. `d.set.count = 1` is such a write. Only a call uses it.
+- A receiver with more fields in its chain than `goextract.MaxReceiverSteps`, or with a longer form than `goextract.MaxReceiverFormLen`, gets no receiver path. Only the types that the calling file knows resolve it. A declaration whose type text is longer than `goextract.MaxRecordedTypeLen` records no type.
+- The sync rules for a recorded type follow a field and a variable, also after a method of the type or of a supertype changes. They do not follow a receiver whose type the calling file writes, such as a parameter.
 - JavaScript's own grammar has no interface_declaration node and no implements clause — class heritage is extends-only, so RefKindEmbeds refs never resolve to an interface target and never promote to an implements edge for pure-JavaScript files.
 - A renamed default import (`import Renamed from './foo'`) is an accepted gap — a default import only resolves when the local binding text coincides with the target's own declared symbol name.
 - Directory-style imports and node_modules/package.json main/exports-map resolution are not implemented — only relative-specifier and tsconfig paths/baseUrl-aliased specifiers resolve.
