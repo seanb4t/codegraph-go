@@ -7,9 +7,10 @@ import (
 
 // Declarations is what a Builder reads from the extraction result of one
 // file. A full index keeps one value for each file for the whole run, and
-// it holds much less than the result itself: no reference, no edge except
-// the contains edges inside the file, and no import except the quoted
-// includes of a C or C++ file.
+// it holds much less than the result itself: no edge except the contains
+// edges inside the file, no reference except the one from a method to its
+// type in another file, and no import except the quoted includes of a C or
+// C++ file.
 type Declarations struct {
 	ImportPath, RelPath string
 
@@ -34,6 +35,10 @@ type Declarations struct {
 	// Contains are the contains edges among the IntraEdges of the result.
 	Contains []*schema.Edge
 
+	// OutsideMembers are the methods of the file whose type is in another
+	// file.
+	OutsideMembers []OutsideMember
+
 	// Includes are the quoted include paths of a C or C++ file, as
 	// written, in the order of the file.
 	Includes []string
@@ -43,6 +48,11 @@ type Declarations struct {
 	// of the copies of one node id reads it.
 	DefaultVisibility string
 }
+
+// OutsideMember is a method that a file declares for a type of another
+// file, as Go and Rust allow. TypeName names the type in the module of the
+// file.
+type OutsideMember struct{ ID, TypeName string }
 
 // DeclarationsOf returns the declarations of r. It is the only place that
 // lists the fields of a FileResult that a Builder reads.
@@ -67,11 +77,12 @@ func DeclarationsOf(r goextract.FileResult, defaultVisibility string) Declaratio
 			d.Contains = append(d.Contains, ie.Edge)
 		}
 	}
-	if LinksIncludes(r.Language) {
-		for _, ref := range r.Unresolved {
-			if ref.Kind == goextract.RefKindImports && ref.Quoted {
-				d.Includes = append(d.Includes, ref.Name)
-			}
+	for _, ref := range r.Unresolved {
+		switch {
+		case ref.Kind == goextract.RefKindContains:
+			d.OutsideMembers = append(d.OutsideMembers, OutsideMember{ID: ref.FromID, TypeName: ref.Name})
+		case ref.Kind == goextract.RefKindImports && ref.Quoted && LinksIncludes(r.Language):
+			d.Includes = append(d.Includes, ref.Name)
 		}
 	}
 	return d

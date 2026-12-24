@@ -26,8 +26,12 @@ func (v View) CandidatesIn(moduleKey, name string) []Candidate {
 // TypeIn returns the type named name in moduleKey: a struct, interface or
 // type alias, chosen by Pick when there are several.
 func (v View) TypeIn(moduleKey, name string) (Candidate, bool) {
+	return v.d.typeIn(moduleKey, name)
+}
+
+func (d *data) typeIn(moduleKey, name string) (Candidate, bool) {
 	var types []Candidate
-	for _, c := range v.d.candidates[moduleKey][name] {
+	for _, c := range d.candidates[moduleKey][name] {
 		if IsTypeKind(c.Kind) {
 			types = append(types, c)
 		}
