@@ -128,6 +128,8 @@ The limits of each language are under Per-Language Gaps below. Record components
 - A variable or a constant records its written type, or the type of a composite literal, of the address of one, or of `new(T)`. With another initializer, such as a call, it records no type, and a method call on it stays unresolved.
 - In a declaration such as `left, right struct{ ... }`, only the first name gives its fields to a call from another file. A struct with no name below the depth `maxNestedFieldDepth` gives none.
 - A struct with no name that embeds a struct gives no field of the embedded struct to a call. With `mu struct{ Base }`, the call `d.mu.set.Inc(1)` stays unresolved.
+- A struct that another struct embeds with a tag or with type arguments, such as `Base[int]`, gives no field and no method to a call on the outer struct.
+- A type that a dot import brings in records the package of the declaring file. So a call from another file through a field of that type stays unresolved.
 - A method that another file than the file of its type declares is no member of the type for a call. So a call such as `s.M()` stays unresolved, or it reaches a method `M` of an embedded struct.
 - A package name can differ from the last element of its import path, as in `example.com/dep/v2`. Without a name in the import, a type of such a package records no type. A call on a value of that type stays unresolved.
 - A read or a write of a field of a struct with no name gets no edge in the file that declares the struct. `d.mu.versions = x` is such a write.
@@ -147,6 +149,7 @@ The limits of each language are under Per-Language Gaps below. Record components
 - A pattern variable of `instanceof` or of `switch` has no type, so a method call on it stays unresolved.
 - When an anonymous class does not declare a bare name, the index reads the name as a field of the class around it. So a call through a field that the anonymous class inherits can resolve to the wrong field.
 - The index reads the qualifier of a type as a package. So a call through a field of a type that a class qualifies, such as `Outer.Node`, stays unresolved.
+- A type that a wildcard import brings in records the package of the declaring file. So a call from another file through a field of that type stays unresolved.
 - A slice, an array, a map, a channel, a function, a tuple, a union or an intersection names no owner as a recorded type. `Counter | null` is such a union. So a call through an element of a field of another file, such as `x.items[0].m()`, stays unresolved.
 - A method that depends on the type argument of a generic field type does not resolve through the field.
 - A read or a write of a field through a field of another file does not use the recorded type. `d.set.count = 1` is such a write. Only a call uses it.
