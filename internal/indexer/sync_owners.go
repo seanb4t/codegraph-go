@@ -55,11 +55,14 @@ func ownerDependents(idx *storeIndex, results []goextract.FileResult, paths []st
 	for i := range results {
 		byPath[results[i].RelPath] = &results[i]
 	}
-	// known holds the names of the stored types and of the types of
-	// results. It is filled when the first path seems to change.
-	var known map[string]bool
+	if err := idx.load(); err != nil {
+		return nil, err
+	}
+	// known holds the stored types and the types of results. It is
+	// filled when the first path seems to change.
+	var known *knownTypes
 	for _, p := range paths {
-		before, err := storedOwnerFacts(idx.r0, p)
+		before, err := storedOwnerFacts(idx, p)
 		if err != nil {
 			return nil, err
 		}
@@ -76,9 +79,7 @@ func ownerDependents(idx *storeIndex, results []goextract.FileResult, paths []st
 		}
 		if !before.equal(after) {
 			if known == nil {
-				if known, err = knownTypeNames(idx, results); err != nil {
-					return nil, err
-				}
+				known = newKnownTypes(idx, results)
 			}
 			before.keepKnownSupers(known)
 			after.keepKnownSupers(known)
@@ -104,9 +105,6 @@ func ownerDependents(idx *storeIndex, results []goextract.FileResult, paths []st
 		return nil, nil
 	}
 
-	if err := idx.load(); err != nil {
-		return nil, err
-	}
 	types := make(map[string]bool)
 	for name := range typeNames {
 		for _, id := range idx.types[name] {
@@ -197,26 +195,56 @@ func ownerDependents(idx *storeIndex, results []goextract.FileResult, paths []st
 type ownerFact struct{ name, visibility string }
 
 // ownerFacts are the facts of one file that the owner chains of other
-// files depend on: its types, the names of their supertypes, its fields
-// by id, and its methods by id, each with the name of its type. Only the
-// languages of resolve.TracksOwners count. hidden holds the types of a
+// files depend on: its types, their supertypes, its fields by id, and
+// its methods by id, each with the name of its type. Only the languages
+// of resolve.TracksOwners count. supers maps the name of a supertype to
+// the module keys where the file names it, and "" stands for a use that
+// names no module. hidden holds the types of a
 // TypeScript or JavaScript file that carry no export, and esm tells
 // whether a JavaScript file exports a declaration: both decide whether
 // another file reaches a type (symbols.Reachable).
 type ownerFacts struct {
-	types, supers map[string]bool
-	fields        map[string]ownerFact
-	methods       map[string]string
-	hidden        map[string]bool
-	esm           bool
+	types   map[string]bool
+	supers  map[string]map[string]bool
+	fields  map[string]ownerFact
+	methods map[string]string
+	hidden  map[string]bool
+	esm     bool
 }
 
 // equal reports whether a and b hold the same types, supertypes and
 // fields, and the same types in reach of another file. It does not
 // compare the methods.
 func (a ownerFacts) equal(b ownerFacts) bool {
-	return maps.Equal(a.types, b.types) && maps.Equal(a.supers, b.supers) && maps.Equal(a.fields, b.fields) &&
+	return maps.Equal(a.types, b.types) && sameSupers(a.supers, b.supers) && maps.Equal(a.fields, b.fields) &&
 		maps.Equal(a.hidden, b.hidden) && a.esm == b.esm
+}
+
+// sameSupers reports whether a and b name the same supertypes in the
+// same modules. A supertype with a use that names no module is the same
+// in each module.
+func sameSupers(a, b map[string]map[string]bool) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for name, in := range a {
+		other, ok := b[name]
+		if !ok {
+			return false
+		}
+		if !in[""] && !other[""] && !maps.Equal(in, other) {
+			return false
+		}
+	}
+	return true
+}
+
+// addSuper records that the file names the supertype name in module.
+func (f *ownerFacts) addSuper(name, module string) {
+	if f.supers[name] == nil {
+		f.supers[name] = make(map[string]bool)
+	}
+	f.supers[name][module] = true
 }
 
 func (f *ownerFacts) add(n *schema.Node) {
@@ -249,34 +277,58 @@ func (f *ownerFacts) add(n *schema.Node) {
 // keepKnownSupers removes the supertypes whose names are not in known.
 // The store has an edge only to a supertype that resolves, and the
 // extraction names every supertype. A supertype that no indexed type
-// can be, such as a library base class, is left out of both sides.
-func (f *ownerFacts) keepKnownSupers(known map[string]bool) {
-	maps.DeleteFunc(f.supers, func(name string, _ bool) bool { return !known[name] })
+// can be, such as a library base class, is left out of both sides. A
+// module that holds no type of the name counts as no module: the file
+// can name the type through a module that only gives it on.
+func (f *ownerFacts) keepKnownSupers(known *knownTypes) {
+	maps.DeleteFunc(f.supers, func(name string, _ map[string]bool) bool { return !known.names[name] })
+	for name, in := range f.supers {
+		for module := range in {
+			if module != "" && !known.keys[unresolvedKey{module, name}] {
+				delete(in, module)
+				in[""] = true
+			}
+		}
+	}
 }
 
-// knownTypeNames returns the names of the stored types and of the types
-// of results, in the languages of resolve.TracksOwners.
-func knownTypeNames(idx *storeIndex, results []goextract.FileResult) (map[string]bool, error) {
-	if err := idx.load(); err != nil {
-		return nil, err
-	}
-	known := make(map[string]bool, len(idx.types))
-	for name := range idx.types {
-		known[name] = true
+// knownTypes holds the stored types and the types of the results of a
+// sync, in the languages of resolve.TracksOwners: their names, and their
+// names with the module key.
+type knownTypes struct {
+	names map[string]bool
+	keys  map[unresolvedKey]bool
+}
+
+func newKnownTypes(idx *storeIndex, results []goextract.FileResult) *knownTypes {
+	known := &knownTypes{names: make(map[string]bool, len(idx.types)), keys: make(map[unresolvedKey]bool)}
+	for name, ids := range idx.types {
+		known.names[name] = true
+		for _, id := range ids {
+			for _, key := range idx.classKeys(id) {
+				known.keys[key] = true
+			}
+		}
 	}
 	for i := range results {
 		f := newOwnerFacts(&results[i])
-		maps.Copy(known, f.types)
+		for name := range f.types {
+			known.names[name] = true
+			known.keys[unresolvedKey{results[i].ImportPath, name}] = true
+		}
 	}
-	return known, nil
+	return known
 }
 
 func emptyOwnerFacts() ownerFacts {
-	return ownerFacts{types: map[string]bool{}, supers: map[string]bool{}, fields: map[string]ownerFact{}, methods: map[string]string{}, hidden: map[string]bool{}}
+	return ownerFacts{types: map[string]bool{}, supers: map[string]map[string]bool{}, fields: map[string]ownerFact{}, methods: map[string]string{}, hidden: map[string]bool{}}
 }
 
 // newOwnerFacts returns the owner facts of a new extraction result. A
-// supertype is the last part of the name that an embeds ref names.
+// supertype is the last part of the name that an embeds ref names. Its
+// module is the one that the qualifier or the name imports. With no
+// import, it is the package of the file in Go and no module in each
+// other language.
 func newOwnerFacts(r *goextract.FileResult) ownerFacts {
 	f := emptyOwnerFacts()
 	if r == nil {
@@ -288,15 +340,27 @@ func newOwnerFacts(r *goextract.FileResult) ownerFacts {
 	if len(f.types) > 0 {
 		for _, ref := range r.Unresolved {
 			if ref.Kind == goextract.RefKindEmbeds {
-				f.supers[ref.Name[strings.LastIndex(ref.Name, ".")+1:]] = true
+				name := ref.Name[strings.LastIndex(ref.Name, ".")+1:]
+				module := ""
+				switch {
+				case ref.PkgAlias != "":
+					module = r.Imports[ref.PkgAlias]
+				case r.Imports[name] != "":
+					module = r.Imports[name]
+				case r.Language == "go" && name == ref.Name:
+					module = r.ImportPath
+				}
+				f.addSuper(name, module)
 			}
 		}
 	}
 	return f
 }
 
-// storedOwnerFacts returns the owner facts that r0 holds for path.
-func storedOwnerFacts(r0 graphstore.Reader, path string) (ownerFacts, error) {
+// storedOwnerFacts returns the owner facts that the store of idx holds
+// for path. The module of a supertype is the module of its file.
+func storedOwnerFacts(idx *storeIndex, path string) (ownerFacts, error) {
+	r0 := idx.r0
 	f := emptyOwnerFacts()
 	it, err := r0.IterateFileIndex(path)
 	if err != nil {
@@ -350,7 +414,7 @@ func storedOwnerFacts(r0 graphstore.Reader, path string) (ownerFacts, error) {
 			case err != nil:
 				return f, err
 			}
-			f.supers[s.Name] = true
+			f.addSuper(s.Name, idx.modules[s.FilePath])
 		}
 	}
 	return f, nil

@@ -488,6 +488,36 @@ func TestReceiverDeclarationSyncEquivalence(t *testing.T) {
 			},
 		},
 		{
+			scenario: "the embedded struct that gives a field moves to another package",
+			files: map[string]string{
+				"use.go":    pkg + "func use(d *DB) { d.Set.Inc(1) }\n",
+				"db.go":     pkg + "import \"example.com/syncfixture/b\"\n\ntype DB struct{ b.Base }\n",
+				"b/base.go": "package b\n\ntype Base struct{ Set *Set }\n\ntype Set struct{}\n\nfunc (s *Set) Inc(n int) {}\n",
+				"c/base.go": "package c\n\ntype Base struct{ Set *Set }\n\ntype Set struct{}\n\nfunc (s *Set) Inc(n int) {}\n",
+			},
+			steps: []inheritStep{
+				{name: "DB embeds c.Base", files: map[string]*string{"db.go": text(pkg + "import \"example.com/syncfixture/c\"\n\ntype DB struct{ c.Base }\n")},
+					check: callsOnly(caller, "c/base.go Set.Inc")},
+				{name: "DB embeds b.Base", files: map[string]*string{"db.go": text(pkg + "import \"example.com/syncfixture/b\"\n\ntype DB struct{ b.Base }\n")},
+					check: callsOnly(caller, "b/base.go Set.Inc")},
+			},
+		},
+		{
+			scenario: "the superclass that gives a field moves to another module",
+			files: map[string]string{
+				"src/use.ts": tsUse,
+				"src/db.ts":  "import { Base } from \"./b\";\nexport class DB extends Base {}\n",
+				"src/b.ts":   "export class Set1 { inc(n: number) {} }\nexport class Base { set: Set1 = new Set1() }\n",
+				"src/c.ts":   "export class Set1 { inc(n: number) {} }\nexport class Base { set: Set1 = new Set1() }\n",
+			},
+			steps: []inheritStep{
+				{name: "DB extends Base of c", files: map[string]*string{"src/db.ts": text("import { Base } from \"./c\";\nexport class DB extends Base {}\n")},
+					check: callsOnly(tsCaller, "src/c.ts Set1.inc")},
+				{name: "DB extends Base of b", files: map[string]*string{"src/db.ts": text("import { Base } from \"./b\";\nexport class DB extends Base {}\n")},
+					check: callsOnly(tsCaller, "src/b.ts Set1.inc")},
+			},
+		},
+		{
 			scenario: "a struct gains the embedded struct that a receiver names through a struct between them",
 			files: map[string]string{
 				"use.go":  pkg + "func use(d *DB) { d.Base.set.Inc(1) }\n",
