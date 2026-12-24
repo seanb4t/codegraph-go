@@ -13,9 +13,10 @@ import (
 )
 
 // ownerDependents returns the files outside inBatch whose field
-// references can resolve differently after the reparse of paths, in path
-// order. It covers the languages whose classes reach the fields of their
-// base classes. results are the new extraction results of paths.
+// references, or whose calls through a field or a variable, can resolve
+// differently after the reparse of paths, in path order. It covers the
+// languages of resolve.TracksOwners. results are the new extraction
+// results of paths.
 //
 // A reference to a field depends on the owner chain of the receiver: a
 // subclass can gain or lose a shadowing field, a base class can gain or
@@ -24,9 +25,15 @@ import (
 // change counts: its types, their supertypes that name a stored or new
 // type, or its fields and their visibility. The affected types are the types of such a path, before
 // and after, and the supertypes they name, with all their stored
-// ancestors. A file that refers to a field of an affected type is a
-// dependent. So is a file with an unresolved name that is the name of a
-// field of such a path, because that field can now resolve it.
+// ancestors. These files are dependents:
+//
+//   - a file that refers to a field of an affected type
+//   - a file with an unresolved name that is the name of a field of such
+//     a path, or of a stored field of an affected type, because that
+//     field can now resolve it
+//   - a file that refers to a field or a variable whose recorded type
+//     names an affected type, or a stored subtype of one, because a call
+//     through it looks for its method on that type
 func ownerDependents(idx *storeIndex, results []goextract.FileResult, paths []string, inBatch map[string]bool) ([]string, error) {
 	typeNames := make(map[string]bool)
 	fieldNames := make(map[string]bool)
@@ -96,7 +103,28 @@ func ownerDependents(idx *storeIndex, results []goextract.FileResult, paths []st
 	}
 	for id := range types {
 		for _, f := range idx.members[id] {
+			fieldNames[idx.names[f]] = true
 			for _, p := range idx.readers[f] {
+				add(p)
+			}
+		}
+	}
+	// named holds the names of the affected types and of their stored
+	// subtypes.
+	named := maps.Clone(typeNames)
+	seen := maps.Clone(types)
+	for queue := sortedBoolKeys(types); len(queue) > 0; queue = queue[1:] {
+		named[idx.names[queue[0]]] = true
+		for _, sub := range idx.subtypes[queue[0]] {
+			if !seen[sub] {
+				seen[sub] = true
+				queue = append(queue, sub)
+			}
+		}
+	}
+	for name := range named {
+		for _, d := range idx.typed[name] {
+			for _, p := range idx.readers[d] {
 				add(p)
 			}
 		}
@@ -121,7 +149,7 @@ type ownerFact struct{ name, visibility string }
 
 // ownerFacts are the facts of one file that the owner chains of other
 // files depend on: its types, the names of their supertypes, and its
-// fields by id. Only the languages whose classes inherit fields count.
+// fields by id. Only the languages of resolve.TracksOwners count.
 type ownerFacts struct {
 	types, supers map[string]bool
 	fields        map[string]ownerFact
@@ -132,7 +160,7 @@ func (a ownerFacts) equal(b ownerFacts) bool {
 }
 
 func (f *ownerFacts) add(n *schema.Node) {
-	if !resolve.InheritsMembers(n.Language) {
+	if !resolve.TracksOwners(n.Language) {
 		return
 	}
 	switch {
@@ -152,7 +180,7 @@ func (f *ownerFacts) keepKnownSupers(known map[string]bool) {
 }
 
 // knownTypeNames returns the names of the stored types and of the types
-// of results, in the languages whose classes inherit members.
+// of results, in the languages of resolve.TracksOwners.
 func knownTypeNames(idx *storeIndex, results []goextract.FileResult) (map[string]bool, error) {
 	if err := idx.load(); err != nil {
 		return nil, err
@@ -216,7 +244,7 @@ func storedOwnerFacts(r0 graphstore.Reader, path string) (ownerFacts, error) {
 			return f, err
 		}
 		f.add(n)
-		if !symbols.IsTypeKind(n.Kind) || !resolve.InheritsMembers(n.Language) {
+		if !symbols.IsTypeKind(n.Kind) || !resolve.TracksOwners(n.Language) {
 			continue
 		}
 		eit, err := r0.IterateEdges(id)
@@ -227,7 +255,11 @@ func storedOwnerFacts(r0 graphstore.Reader, path string) (ownerFacts, error) {
 		for eit.Next() {
 			switch e := eit.Edge(); e.Kind {
 			case goextract.RefKindEmbeds, goextract.EdgeKindExtends, goextract.EdgeKindImplements:
-				targets = append(targets, e.Target)
+				// The extraction names only the supertypes that a
+				// declaration writes.
+				if !isSynthesizedEdge(e) {
+					targets = append(targets, e.Target)
+				}
 			}
 		}
 		err = eit.Err()

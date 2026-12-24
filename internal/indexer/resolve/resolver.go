@@ -642,6 +642,14 @@ func InheritsMembers(lang string) bool {
 	return false
 }
 
+// TracksOwners reports whether a sync follows the owner facts of a file
+// of lang: its types, their supertypes and their fields. These are the
+// languages of InheritsMembers, and Go, whose structs promote the fields
+// of the structs that they embed.
+func TracksOwners(lang string) bool {
+	return lang == "go" || InheritsMembers(lang)
+}
+
 // inheritable reports whether a subclass written in lang reaches the
 // member n of a base class. A private member is out of reach, and in
 // Python a name with two leading underscores and no trailing pair is

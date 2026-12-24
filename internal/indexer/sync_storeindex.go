@@ -25,16 +25,24 @@ type storeIndex struct {
 	// data are the stored data symbols.
 	data []dataNode
 	// types maps a name to the ids of the types of that name in the
-	// languages whose classes inherit members.
+	// languages of resolve.TracksOwners.
 	types map[string][]string
+	// names maps the id of a data symbol, or of a type of those
+	// languages, to its name.
+	names map[string]string
+	// typed maps the name of a type to the ids of the data symbols whose
+	// recorded type names it.
+	typed map[string][]string
 	// binding are the stored binding edges.
 	binding []*schema.Edge
 	// readers maps a data symbol id to the paths of the files that refer
 	// to it, one entry per references edge.
 	readers map[string][]string
 	// supers maps a type id to the targets of its embeds, extends and
-	// implements edges.
+	// implements edges that a declaration writes.
 	supers map[string][]string
+	// subtypes maps a type id to the sources of those edges.
+	subtypes map[string][]string
 	// members maps a type id to the ids of the fields it contains.
 	members map[string][]string
 	// includers maps a C or C++ file to the paths of the files that
@@ -68,6 +76,9 @@ func (x *storeIndex) load() error {
 	}
 	x.pathOf = make(map[string]string)
 	x.types = make(map[string][]string)
+	x.names = make(map[string]string)
+	x.typed = make(map[string][]string)
+	x.subtypes = make(map[string][]string)
 	x.readers = make(map[string][]string)
 	x.supers = make(map[string][]string)
 	x.members = make(map[string][]string)
@@ -99,8 +110,13 @@ func (x *storeIndex) load() error {
 		switch {
 		case isDataID(n.Id):
 			x.data = append(x.data, dataNode{n.Id, n.Name, n.FilePath, x.moduleOf(n.FilePath, declared[n.FilePath])})
-		case symbols.IsTypeKind(n.Kind) && resolve.InheritsMembers(n.Language):
+			x.names[n.Id] = n.Name
+			if name := resolve.RecordedTypeName(n.DeclaredType); name != "" {
+				x.typed[name] = append(x.typed[name], n.Id)
+			}
+		case symbols.IsTypeKind(n.Kind) && resolve.TracksOwners(n.Language):
 			x.types[n.Name] = append(x.types[n.Name], n.Id)
+			x.names[n.Id] = n.Name
 		}
 	}
 	err = nit.Err()
@@ -117,7 +133,12 @@ func (x *storeIndex) load() error {
 		e := eit.Edge()
 		switch e.Kind {
 		case goextract.RefKindEmbeds, goextract.EdgeKindExtends, goextract.EdgeKindImplements:
-			x.supers[e.Source] = append(x.supers[e.Source], e.Target)
+			// An edge that a pass synthesizes supplies no field and no
+			// method to its source.
+			if !isSynthesizedEdge(e) {
+				x.supers[e.Source] = append(x.supers[e.Source], e.Target)
+				x.subtypes[e.Target] = append(x.subtypes[e.Target], e.Source)
+			}
 		case goextract.RefKindContains:
 			if nodeid.KindOf(e.Target) == goextract.KindField {
 				x.members[e.Source] = append(x.members[e.Source], e.Target)

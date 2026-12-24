@@ -223,6 +223,15 @@ func namesOneType(typ string) bool {
 	return !strings.HasSuffix(t, "[]") && !strings.ContainsAny(t, "|&")
 }
 
+// RecordedTypeName returns the name of the one type that the recorded
+// type text typ names, or "" for a text that names no owner.
+func RecordedTypeName(typ string) string {
+	if typ == "" || !namesOneType(typ) {
+		return ""
+	}
+	return baseTypeName(typ)
+}
+
 // fieldOf returns the field name of ownerID, or of the nearest supertype
 // that supplies one: a struct that a Go struct embeds, or a superclass,
 // whose private fields a subclass does not reach. It returns nil when
