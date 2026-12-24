@@ -88,13 +88,14 @@ var plainTypeKinds = map[string]bool{
 
 // headType returns the name node of the head type of the type or
 // constructor expression t, and the node of its qualifier, or nil for
-// none. The head type of `T[]` and of `Map<K, V>` is `T` and `Map`.
+// none. The head type of `T[]`, of `readonly T[]` and of `Map<K, V>` is
+// `T`, `T` and `Map`.
 func headType(t *tree_sitter.Node) (qualifier, name *tree_sitter.Node) {
 	for t != nil {
 		switch t.Kind() {
 		case "identifier", "type_identifier":
 			return nil, t
-		case "array_type", "parenthesized_type":
+		case "array_type", "parenthesized_type", "readonly_type":
 			t = t.NamedChild(0)
 		case "generic_type":
 			t = t.ChildByFieldName("name")

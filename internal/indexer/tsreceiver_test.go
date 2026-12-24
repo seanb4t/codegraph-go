@@ -261,6 +261,7 @@ func TestTSReceiverOfWrittenForms(t *testing.T) {
 	const (
 		counters = "export class Counter { bump(n: number) {} }\n"
 		holder   = "export class Holder { counter: Counter = new Counter(); items: Counter[] = [] }\n"
+		others   = "export class Other { bump(n: number) {} }\n"
 	)
 	cases := []receiverCase{
 		{scenario: "a field with an array type",
@@ -295,6 +296,39 @@ func TestTSReceiverOfWrittenForms(t *testing.T) {
 				"src/use.ts": "import * as ns from './ns'\n\n" + counters + "export class Spaced {\n  spaced: ns.Counter = new ns.Counter()\n  run() { this.spaced.bump(1) }\n}\n",
 			},
 			caller: "src/use.ts Spaced.run", want: "src/ns.ts Counter.bump"},
+		{scenario: "a qualified type that the module of its qualifier does not declare",
+			files: map[string]string{
+				"src/decl.ts":  counters,
+				"src/index.ts": "export { Counter } from './decl'\n",
+				"src/use.ts":   "import * as ns from './index'\n\n" + counters + "export class Spaced {\n  spaced: ns.Counter = new ns.Counter()\n  run() { this.spaced.bump(1) }\n}\n",
+			},
+			caller: "src/use.ts Spaced.run"},
+		{scenario: "a qualified type of a package beside a type of that name in the file",
+			files: map[string]string{
+				"src/use.ts": "import * as http from 'http'\n\nexport class Server { listen(n: number) {} }\nexport class App {\n  srv: http.Server = http.createServer()\n  run() { this.srv.listen(1) }\n}\n",
+			},
+			caller: "src/use.ts App.run"},
+		{scenario: "a field of this beside a parameter of the same name",
+			files: map[string]string{
+				"src/use.ts": counters + others + "export class Holder {\n  counter: Counter = new Counter()\n  run(counter: Other) { this.counter.bump(1) }\n}\n",
+			},
+			caller: "src/use.ts Holder.run", want: "src/use.ts Counter.bump"},
+		{scenario: "an inherited field of this beside a parameter of the same name",
+			files: map[string]string{
+				"src/use.ts": counters + others + "export class Base { counter: Counter = new Counter() }\nexport class Holder extends Base {\n  run(counter: Other) { this.counter.bump(1) }\n}\n",
+			},
+			caller: "src/use.ts Holder.run", want: "src/use.ts Counter.bump"},
+		{scenario: "a parameter of a function around the call with the name of an import",
+			files: map[string]string{
+				"src/vars.ts": "export class Decoy { bump(n: number) {} }\nexport const typed: Decoy = new Decoy()\n",
+				"src/use.ts":  "import { typed } from './vars'\n\nfunction outer(typed: any) {\n  function inner() { typed.bump(1) }\n  inner()\n}\n",
+			},
+			caller: "src/use.ts inner"},
+		{scenario: "a class that a function around the call declares",
+			files: map[string]string{
+				"src/use.ts": "function outer() {\n  class Local { static bump(n: number) {} }\n  function inner() { Local.bump(1) }\n  inner()\n}\n",
+			},
+			caller: "src/use.ts inner", want: "src/use.ts Local.bump"},
 	}
 	for _, c := range cases {
 		t.Run(c.scenario, func(t *testing.T) { requireReceiverCase(t, c) })

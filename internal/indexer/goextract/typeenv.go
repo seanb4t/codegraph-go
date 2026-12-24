@@ -84,6 +84,18 @@ func (e *TypeEnv) Lookup(name string) (string, bool) {
 	return "", false
 }
 
+// LookupAbove is Lookup from the scope around the nearest scope that
+// declares anchor. With the anchor `this`, it finds a field of the class
+// and no parameter or local of a method body.
+func (e *TypeEnv) LookupAbove(anchor, name string) (string, bool) {
+	for env := e; env != nil; env = env.parent {
+		if _, ok := env.names[anchor]; ok {
+			return env.parent.Lookup(name)
+		}
+	}
+	return "", false
+}
+
 // LookupAt returns the type of the declaration of name that the position
 // pos can see: the latest one whose scope holds pos. A local declared
 // after pos, or in another block, is not visible, so an import alias

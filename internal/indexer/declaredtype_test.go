@@ -301,7 +301,7 @@ func TestTypesThatRecordNothing(t *testing.T) {
 				"  atLimit: " + atLimit + ";\n  past: " + past + ";\n  qualified: NodeJS.Counter;\n" +
 				"  indexed: Counter[\"x\"];\n  object: { items: Counter[] };\n" +
 				"  conditional: string extends object ? string : Counter;\n  query: typeof make;\n" +
-				"  union: Counter | null;\n}\n",
+				"  union: Counter | null;\n  handler: (n: number) => void;\n  frozen: readonly Counter[];\n}\n",
 		}, []declaredCase{
 			{"a type at the limit", "src/h.ts", goextract.KindField, "atLimit", atLimit, "src/h"},
 			{"a type past the limit", "src/h.ts", goextract.KindField, "past", "", ""},
@@ -313,6 +313,8 @@ func TestTypesThatRecordNothing(t *testing.T) {
 			{"a conditional type", "src/h.ts", goextract.KindField, "conditional", "", ""},
 			{"a type query", "src/h.ts", goextract.KindField, "query", "", ""},
 			{"a union type", "src/h.ts", goextract.KindField, "union", "Counter | null", "src/h"},
+			{"a function type", "src/h.ts", goextract.KindField, "handler", "", ""},
+			{"a readonly array type", "src/h.ts", goextract.KindField, "frozen", "readonly Counter[]", "src/h"},
 		}},
 		{"java", map[string]string{
 			"p/H.java": "package p;\n\nclass H {\n  " + atLimit + " atLimit;\n  " + past + " past;\n}\n",

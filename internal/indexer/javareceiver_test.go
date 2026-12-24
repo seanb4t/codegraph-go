@@ -134,6 +134,43 @@ func TestJavaReceiverThroughDeclarations(t *testing.T) {
 		requireReceiverCase(t, receiverCase{files: use("o instanceof Other c"), caller: "p/Use.java Use.run", want: "p/Counter.java Counter.bump"})
 	})
 
+	t.Run("a field of this beside a parameter of the same name", func(t *testing.T) {
+		const (
+			counter = "package p;\n\npublic class Counter { public void bump(int n) {} }\n"
+			other   = "package p;\n\npublic class Other { public void bump(int n) {} }\n"
+		)
+		requireReceiverCase(t, receiverCase{
+			files: map[string]string{
+				"p/Counter.java": counter,
+				"p/Other.java":   other,
+				"p/Use.java":     "package p;\n\nclass Use {\n  Counter c;\n  void run(Other c) {\n    this.c.bump(1);\n  }\n}\n",
+			},
+			caller: "p/Use.java Use.run", want: "p/Counter.java Counter.bump",
+		})
+		requireReceiverCase(t, receiverCase{
+			files: map[string]string{
+				"p/Counter.java": counter,
+				"p/Other.java":   other,
+				"p/Base.java":    "package p;\n\npublic class Base { protected Counter c; }\n",
+				"p/Use.java":     "package p;\n\nclass Use extends Base {\n  void run(Other c) {\n    this.c.bump(1);\n  }\n}\n",
+			},
+			caller: "p/Use.java Use.run", want: "p/Counter.java Counter.bump",
+		})
+	})
+
+	t.Run("a field whose type a package qualifies beside a type of the calling package", func(t *testing.T) {
+		use := func(typ string) map[string]string {
+			return map[string]string{
+				"p/Remote.java": "package p;\n\npublic class Remote { public void run() {} }\n",
+				"q/Remote.java": "package q;\n\npublic class Remote { public void run() {} }\n",
+				"p/Use.java":    "package p;\n\nclass Use {\n  " + typ + " qualified;\n  void go() {\n    qualified.run();\n  }\n}\n",
+			}
+		}
+		requireReceiverCase(t, receiverCase{files: use("q.Remote"), caller: "p/Use.java Use.go", want: "q/Remote.java Remote.run"})
+		// A package that the index does not hold gives no type.
+		requireReceiverCase(t, receiverCase{files: use("r.Remote"), caller: "p/Use.java Use.go"})
+	})
+
 	t.Run("a static field of a class of another package", func(t *testing.T) {
 		requireReceiverCase(t, receiverCase{
 			files: map[string]string{

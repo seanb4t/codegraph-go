@@ -336,7 +336,7 @@ func (ex *extractor) callReceiver(env *goextract.TypeEnv, object *tree_sitter.No
 			path = goextract.DeferredMember(owner, name)
 			known := ""
 			if fromThis && i == len(fields)-1 {
-				known, _ = env.Lookup(name)
+				known, _ = env.LookupAbove("this", name)
 			}
 			if known != "" {
 				typ = known

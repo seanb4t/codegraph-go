@@ -295,7 +295,7 @@ func (ex *extractor) callReceiver(env *goextract.TypeEnv, object *tree_sitter.No
 			path = goextract.DeferredMember(owner, name)
 			known := ""
 			if fromThis && i == len(props)-1 {
-				known, _ = env.Lookup(name)
+				known, _ = env.LookupAbove("this", name)
 			}
 			if known != "" {
 				typ = known
@@ -343,8 +343,16 @@ func (ex *extractor) receiver(env *goextract.TypeEnv, object *tree_sitter.Node) 
 		return "", ""
 	case "identifier":
 		name := object.Utf8Text(ex.src)
-		if _, declared := env.LookupAt(name, uint32(object.StartByte())); !declared {
-			if origin, ok := ex.namedImportOrigin[name]; ok {
+		pos := uint32(object.StartByte())
+		if _, declared := env.LookupAt(name, pos); !declared {
+			origin, named := ex.namedImportOrigin[name]
+			_, imported := ex.result.Imports[name]
+			if (named || imported) && ex.locals.declaredAt(name, pos) {
+				// A local name of a scope around the call hides the
+				// import.
+				return goextract.LocalAlias(name), ""
+			}
+			if named {
 				return name, origin
 			}
 		}
