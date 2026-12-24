@@ -79,7 +79,7 @@
       }
     },
     {
-      "description": "Renovate merges, not GitHub auto-merge. GitHub waits only for the required checks, so #455 and #460 merged with the corpora check red. Renovate waits for every check. GitHub auto-merge also ignores the ruleset bypass that gives Renovate the approval (github/docs#45265). The shared worker config turns platformAutomerge on for minor and patch updates, so the top-level key needs this rule beside it.",
+      "description": "Renovate merges, not GitHub auto-merge. GitHub waits only for the required checks, so #455 and #460 merged with the corpora check red. Renovate waits for every check. The shared worker config turns platformAutomerge on for minor and patch updates, so the top-level key needs this rule beside it.",
       "matchPackageNames": [
         "*"
       ],
