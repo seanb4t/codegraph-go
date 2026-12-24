@@ -150,15 +150,16 @@ func Types(view symbols.View, modulePath string, r goextract.FileResult) TypeOut
 			// A method whose receiver type lives in a different file
 			// (02-03's 4th UnresolvedRef kind). The receiver type is
 			// always declared in the method's own package in valid
-			// Go, so this is always an unqualified lookup.
-			typeID, ok := rs.resolveRef(r, ref, true)
+			// Go, so this is always an unqualified lookup. The builder
+			// makes the method a member of the type by the same lookup.
+			owner, ok := view.TypeIn(r.ImportPath, ref.Name)
 			if !ok {
 				out.unresolved++
 				wait("", ref.Name)
 				continue
 			}
 			out.edges = append(out.edges, &schema.Edge{
-				Source: typeID, Target: ref.FromID, Kind: "contains",
+				Source: owner.ID, Target: ref.FromID, Kind: "contains",
 				Provenance: "ast",
 			})
 			out.resolved++

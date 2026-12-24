@@ -25,13 +25,16 @@ var (
 	// A class of the languages in inheritFieldLangs has the fields of its
 	// base classes. In each language, a class has their methods.
 	inheritFieldLangs  = []string{"py", "ts", "java"}
-	inheritMethodLangs = []string{"py", "ts", "java", "cs", "go"}
+	inheritMethodLangs = []string{"py", "ts", "java", "cs", "go", goSplit}
 	inheritMembers     = []string{"alpha", "beta"}
 	// A reader calls a method through a value of a known class, through
 	// its own instance as a subclass, or through a value of unknown type
 	// in a method of a subclass.
 	inheritReceivers = []string{"value", "self", "unknown"}
 )
+
+// goSplit is Go with the methods of each type in another file than the type.
+const goSplit = "go split"
 
 // inheritClass is one class of the model. A class extends only classes of
 // a lower number, so the model has no inheritance cycle.
@@ -98,7 +101,7 @@ func (m *inheritTree) drawBases(t *rapid.T, i int) []int {
 		return nil
 	}
 	most := 1
-	if m.Lang == "py" || m.Lang == "go" {
+	if m.Lang == "py" || m.ext() == "go" {
 		most = min(i, 2)
 	}
 	return rapid.SliceOfNDistinct(rapid.IntRange(0, i-1), 0, most, rapid.ID).Draw(t, "bases")
@@ -151,6 +154,9 @@ func (m *inheritTree) files() map[string]string {
 		if c.Present {
 			name := fmt.Sprintf("C%d", i)
 			out[m.path(name)] = m.renderClass(name, c)
+			if m.Lang == goSplit {
+				out[m.path(name+"_methods")] = "package prop\n" + renderGoMethods(name, c)
+			}
 		}
 	}
 	for i, r := range m.Readers {
@@ -164,7 +170,23 @@ func (m *inheritTree) path(name string) string {
 	if m.Lang == "java" {
 		return "p/" + name + ".java"
 	}
-	return strings.ToLower(name) + "." + m.Lang
+	return strings.ToLower(name) + "." + m.ext()
+}
+
+// ext returns the file extension of the language of the tree.
+func (m *inheritTree) ext() string {
+	if m.Lang == goSplit {
+		return "go"
+	}
+	return m.Lang
+}
+
+func renderGoMethods(name string, c inheritClass) string {
+	var b strings.Builder
+	for _, member := range c.Members {
+		fmt.Fprintf(&b, "\nfunc (%s) %s() {}\n", name, member)
+	}
+	return b.String()
 }
 
 func (m *inheritTree) renderClass(name string, c inheritClass) string {
@@ -222,14 +244,14 @@ func (m *inheritTree) renderClass(name string, c inheritClass) string {
 			fmt.Fprintf(&b, "    public void %s() {}\n", member)
 		}
 		b.WriteString("}\n")
-	case "go":
+	case "go", goSplit:
 		fmt.Fprintf(&b, "package prop\n\ntype %s struct {\n", name)
 		for _, base := range bases {
 			fmt.Fprintf(&b, "\t%s\n", base)
 		}
 		b.WriteString("}\n")
-		for _, member := range c.Members {
-			fmt.Fprintf(&b, "\nfunc (%s) %s() {}\n", name, member)
+		if m.Lang == "go" {
+			b.WriteString(renderGoMethods(name, c))
 		}
 	}
 	return b.String()
@@ -265,7 +287,7 @@ func (m *inheritTree) renderCaller(name, class string, r inheritReader) string {
 			param, recv = ", d", "d"
 		}
 		return fmt.Sprintf("from %s import %s\n\n\nclass %s(%s):\n    def use(self%s):\n        %s.%s()\n", file, class, name, base, param, recv, r.Member)
-	case "go":
+	case "go", goSplit:
 		embedded := class
 		recv = "r"
 		switch r.Receiver {

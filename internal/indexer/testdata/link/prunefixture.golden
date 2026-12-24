@@ -6,10 +6,11 @@ edge {"source":"method:3540fc5f6a30b5752ed14abb5e59a227","target":"field:566664a
 edge {"source":"struct:01194740ad4d098d45baade7e8e34259","target":"field:566664a2a063e657215cc4447719bd08","kind":"contains","provenance":"ast"}
 edge {"source":"struct:01194740ad4d098d45baade7e8e34259","target":"method:3540fc5f6a30b5752ed14abb5e59a227","kind":"contains","provenance":"ast"}
 edge {"source":"function:aa3c50643dfdc74220c36d245bd9c32e","target":"function:97d1957abd01ac79c7995c593af3ccbe","kind":"calls","line":7,"col":8,"provenance":"ast"}
+edge {"source":"function:e75c95f3f9fb5d299212a580ea856717","target":"method:3540fc5f6a30b5752ed14abb5e59a227","kind":"calls","line":7,"col":8,"provenance":"ast","receiverType":"Widget"}
 file {"path":"pkg/a.go","contentHash":"0bdeb1b9043e82fa3eb6f564b00a7b75acf9da3b262a7fe122a3befa1db1b99c","language":"go","nodeCount":"2","edgeCount":"1","sizeBytes":"150"}
 file {"path":"pkg/b.go","contentHash":"b3d936793763cc27e9b24ff403a40ae8b09e7edf0ca7ff404721dac514f85c6d","language":"go","nodeCount":"2","edgeCount":"2","sizeBytes":"246"}
 file {"path":"pkg/types.go","contentHash":"b06ef2d8f35ed6b6618da78953cc968a68604106bb06fdbc602b55adadd7857a","language":"go","nodeCount":"3","edgeCount":"2","sizeBytes":"177"}
-file {"path":"pkg/caller.go","contentHash":"67d7dbd13dec6dc1b6811ac4716d37d52cab96f98fde43918274fe2f3427b798","language":"go","nodeCount":"2","edgeCount":"1","sizeBytes":"242","unresolvedNames":[{"moduleKey":"example.com/prunefixture/pkg","name":"Describe"}]}
+file {"path":"pkg/caller.go","contentHash":"67d7dbd13dec6dc1b6811ac4716d37d52cab96f98fde43918274fe2f3427b798","language":"go","nodeCount":"2","edgeCount":"2","sizeBytes":"242"}
 file {"path":"pkg/methods.go","contentHash":"254191823d0f9485f648ec5b4aabb806db10eb2cb656ea5e7e0f892331a24975","language":"go","nodeCount":"2","edgeCount":"2","sizeBytes":"165"}
 index pkg/a.go node file:4d80f6cfb550f6c0f9dfa9186b58dadc
 index pkg/a.go node function:97d1957abd01ac79c7995c593af3ccbe
@@ -21,6 +22,7 @@ index pkg/b.go edge function:aa3c50643dfdc74220c36d245bd9c32e calls function:97d
 index pkg/caller.go node file:2210b27b96e135b9dfdf20927351079a
 index pkg/caller.go node function:e75c95f3f9fb5d299212a580ea856717
 index pkg/caller.go edge file:2210b27b96e135b9dfdf20927351079a contains function:e75c95f3f9fb5d299212a580ea856717
+index pkg/caller.go edge function:e75c95f3f9fb5d299212a580ea856717 calls method:3540fc5f6a30b5752ed14abb5e59a227
 index pkg/methods.go node file:072d8bd467bbde1166b3307f3fc57d7b
 index pkg/methods.go node method:3540fc5f6a30b5752ed14abb5e59a227
 index pkg/methods.go edge method:3540fc5f6a30b5752ed14abb5e59a227 references field:566664a2a063e657215cc4447719bd08
