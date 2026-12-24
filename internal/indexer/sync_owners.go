@@ -5,6 +5,7 @@ import (
 	"maps"
 	"strings"
 
+	"github.com/seanb4t/codegraph-go/internal/bfs"
 	"github.com/seanb4t/codegraph-go/internal/graphstore"
 	"github.com/seanb4t/codegraph-go/internal/indexer/goextract"
 	"github.com/seanb4t/codegraph-go/internal/indexer/resolve"
@@ -15,24 +16,29 @@ import (
 // ownerDependents returns the files outside inBatch whose field
 // references, or whose calls through a field or a variable, can resolve
 // differently after the reparse of paths, in path order. It covers the
-// languages of resolve.TracksOwners. results are the new extraction
-// results of paths.
+// languages of resolve.TracksOwners. results hold the new extraction
+// results of paths, and those of every earlier wave of the sync.
 //
 // A reference to a field depends on the owner chain of the receiver: a
 // subclass can gain or lose a shadowing field, a base class can gain or
 // lose the field or change its access, and a new or removed subclass
 // opens or closes a field to replacement. Only a path whose owner facts
 // change counts: its types, their supertypes that name a stored or new
-// type, or its fields and their visibility. The affected types are the types of such a path, before
-// and after, and the supertypes they name, with all their stored
-// ancestors. These files are dependents:
+// type, or its fields and their visibility. The affected types are the
+// types of such a path, before and after, and the supertypes they name.
+// They are also the stored subtypes of these that have more than one
+// supertype, because a member of one branch can hide a member of the
+// other. The stored ancestors of all of these are affected too.
+//
+// These files are dependents:
 //
 //   - a file that refers to a field of an affected type, or whose
 //     receiver names an affected type as an embedded struct
 //   - a file with an unresolved name that is the name of a field of such
-//     a path, of a stored field of an affected type or of a supertype of
-//     such a path, because that field or embedded struct can now resolve
-//     it
+//     a path, of a field of an affected type or of a supertype of such a
+//     path, because that field or embedded struct can now resolve it: a
+//     new class between a reader and a field brings the field into reach
+//     and declares none
 //   - a file that refers to a field or a variable whose recorded type
 //     names an affected type, or a stored subtype of one, because a call
 //     through it looks for its method on that type
@@ -108,6 +114,18 @@ func ownerDependents(idx *storeIndex, results []goextract.FileResult, paths []st
 		}
 	}
 
+	// A subtype with one supertype reaches no other ancestors than the
+	// types above, so it adds nothing.
+	for _, id := range sortedBoolKeys(types) {
+		bfs.Levels(id, func(id string) []string { return idx.subs[id] }, func(level []string) bool {
+			for _, s := range level {
+				if len(idx.supers[s]) > 1 {
+					types[s] = true
+				}
+			}
+			return false
+		})
+	}
 	for _, id := range sortedBoolKeys(types) {
 		symbols.WalkSupertypes(id, idx.supers, func(s string) bool {
 			types[s] = true
@@ -126,7 +144,7 @@ func ownerDependents(idx *storeIndex, results []goextract.FileResult, paths []st
 			add(p)
 		}
 		for _, f := range idx.members[id] {
-			fieldNames[idx.names[f]] = true
+			fieldNames[idx.fieldName[f]] = true
 			for _, p := range idx.readers[f] {
 				add(p)
 			}
@@ -142,8 +160,8 @@ func ownerDependents(idx *storeIndex, results []goextract.FileResult, paths []st
 		}
 	}
 	for queue := sortedBoolKeys(seen); len(queue) > 0; queue = queue[1:] {
-		named[idx.names[queue[0]]] = true
-		for _, sub := range idx.subtypes[queue[0]] {
+		named[idx.className[queue[0]]] = true
+		for _, sub := range idx.subs[queue[0]] {
 			if !seen[sub] {
 				seen[sub] = true
 				queue = append(queue, sub)
@@ -159,7 +177,7 @@ func ownerDependents(idx *storeIndex, results []goextract.FileResult, paths []st
 	}
 	if len(fieldNames) > 0 {
 		skip := func(path string) bool { return inBatch[path] }
-		match := func(u *schema.UnresolvedName) bool { return fieldNames[u.GetName()] }
+		match := func(_ *schema.File, u *schema.UnresolvedName) bool { return fieldNames[u.GetName()] }
 		waiting, err := filesWithUnresolved(idx.r0, skip, match)
 		if err != nil {
 			return nil, err

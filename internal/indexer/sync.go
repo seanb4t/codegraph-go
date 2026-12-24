@@ -592,10 +592,10 @@ func syncIncremental(repoRoot, storeDir string, opts Options, start time.Time) (
 		w.Close()
 		return Stats{}, err
 	}
-	// A file that refers to a field through a class whose owner chain the
+	// A file that refers to a member through a class whose owner chain the
 	// reparse can change is reparsed too, so the reference follows the
-	// fields and subclasses that the chain now has.
-	owners, err := ownerDependents(deps, results, reparsed, inBatch)
+	// members and subclasses that the chain now has.
+	owners, err := memberDependents(deps, results, reparsed, inBatch)
 	if err != nil {
 		w.Close()
 		return Stats{}, err
@@ -603,8 +603,9 @@ func syncIncremental(repoRoot, storeDir string, opts Options, start time.Time) (
 	waiting = mergeSortedPaths(waiting, outbid, more, readers, owners)
 	// The later waves. A file of a wave can emit a shared id that the
 	// cycle did not hold yet, or change the binding facts of a data
-	// symbol, and the files that emit that id or read that symbol then
-	// form the next wave. The loop ends when a wave adds no file.
+	// symbol or the owner chain of a member, and the files that emit that
+	// id or refer to that symbol or member then form the next wave. The
+	// loop ends when a wave adds no file.
 	for len(waiting) > 0 {
 		waitingFiles := make([]discover.DiscoveredFile, 0, len(waiting))
 		for _, path := range waiting {
@@ -644,9 +645,10 @@ func syncIncremental(repoRoot, storeDir string, opts Options, start time.Time) (
 			w.Close()
 			return Stats{}, err
 		}
-		// A file of a wave can change its owner facts too: a supertype
-		// that it waited on resolves now.
-		owners, err := ownerDependents(deps, results, wavePaths, inBatch)
+		// A file of a wave did not change, but a supertype that it names
+		// can resolve now. The pass gets the results of every wave, because
+		// an earlier wave can hold the new supertype.
+		owners, err := memberDependents(deps, results, wavePaths, inBatch)
 		if err != nil {
 			w.Close()
 			return Stats{}, err
@@ -1606,6 +1608,21 @@ func waveDependents(idx *storeIndex, results []goextract.FileResult, paths []str
 	return mergeSortedPaths(readers, includers), nil
 }
 
+// memberDependents returns, sorted, the files outside inBatch that refer
+// to a field or a method through a class whose owner chain the reparse of
+// paths can change. results hold those of every earlier wave too.
+func memberDependents(idx *storeIndex, results []goextract.FileResult, paths []string, inBatch map[string]bool) ([]string, error) {
+	fields, err := ownerDependents(idx, results, paths, inBatch)
+	if err != nil {
+		return nil, err
+	}
+	methods, err := methodDependents(idx, results, paths, inBatch)
+	if err != nil {
+		return nil, err
+	}
+	return mergeSortedPaths(fields, methods), nil
+}
+
 // mergeSortedPaths returns the sorted union of a and each slice of
 // more. a is sorted and holds no path twice.
 func mergeSortedPaths(a []string, more ...[]string) []string {
@@ -1645,7 +1662,7 @@ func filesWaitingOn(r0 graphstore.Reader, names map[unresolvedKey]struct{}, chan
 	for k := range names {
 		anyModule[k.name] = true
 	}
-	match := func(u *schema.UnresolvedName) bool {
+	match := func(_ *schema.File, u *schema.UnresolvedName) bool {
 		if u.GetModuleKey() == resolve.AnyModule {
 			return anyModule[u.GetName()]
 		}
@@ -1657,7 +1674,7 @@ func filesWaitingOn(r0 graphstore.Reader, names map[unresolvedKey]struct{}, chan
 
 // filesWithUnresolved returns, sorted, the paths of r0's files that skip
 // does not exclude and that have an unresolved name that match accepts.
-func filesWithUnresolved(r0 graphstore.Reader, skip func(path string) bool, match func(*schema.UnresolvedName) bool) ([]string, error) {
+func filesWithUnresolved(r0 graphstore.Reader, skip func(path string) bool, match func(*schema.File, *schema.UnresolvedName) bool) ([]string, error) {
 	it, err := r0.IterateFiles()
 	if err != nil {
 		return nil, err
@@ -1672,7 +1689,7 @@ func filesWithUnresolved(r0 graphstore.Reader, skip func(path string) bool, matc
 			continue
 		}
 		for _, u := range f.GetUnresolvedNames() {
-			if match(u) {
+			if match(f, u) {
 				paths = append(paths, path)
 				break
 			}
