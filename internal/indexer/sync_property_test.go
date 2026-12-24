@@ -2,8 +2,10 @@ package indexer
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -11,6 +13,7 @@ import (
 	"pgregory.net/rapid"
 
 	"github.com/seanb4t/codegraph-go/internal/graphstore"
+	"github.com/seanb4t/codegraph-go/internal/indexer/goextract"
 	"github.com/seanb4t/codegraph-go/internal/indexer/invariant"
 )
 
@@ -52,6 +55,68 @@ type propCall struct {
 // propModel is the tree that the property writes to disk.
 type propModel struct {
 	files map[string][]propDecl
+	recv  propReceiver
+}
+
+// propReceiver is the part of the model whose declarations type the
+// receiver of a call from another file. It is one Go package with one
+// declaration in each file, so an edit of one declaration leaves the file
+// of each caller and of each other declaration as it is. No operation on
+// the files of the model reaches these files.
+type propReceiver struct {
+	// Field is the type of the field set of Holder, Set or Other, or ""
+	// for no field.
+	Field string
+	// Embeds makes Holder embed Base, which declares the field deep.
+	Embeds bool
+	// Roots makes Set embed Root, which declares the method Deep.
+	Roots bool
+	// Var declares the variable shared of the package.
+	Var bool
+}
+
+// propRecvDir is the directory of the receiver part. propRecvCallers are
+// its functions that call through a field of Holder.
+const propRecvDir = "recv/"
+
+var propRecvCallers = []string{"useField", "usePromoted", "useRoot"}
+
+// sources returns the content of the files of r by path.
+func (r propReceiver) sources() map[string]string {
+	const pkg = "package recv\n\n"
+	set, holder := "type Set struct{}\n", "type Holder struct {\n"
+	if r.Roots {
+		set = "type Set struct{ Root }\n"
+	}
+	if r.Embeds {
+		holder += "\tBase\n"
+	}
+	if r.Field != "" {
+		holder += "\tset *" + r.Field + "\n"
+	}
+	out := map[string]string{
+		propRecvDir + "set.go":          pkg + set + "\nfunc (*Set) Inc() {}\n\ntype Other struct{}\n\nfunc (*Other) Inc() {}\n",
+		propRecvDir + "root.go":         pkg + "type Root struct{}\n\nfunc (*Root) Deep() {}\n",
+		propRecvDir + "base.go":         pkg + "type Base struct{ deep *Set }\n",
+		propRecvDir + "holder.go":       pkg + holder + "}\n",
+		propRecvDir + "use_field.go":    pkg + "func useField(h *Holder) { h.set.Inc() }\n",
+		propRecvDir + "use_promoted.go": pkg + "func usePromoted(h *Holder) { h.deep.Inc() }\n",
+		propRecvDir + "use_root.go":     pkg + "func useRoot(h *Holder) { h.set.Deep() }\n",
+		propRecvDir + "use_var.go":      pkg + "func useVar() { shared.Inc() }\n",
+	}
+	if r.Var {
+		out[propRecvDir+"vars.go"] = pkg + "var shared *Set\n"
+	}
+	return out
+}
+
+// sources returns the content of each file of the tree by path.
+func (m *propModel) sources() map[string]string {
+	out := m.recv.sources()
+	for p := range m.files {
+		out[p] = m.render(p)
+	}
+	return out
 }
 
 var (
@@ -442,6 +507,42 @@ var propOps = []func(t *rapid.T, m *propModel) string{
 	},
 }
 
+// propRecvOps are the operations on the declarations of the receiver
+// part.
+var propRecvOps = []func(t *rapid.T, m *propModel) string{
+	func(t *rapid.T, m *propModel) string { // change the type of the receiver field
+		switch m.recv.Field {
+		case "":
+			return ""
+		case "Set":
+			m.recv.Field = "Other"
+		default:
+			m.recv.Field = "Set"
+		}
+		return "change the type of Holder.set to " + m.recv.Field
+	},
+	func(t *rapid.T, m *propModel) string { // remove the receiver field, or add it again
+		if m.recv.Field != "" {
+			m.recv.Field = ""
+			return "remove Holder.set"
+		}
+		m.recv.Field = rapid.SampledFrom([]string{"Set", "Other"}).Draw(t, "fieldType")
+		return "add Holder.set of the type " + m.recv.Field
+	},
+	func(t *rapid.T, m *propModel) string { // add or remove the embedded struct
+		m.recv.Embeds = !m.recv.Embeds
+		return fmt.Sprintf("set Holder embeds Base to %v", m.recv.Embeds)
+	},
+	func(t *rapid.T, m *propModel) string { // add or remove the struct with the method
+		m.recv.Roots = !m.recv.Roots
+		return fmt.Sprintf("set Set embeds Root to %v", m.recv.Roots)
+	},
+	func(t *rapid.T, m *propModel) string { // add or remove the variable of the package
+		m.recv.Var = !m.recv.Var
+		return fmt.Sprintf("set the variable shared to %v", m.recv.Var)
+	},
+}
+
 // goPaths returns the model's Go files.
 func (m *propModel) goPaths() []string {
 	var out []string
@@ -500,16 +601,17 @@ func drawDecl(t *rapid.T, m *propModel, functions bool) (string, int, bool) {
 // content differs from written, and removes each written file that is not
 // in m.
 func writeModel(t *rapid.T, root string, m *propModel, written map[string]string) {
+	sources := m.sources()
 	for p := range written {
-		if _, ok := m.files[p]; !ok {
+		if _, ok := sources[p]; !ok {
 			if err := os.Remove(filepath.Join(root, p)); err != nil {
 				t.Fatalf("remove %s: %v", p, err)
 			}
 			delete(written, p)
 		}
 	}
-	for _, p := range m.paths() {
-		src := m.render(p)
+	for _, p := range slices.Sorted(maps.Keys(sources)) {
+		src := sources[p]
 		if prev, ok := written[p]; ok && prev == src {
 			continue
 		}
@@ -559,18 +661,70 @@ func newPropRun(t *rapid.T, base string) (dir, root string, m *propModel) {
 	if err := os.WriteFile(filepath.Join(root, "go.mod"), []byte("module example.com/prop\n\ngo 1.26\n"), 0o644); err != nil {
 		t.Fatalf("write go.mod: %v", err)
 	}
-	return dir, root, &propModel{files: map[string][]propDecl{
-		"a.go": {{Name: "alpha"}},
-		"x.ts": {{Name: "alpha"}},
-	}}
+	return dir, root, &propModel{
+		files: map[string][]propDecl{
+			"a.go": {{Name: "alpha"}},
+			"x.ts": {{Name: "alpha"}},
+		},
+		recv: propReceiver{Field: "Set", Embeds: true, Roots: true, Var: true},
+	}
+}
+
+// callsThroughField reports whether a function of the receiver part that
+// calls through a field of Holder has a call edge in r.
+func callsThroughField(t *rapid.T, r graphstore.Reader) bool {
+	nit, err := r.IterateNodes()
+	if err != nil {
+		t.Fatalf("IterateNodes: %v", err)
+	}
+	var callers []string
+	for nit.Next() {
+		n := nit.Node()
+		if strings.HasPrefix(n.FilePath, propRecvDir) && n.Kind == goextract.KindFunction && slices.Contains(propRecvCallers, n.Name) {
+			callers = append(callers, n.Id)
+		}
+	}
+	err = nit.Err()
+	nit.Close()
+	if err != nil {
+		t.Fatalf("IterateNodes: %v", err)
+	}
+	for _, id := range callers {
+		eit, err := r.IterateEdges(id)
+		if err != nil {
+			t.Fatalf("IterateEdges: %v", err)
+		}
+		found := false
+		for eit.Next() {
+			found = found || eit.Edge().Kind == goextract.RefKindCalls
+		}
+		err = eit.Err()
+		eit.Close()
+		if err != nil {
+			t.Fatalf("IterateEdges: %v", err)
+		}
+		if found {
+			return true
+		}
+	}
+	return false
 }
 
 // TestSyncEqualsFreshIndex runs Sync after each step of a generated
 // sequence of file and declaration edits, checks the invariants after each
 // sync, and then checks that the store equals a fresh index of the final
-// tree (INDX-03, INDX-04).
+// tree (INDX-03, INDX-04). Half of the runs draw only the operations of
+// the receiver part. At least one run must end with a call edge through
+// a field, so the property reaches the receivers that a declaration
+// types.
 func TestSyncEqualsFreshIndex(t *testing.T) {
 	base := t.TempDir()
+	throughField := 0
+	defer func() {
+		if !t.Failed() && throughField == 0 {
+			t.Errorf("no run ended with a call edge through a field of the receiver part")
+		}
+	}()
 	rapid.Check(t, func(t *rapid.T) {
 		dir, root, m := newPropRun(t, base)
 		storeDir, freshDir := filepath.Join(dir, "store"), filepath.Join(dir, "fresh")
@@ -598,10 +752,14 @@ func TestSyncEqualsFreshIndex(t *testing.T) {
 		}
 		checkStore(t, storeDir, len(m.files))
 
+		ops := slices.Concat(propOps, propRecvOps)
+		if rapid.Bool().Draw(t, "receiverEdits") {
+			ops = propRecvOps
+		}
 		steps := rapid.IntRange(1, 8).Draw(t, "steps")
 		for i := 0; i < steps; i++ {
-			op := rapid.IntRange(0, len(propOps)-1).Draw(t, "op")
-			desc := propOps[op](t, m)
+			op := rapid.IntRange(0, len(ops)-1).Draw(t, "op")
+			desc := ops[op](t, m)
 			if desc == "" {
 				continue
 			}
@@ -622,6 +780,9 @@ func TestSyncEqualsFreshIndex(t *testing.T) {
 		defer closeFresh()
 		if err := invariant.Equal(synced, fresh); err != nil {
 			t.Fatalf("the synced store differs from a fresh index (first store: synced):\n%v", err)
+		}
+		if callsThroughField(t, fresh) {
+			throughField++
 		}
 	})
 }
