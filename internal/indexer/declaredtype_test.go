@@ -292,7 +292,9 @@ func TestTypesThatRecordNothing(t *testing.T) {
 			{"a qualifier that names no import", "p/p.go", goextract.KindField, "db", "", ""},
 		}},
 		{"typescript", map[string]string{
-			"src/h.ts": "export class Counter {}\nfunction make(): any { return null }\nexport class Holder {\n" +
+			"src/h.ts": "import { " + past + " as Short } from \"./other\";\n" +
+				"export class Counter {}\nfunction make(): any { return null }\nexport class Holder {\n" +
+				"  renamed: Short;\n  made = new Short();\n" +
 				"  atLimit: " + atLimit + ";\n  past: " + past + ";\n  qualified: NodeJS.Counter;\n" +
 				"  indexed: Counter[\"x\"];\n  object: { items: Counter[] };\n" +
 				"  conditional: string extends object ? string : Counter;\n  query: typeof make;\n" +
@@ -301,6 +303,8 @@ func TestTypesThatRecordNothing(t *testing.T) {
 			{"a type at the limit", "src/h.ts", goextract.KindField, "atLimit", atLimit, "src/h"},
 			{"a type past the limit", "src/h.ts", goextract.KindField, "past", "", ""},
 			{"a qualifier that names no import", "src/h.ts", goextract.KindField, "qualified", "", ""},
+			{"a short local name of a name past the limit", "src/h.ts", goextract.KindField, "renamed", "", ""},
+			{"new of a short local name of a name past the limit", "src/h.ts", goextract.KindField, "made", "", ""},
 			{"an indexed access type", "src/h.ts", goextract.KindField, "indexed", "", ""},
 			{"an object type", "src/h.ts", goextract.KindField, "object", "", ""},
 			{"a conditional type", "src/h.ts", goextract.KindField, "conditional", "", ""},

@@ -29,6 +29,17 @@ func (ex *extractor) declaratorType(env *goextract.TypeEnv, d *tree_sitter.Node,
 // type and whose text can read as one, such as an object type or an
 // indexed access type.
 func (ex *extractor) declaredType(d *tree_sitter.Node) (typ, module string) {
+	typ, module = ex.exportedType(d)
+	if len(typ) > goextract.MaxRecordedTypeLen {
+		return "", ""
+	}
+	return typ, module
+}
+
+// exportedType is declaredType with no limit on the result: the text can
+// be longer than the written type when the name that the module exports
+// is longer than the local name.
+func (ex *extractor) exportedType(d *tree_sitter.Node) (typ, module string) {
 	typ = ex.declaratorType(goextract.NewTypeEnv(nil), d, true)
 	if typ == "" || len(typ) > goextract.MaxRecordedTypeLen {
 		return "", ""
