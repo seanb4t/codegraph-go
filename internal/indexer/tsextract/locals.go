@@ -10,8 +10,8 @@ import (
 
 // localNames holds each name that a scope inside the module declares,
 // with the span of that scope: a parameter, a binding of a block or of a
-// function, a function or a class that a block declares, and the name of
-// a function or class expression. A name that the module itself declares
+// function, a function, a class or an enum that a block declares, and the
+// name of a function or class expression. A name that the module itself declares
 // is not in it. A name is in its scope from the start of the scope, also
 // before its declaration.
 type localNames struct {
@@ -99,7 +99,7 @@ func (ex *extractor) collectLocals(root *tree_sitter.Node) {
 		inner.module = in.module && (n.Kind() == "program" || n.Kind() == "export_statement")
 
 		switch n.Kind() {
-		case "function_declaration", "generator_function_declaration", "class_declaration", "abstract_class_declaration":
+		case "function_declaration", "generator_function_declaration", "class_declaration", "abstract_class_declaration", "enum_declaration":
 			if name := n.ChildByFieldName("name"); name != nil && !in.module {
 				ex.locals.add(name.Utf8Text(ex.src), in.blockAt, in.blockEnd)
 			}
@@ -107,7 +107,7 @@ func (ex *extractor) collectLocals(root *tree_sitter.Node) {
 			if name := n.ChildByFieldName("name"); name != nil {
 				ex.locals.add(name.Utf8Text(ex.src), at, end)
 			}
-		case "lexical_declaration", "variable_declaration":
+		case "lexical_declaration", "variable_declaration", "using_declaration":
 			if in.module {
 				break
 			}

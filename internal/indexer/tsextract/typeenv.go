@@ -56,7 +56,9 @@ func (ex *extractor) fieldsOf(body *tree_sitter.Node) *goextract.TypeEnv {
 }
 
 // bodyEnv returns the environment of one function body: `this`, the
-// parameters of sig, and every local declared in body.
+// parameters of sig, and every local declared in body. Inside a function
+// of the body that is no arrow function, and inside a class of the body,
+// `this` has no known type.
 func (ex *extractor) bodyEnv(fields *goextract.TypeEnv, typeName string, sig, body *tree_sitter.Node) *goextract.TypeEnv {
 	env := goextract.NewTypeEnv(fields)
 	env.Declare("this", typeName)
@@ -99,10 +101,15 @@ func (ex *extractor) bodyEnv(fields *goextract.TypeEnv, typeName string, sig, bo
 			if p := n.ChildByFieldName("parameter"); p != nil {
 				declarePattern(p, uint32(n.StartByte()), uint32(n.EndByte()))
 			}
+		case "class_body":
+			env.DeclareIn("this", "", uint32(n.StartByte()), uint32(n.EndByte()))
 		case "arrow_function", "function_expression", "function_declaration", "generator_function",
 			"generator_function_declaration", "method_definition":
 			if n == body {
 				return true
+			}
+			if n.Kind() != "arrow_function" {
+				env.DeclareIn("this", "", uint32(n.StartByte()), uint32(n.EndByte()))
 			}
 			params, _ := collectParams(n, ex.src)
 			for _, p := range params {
@@ -182,12 +189,12 @@ func (ex *extractor) exprType(env *goextract.TypeEnv, n *tree_sitter.Node) strin
 		typ, _ := env.LookupAt(n.Utf8Text(ex.src), uint32(n.StartByte()))
 		return typ
 	case "this":
-		typ, _ := env.Lookup("this")
+		typ, _ := env.LookupAt("this", uint32(n.StartByte()))
 		return typ
 	case "call_expression":
 		return goextract.DeferredType(n)
 	case "member_expression":
-		if obj := n.ChildByFieldName("object"); obj != nil && obj.Kind() == "this" {
+		if obj := n.ChildByFieldName("object"); obj != nil && obj.Kind() == "this" && ex.exprType(env, obj) != "" {
 			if p := n.ChildByFieldName("property"); p != nil {
 				typ, _ := env.LookupAbove("this", p.Utf8Text(ex.src))
 				return typ
@@ -265,7 +272,7 @@ func (ex *extractor) callReceiver(env *goextract.TypeEnv, object *tree_sitter.No
 	typ, fromThis := "", false
 	switch root.Kind() {
 	case "this":
-		typ, _ = env.Lookup("this")
+		typ, _ = env.LookupAt("this", uint32(root.StartByte()))
 		fromThis = true
 	case "super":
 	case "identifier":
@@ -345,7 +352,13 @@ func (ex *extractor) receiver(env *goextract.TypeEnv, object *tree_sitter.Node) 
 	}
 	switch object.Kind() {
 	case "this":
-		typ, _ := env.Lookup("this")
+		typ, _ := env.LookupAt("this", uint32(object.StartByte()))
+		if typ == "" && env.DeclaredAt("this", uint32(object.StartByte())) {
+			// A `this` of a function that is no method, or of a function
+			// or a class inside the body. With no alias and no type, the
+			// ref would name a name of the module.
+			return goextract.UnknownAlias(object.Kind()), ""
+		}
 		return "", typ
 	case "super":
 		return "", ""

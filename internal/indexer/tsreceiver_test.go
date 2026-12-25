@@ -366,6 +366,31 @@ func TestTSReceiverOfWrittenForms(t *testing.T) {
 				"src/use.ts":     "import { Counter } from './counter'\n\nconst typed: Counter = new Counter()\n\nexport function local(xs: any[]) {\n  for (var typed of xs) {}\n  typed.bump(1)\n}\n",
 			},
 			caller: "src/use.ts local"},
+		{scenario: "a field of that name through this in a method of an object",
+			files: map[string]string{
+				"src/use.ts": "class Counter { bump(n: number) {} }\nclass Base { counter: Counter = new Counter() }\nclass Sub extends Base {\n  run() {\n    return { counter: null as any, go() { this.counter.bump(1) } }\n  }\n}\n",
+			},
+			caller: "src/use.ts Sub.run"},
+		{scenario: "a field through this in a function expression",
+			files: map[string]string{
+				"src/use.ts": "class Counter { bump(n: number) {} }\nclass Base { counter: Counter = new Counter() }\nclass Sub extends Base {\n  run() {\n    return function (this: any) { this.counter.bump(1) }\n  }\n}\n",
+			},
+			caller: "src/use.ts Sub.run"},
+		{scenario: "a field through this in an arrow function",
+			files: map[string]string{
+				"src/use.ts": "class Counter { bump(n: number) {} }\nclass Base { counter: Counter = new Counter() }\nclass Sub extends Base {\n  run() {\n    return () => { this.counter.bump(1) }\n  }\n}\n",
+			},
+			caller: "src/use.ts Sub.run", want: "src/use.ts Counter.bump"},
+		{scenario: "an enum that a function declares with the name of a variable of the module",
+			files: map[string]string{
+				"src/use.ts": "class Counter { bump(n: number) {} }\nconst typed: Counter = new Counter()\nfunction local() {\n  enum typed { A }\n  typed.bump(1)\n}\n",
+			},
+			caller: "src/use.ts local"},
+		{scenario: "a using declaration of a function around the call with the name of a variable of the module",
+			files: map[string]string{
+				"src/use.js": "class Counter { bump(n) {} }\nconst typed = new Counter()\nfunction outer(o) {\n  using typed = o\n  function inner() { typed.bump(1) }\n  inner()\n}\n",
+			},
+			caller: "src/use.js inner"},
 		{scenario: "a class that a function around the call declares",
 			files: map[string]string{
 				"src/use.ts": "function outer() {\n  class Local { static bump(n: number) {} }\n  function inner() { Local.bump(1) }\n  inner()\n}\n",
