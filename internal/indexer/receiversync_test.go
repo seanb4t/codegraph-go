@@ -552,6 +552,33 @@ func TestReceiverDeclarationSyncEquivalence(t *testing.T) {
 			},
 		},
 		{
+			scenario: "an imported class arrives in a package under an indexed package",
+			files: map[string]string{
+				"p/Use.java":                 "package p;\n\nimport com.acme.util.Holder;\n\nclass Use {\n  void run(Holder h) {\n    h.counter.bump(1);\n  }\n}\n",
+				"com/acme/Kit.java":          "package com.acme;\n\npublic class Kit {}\n",
+				"com/acme/util/Counter.java": "package com.acme.util;\n\npublic class Counter {\n  public void bump(int n) {}\n}\n",
+			},
+			steps: []inheritStep{
+				{name: "Holder arrives", files: map[string]*string{"com/acme/util/Holder.java": text("package com.acme.util;\n\npublic class Holder {\n  public Counter counter;\n}\n")},
+					check: callsOnly(javaCaller, "com/acme/util/Counter.java Counter.bump")},
+				{name: "Holder leaves", files: map[string]*string{"com/acme/util/Holder.java": nil},
+					check: callsOnly(javaCaller)},
+			},
+		},
+		{
+			scenario: "the outer class of a type that a parameter qualifies arrives",
+			files: map[string]string{
+				"p/Use.java":     "package p;\n\nclass Use {\n  void run(Outer.Node n) {\n    n.counter.bump(1);\n  }\n}\n",
+				"p/Counter.java": "package p;\n\nclass Counter {\n  void bump(int n) {}\n}\n",
+			},
+			steps: []inheritStep{
+				{name: "Outer arrives", files: map[string]*string{"p/Outer.java": text("package p;\n\nclass Outer {\n  static class Node {\n    Counter counter;\n  }\n}\n")},
+					check: callsOnly(javaCaller, "p/Counter.java Counter.bump")},
+				{name: "Outer leaves", files: map[string]*string{"p/Outer.java": nil},
+					check: callsOnly(javaCaller)},
+			},
+		},
+		{
 			scenario: "a struct gains the embedded struct that a receiver names through a struct between them",
 			files: map[string]string{
 				"use.go":  pkg + "func use(d *DB) { d.Base.set.Inc(1) }\n",

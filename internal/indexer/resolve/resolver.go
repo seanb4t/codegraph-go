@@ -238,7 +238,8 @@ func baseTypeName(typ string) string {
 // type decides in the same way (importBindsType), and the Java import of
 // a nested class names a type of the package of its outer class
 // (nestedType). It returns the module the type belongs to, which is also
-// the module to wait on when the type is missing.
+// the module to wait on when the type is missing: the module where a
+// later file can declare it.
 func (rs *resolver) findType(r goextract.FileResult, alias, typ, writtenIn string, line, col int32) (symbols.Candidate, string, bool) {
 	base := baseTypeName(typ)
 	if base == "" {
@@ -267,7 +268,13 @@ func (rs *resolver) findType(r goextract.FileResult, alias, typ, writtenIn strin
 		if c, ok := rs.typeIn(r, qualifier, base); ok {
 			return c, qualifier, true
 		}
-		return symbols.Candidate{}, qualifier, false
+		// A qualifier of one part that names no package of the index can
+		// be a class that no file declares yet. Such a class arrives in
+		// the module of the file.
+		if strings.Contains(qualifier, ".") || rs.view.HasModule(qualifier) {
+			return symbols.Candidate{}, qualifier, false
+		}
+		return symbols.Candidate{}, waitModule, false
 	case writtenIn != "":
 		waitModule = writtenIn
 		if c, ok := rs.typeIn(r, writtenIn, base); ok {
@@ -350,7 +357,8 @@ func importBindsType(lang string) bool {
 // nested class is a declaration of the package of its outer type. That
 // package is the longest start of module that the index holds, and the
 // part after it names the outer type, whose file has its name. It
-// returns that package, also when it holds no such type.
+// returns that package, also when the outer type holds no such type.
+// With no outer type it returns no package.
 func (rs *resolver) nestedType(r goextract.FileResult, module, name string) (symbols.Candidate, string, bool) {
 	if r.Language != "java" {
 		return symbols.Candidate{}, "", false
@@ -373,6 +381,11 @@ func (rs *resolver) nestedType(r goextract.FileResult, module, name string) (sym
 		}
 		types = rs.inCallerRoot(r, types)
 		if len(types) == 0 {
+			// With no outer type, module can be a package that the index
+			// does not hold yet.
+			if !slices.ContainsFunc(rs.view.CandidatesIn(pkg, outer), func(c symbols.Candidate) bool { return symbols.IsTypeKind(c.Kind) }) {
+				pkg = ""
+			}
 			return symbols.Candidate{}, pkg, false
 		}
 		winner := symbols.Pick(types)
