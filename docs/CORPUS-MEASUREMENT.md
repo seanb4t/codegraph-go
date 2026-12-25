@@ -26,7 +26,7 @@ Do NOT hand-edit this file.
 | imports | 1080 | gohugoio/hugo | 2163 |
 | instantiates | 938 | google/guava | 6270 |
 | overrides | 2329 | google/guava | 9847 |
-| references | 6531 | google/guava | 29961 |
+| references | 6531 | google/guava | 29963 |
 | returns | 2795 | google/guava | 6693 |
 | type_of | 5928 | google/guava | 12957 |
 
@@ -93,7 +93,7 @@ Do NOT hand-edit this file.
   - imports: 0
   - instantiates: 6270
   - overrides: 9847
-  - references: 29961
+  - references: 29963
   - returns: 6693
   - type_of: 12957
 - **Files by language:**
