@@ -145,18 +145,21 @@ func (ex *extractor) declareLocals(env *goextract.TypeEnv, root *tree_sitter.Nod
 				}
 			}
 		case "lambda_expression":
+			declare := func(name *tree_sitter.Node) {
+				env.DeclareIn(name.Utf8Text(ex.src), "", uint32(n.StartByte()), uint32(n.EndByte()))
+			}
 			if ps := n.ChildByFieldName("parameters"); ps != nil {
 				if ps.Kind() == "identifier" {
-					env.Declare(ps.Utf8Text(ex.src), "")
+					declare(ps)
 				}
 				for i := uint(0); i < ps.NamedChildCount(); i++ {
 					p := ps.NamedChild(i)
 					switch p.Kind() {
 					case "identifier":
-						env.Declare(p.Utf8Text(ex.src), "")
+						declare(p)
 					case "formal_parameter", "inferred_parameters":
 						if name := p.ChildByFieldName("name"); name != nil {
-							env.Declare(name.Utf8Text(ex.src), "")
+							declare(name)
 						}
 					}
 				}

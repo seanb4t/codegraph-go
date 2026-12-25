@@ -65,6 +65,8 @@ func TestJavaReceiverThroughDeclarations(t *testing.T) {
 			"class Sub extends Base { void pattern(Object o) { for (; !(o instanceof Other c); o = null) {}\n c.bump(1); } }\n", "Sub.pattern", ""},
 		{"the field after a for statement with a break and a pattern under a negation", counters + base,
 			"class Sub extends Base { void pattern(Object o) { for (; !(o instanceof Other c); o = null) { break; }\n c.bump(1); } }\n", "Sub.pattern", "Counter.bump"},
+		{"the field after a lambda with a parameter of its name", counters + base,
+			"class Sub extends Base { void each(java.util.List<Other> xs) { xs.forEach(c -> {});\n c.bump(1); } }\n", "Sub.each", "Counter.bump"},
 		{"a constant of an enum inside a method", counters + base,
 			"class Sub extends Base { void local() { enum In { c; void bump(int n) {} void go() { c.bump(1); } } } }\n", "Sub.local", ""},
 		{"a variable of a record pattern", counters + base + "\nrecord Pair(int x, Other y) {}\n",
