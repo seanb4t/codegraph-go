@@ -518,6 +518,40 @@ func TestReceiverDeclarationSyncEquivalence(t *testing.T) {
 			},
 		},
 		{
+			scenario: "one struct of a file gains the embedded struct that another struct of the file has",
+			files: map[string]string{
+				"use.go":   pkg + "func use(d *DB) { d.set.Inc(1) }\n",
+				"set.go":   pkg + set,
+				"base.go":  pkg + "type Base struct{ set *Set }\n",
+				"types.go": pkg + "type A struct{ Base }\n\ntype DB struct{}\n",
+			},
+			steps: []inheritStep{
+				{name: "DB embeds Base", files: map[string]*string{"types.go": text(pkg + "type A struct{ Base }\n\ntype DB struct{ Base }\n")},
+					check: callsOnly(caller, "set.go Set.Inc")},
+				{name: "A drops Base", files: map[string]*string{"types.go": text(pkg + "type A struct{}\n\ntype DB struct{ Base }\n")},
+					check: callsOnly(caller, "set.go Set.Inc")},
+				{name: "A takes Base from DB", files: map[string]*string{"types.go": text(pkg + "type A struct{ Base }\n\ntype DB struct{}\n")},
+					check: callsOnly(caller)},
+			},
+		},
+		{
+			scenario: "a class loses the import of its superclass beside a class of that name in its package",
+			files: map[string]string{
+				"p/Use.java":     "package p;\n\nclass Use {\n  void run(Holder h) {\n    h.counter.bump(1);\n  }\n}\n",
+				"p/Holder.java":  "package p;\n\nimport q.Base;\n\nclass Holder extends Base {}\n",
+				"p/Base.java":    "package p;\n\nclass Base {\n  Counter counter;\n}\n",
+				"p/Counter.java": "package p;\n\nclass Counter {\n  void bump(int n) {}\n}\n",
+				"q/Base.java":    "package q;\n\npublic class Base {\n  public Counter counter;\n}\n",
+				"q/Counter.java": "package q;\n\npublic class Counter {\n  public void bump(int n) {}\n}\n",
+			},
+			steps: []inheritStep{
+				{name: "Holder extends Base of p", files: map[string]*string{"p/Holder.java": text("package p;\n\nclass Holder extends Base {}\n")},
+					check: callsOnly(javaCaller, "p/Counter.java Counter.bump")},
+				{name: "Holder extends Base of q", files: map[string]*string{"p/Holder.java": text("package p;\n\nimport q.Base;\n\nclass Holder extends Base {}\n")},
+					check: callsOnly(javaCaller, "q/Counter.java Counter.bump")},
+			},
+		},
+		{
 			scenario: "a struct gains the embedded struct that a receiver names through a struct between them",
 			files: map[string]string{
 				"use.go":  pkg + "func use(d *DB) { d.Base.set.Inc(1) }\n",
