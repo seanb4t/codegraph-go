@@ -32,7 +32,7 @@ zig = "0.15.2"
 hk = "2.18.0"
 # `openspec update` writes the /opsx:* commands and openspec-* skills for the CLI version that
 # runs it. Run it after a bump and commit what it writes.
-"npm:@fission-ai/openspec" = "2.4.1"
+"npm:@fission-ai/openspec" = "2.4.2"
 # Reference tools for `task eval:semantic`. They run in development and CI only and never ship.
 "github:scip-code/scip-go" = "v0.2.10"
 "github:scip-code/scip" = "0.10.0"
