@@ -189,7 +189,9 @@ func (rs *resolver) fillOwner(r goextract.FileResult, ref goextract.UnresolvedRe
 // module. A type that file declares outside a function comes first when
 // file is of that module: the declaration of the node sees that type,
 // also where the module does not give it to another file, and before a
-// type of that name in another file of the module.
+// type of that name in another file of the module. A module that is the
+// target of the Java import of a nested class gives the type of the
+// package of the outer class (nestedType).
 func (rs *resolver) recordedType(r goextract.FileResult, module, name, file string) (symbols.Candidate, bool) {
 	if file != "" && rs.view.ModuleOf(file) == module {
 		var local []symbols.Candidate
@@ -205,7 +207,11 @@ func (rs *resolver) recordedType(r goextract.FileResult, module, name, file stri
 			}
 		}
 	}
-	return rs.typeIn(r, module, name)
+	if c, ok := rs.typeIn(r, module, name); ok {
+		return c, true
+	}
+	c, _, ok := rs.nestedType(r, module, name)
+	return c, ok
 }
 
 // namesOneType reports whether the recorded type text typ names one type

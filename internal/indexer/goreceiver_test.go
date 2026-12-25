@@ -135,6 +135,8 @@ func TestGoReceiverThroughDeclarations(t *testing.T) {
 			"func assign(ch chan *Set) {\n\tselect {\n\tcase r = <-ch:\n\t\tr.Inc(1)\n\t}\n}\n", "assign", "Set.Inc"},
 		{"a local constant", goSets + "\nvar limit *Set\n",
 			"func local() {\n\tconst limit = 3\n\tlimit.Inc(1)\n}\n", "local", ""},
+		{"a type of the function with the name of a variable of the package", goSets + "\nvar counter *Set\n",
+			"func local() {\n\ttype counter struct{ Other }\n\tcounter.Inc(counter{}, 1)\n}\n", "local", ""},
 		{"a local variable with no known type", goSets + "\nvar counter *Set\n",
 			"func local(ch chan any) {\n\tcounter := <-ch\n\tcounter.Inc(1)\n}\n", "local", ""},
 	}

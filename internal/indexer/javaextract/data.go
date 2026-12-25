@@ -33,8 +33,7 @@ func (ex *extractor) emitFields(typeID, typeName string, body *tree_sitter.Node,
 			id := ex.emitField(typeID, typeName, nameNode.Utf8Text(ex.src), vis, fd, nameNode)
 			ex.emitNamedTypeRef(id, fd.ChildByFieldName("type"), goextract.RefKindTypeOf)
 			if value := d.ChildByFieldName("value"); value != nil {
-				ex.env = goextract.NewTypeEnv(fields)
-				ex.env.Declare("this", typeName)
+				ex.env = ex.initializerEnv(fields, typeName, value)
 				ex.fields, ex.owner = fields, typeName
 				ex.captureInitializer(id, value)
 				ex.env, ex.fields, ex.owner = nil, nil, ""

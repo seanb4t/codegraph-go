@@ -1,6 +1,7 @@
 package indexer
 
 import (
+	"maps"
 	"testing"
 )
 
@@ -58,6 +59,14 @@ func TestJavaReceiverThroughDeclarations(t *testing.T) {
 			"class Sub extends Base { void pattern(Object o) { switch (o) { case Other c -> c.bump(1); default -> {} } } }\n", "Sub.pattern", ""},
 		{"a pattern variable of a switch group", counters + base,
 			"class Sub extends Base { void pattern(Object o) { switch (o) { case Other c: c.bump(1); break; default: } } }\n", "Sub.pattern", ""},
+		{"a pattern variable in the initializer of a field", counters + base,
+			"class Sub extends Base {\n  Object o;\n  boolean n = o instanceof Other c && c.bump(1);\n  void none() {}\n}\n", "Sub.n", ""},
+		{"a pattern variable under a negation in the condition of a for statement", counters + base,
+			"class Sub extends Base { void pattern(Object o) { for (; !(o instanceof Other c); o = null) {}\n c.bump(1); } }\n", "Sub.pattern", ""},
+		{"the field after a for statement with a break and a pattern under a negation", counters + base,
+			"class Sub extends Base { void pattern(Object o) { for (; !(o instanceof Other c); o = null) { break; }\n c.bump(1); } }\n", "Sub.pattern", "Counter.bump"},
+		{"a constant of an enum inside a method", counters + base,
+			"class Sub extends Base { void local() { enum In { c; void bump(int n) {} void go() { c.bump(1); } } } }\n", "Sub.local", ""},
 		{"a variable of a record pattern", counters + base + "\nrecord Pair(int x, Other y) {}\n",
 			"class Sub extends Base { void pattern(Object o) { if (o instanceof Pair(int x, Other c)) { c.bump(1); } } }\n", "Sub.pattern", ""},
 		{"the field after the scope of a pattern variable", counters + base,
@@ -196,6 +205,43 @@ func TestJavaReceiverThroughDeclarations(t *testing.T) {
 			},
 			caller: "p/Use.java Use.go", want: "p/Kind.java Inner.run",
 		})
+		// The calling package declares a class of that name too, and
+		// another file calls through the field.
+		for _, caller := range []string{"p/Use.java Use.go", "p/Far.java Far.go"} {
+			requireReceiverCase(t, receiverCase{
+				files: map[string]string{
+					"q/Outer.java": "package q;\n\npublic class Outer {\n  public static class Inner { public void run() {} }\n}\n",
+					"p/Inner.java": "package p;\n\nclass Inner { void run() {} }\n",
+					"p/Use.java":   "package p;\n\nimport q.Outer.Inner;\n\nclass Use {\n  Inner in;\n  void go() {\n    in.run();\n  }\n}\n",
+					"p/Far.java":   "package p;\n\nclass Far {\n  void go(Use u) {\n    u.in.run();\n  }\n}\n",
+				},
+				caller: caller, want: "q/Outer.java Inner.run",
+			})
+		}
+	})
+
+	t.Run("a field of a type that the file imports from a package under an indexed package", func(t *testing.T) {
+		requireReceiverCase(t, receiverCase{
+			files: map[string]string{
+				"com/acme/Logger.java": "package com.acme;\n\npublic class Logger { public void info(int n) {} }\n",
+				"p/Logger.java":        "package p;\n\nclass Logger { void info(int n) {} }\n",
+				"p/Use.java":           "package p;\n\nimport com.acme.util.Logger;\n\nclass Use {\n  Logger log;\n  void go() {\n    log.info(1);\n  }\n}\n",
+			},
+			caller: "p/Use.java Use.go",
+		})
+	})
+
+	t.Run("a call on the result of a method whose return type names a package", func(t *testing.T) {
+		g := indexTree(t, map[string]string{
+			"q/Remote.java":  "package q;\n\npublic class Remote { public void run() {} }\n",
+			"p/Remote.java":  "package p;\n\nclass Remote { void run() {} }\n",
+			"p/Factory.java": "package p;\n\nclass Factory {\n  q.Remote make() { return null; }\n}\n",
+			"p/Use.java":     "package p;\n\nclass Use {\n  void go(Factory f) {\n    f.make().run();\n  }\n}\n",
+		})
+		want := map[string]bool{g.qualified(t, "p/Factory.java", "Factory.make").Id: false, g.qualified(t, "q/Remote.java", "Remote.run").Id: false}
+		if got := g.callTargets(g.qualified(t, "p/Use.java", "Use.go")); !maps.Equal(got, want) {
+			t.Errorf("go calls %v, want Factory.make and Remote.run of q", got)
+		}
 	})
 
 	t.Run("a field of a local record, enum or interface beside an inherited field of that name", func(t *testing.T) {

@@ -41,18 +41,33 @@ func (ex *extractor) fieldsOf(body *tree_sitter.Node) *goextract.TypeEnv {
 // the type of its initializer when exprType knows it. A class inside the
 // body declares its fields in its own body, and each of its methods
 // declares its parameters in that method. A record declares its
-// components, and an enum and an interface declare their fields.
+// components, an enum its constants and its fields, and an interface its
+// fields.
 func (ex *extractor) bodyEnv(fields *goextract.TypeEnv, typeName string, decl *tree_sitter.Node) *goextract.TypeEnv {
 	env := goextract.NewTypeEnv(fields)
 	env.Declare("this", typeName)
 	for _, p := range collectParams(decl, ex.src) {
 		env.Declare(p.Name, p.Type)
 	}
-	body := decl.ChildByFieldName("body")
-	if body == nil {
-		return env
+	if body := decl.ChildByFieldName("body"); body != nil {
+		ex.declareLocals(env, body)
 	}
-	walkDescendants(body, func(n *tree_sitter.Node) bool {
+	return env
+}
+
+// initializerEnv returns the environment of the initializer value of a
+// field: `this` and every name that the expression declares, such as a
+// pattern variable or the parameter of a lambda.
+func (ex *extractor) initializerEnv(fields *goextract.TypeEnv, typeName string, value *tree_sitter.Node) *goextract.TypeEnv {
+	env := goextract.NewTypeEnv(fields)
+	env.Declare("this", typeName)
+	ex.declareLocals(env, value)
+	return env
+}
+
+// declareLocals declares in env every local name under root.
+func (ex *extractor) declareLocals(env *goextract.TypeEnv, root *tree_sitter.Node) {
+	walkDescendants(root, func(n *tree_sitter.Node) bool {
 		switch n.Kind() {
 		case "local_variable_declaration":
 			typ := ""
@@ -103,6 +118,14 @@ func (ex *extractor) bodyEnv(fields *goextract.TypeEnv, typeName string, decl *t
 			for _, p := range collectParams(n, ex.src) {
 				env.DeclareIn(p.Name, p.Type, uint32(n.StartByte()), uint32(n.EndByte()))
 			}
+		case "enum_body":
+			for i := uint(0); i < n.NamedChildCount(); i++ {
+				if c := n.NamedChild(i); c.Kind() == "enum_constant" {
+					if name := c.ChildByFieldName("name"); name != nil {
+						env.DeclareIn(name.Utf8Text(ex.src), "", uint32(n.StartByte()), uint32(n.EndByte()))
+					}
+				}
+			}
 		case "class_body", "interface_body", "enum_body_declarations":
 			for i := uint(0); i < n.NamedChildCount(); i++ {
 				f := n.NamedChild(i)
@@ -141,13 +164,13 @@ func (ex *extractor) bodyEnv(fields *goextract.TypeEnv, typeName string, decl *t
 		}
 		return true
 	})
-	return env
 }
 
 // instanceofScopeEnd returns the byte where the scope of a pattern
 // variable of the instanceof expression n ends. A pattern under a `!` in
 // the condition of an if statement stays in scope after that statement,
-// so its scope ends where the scope around the statement ends.
+// so its scope ends where the scope around the statement ends. The same
+// holds for the condition of a for or a while statement with no break.
 func instanceofScopeEnd(n *tree_sitter.Node) uint32 {
 	negated := false
 	for p := n.Parent(); p != nil; p = p.Parent() {
@@ -162,11 +185,26 @@ func instanceofScopeEnd(n *tree_sitter.Node) uint32 {
 				return goextract.ScopeEnd(p, "java")
 			}
 			return uint32(p.EndByte())
+		case "for_statement", "while_statement":
+			if negated && !hasBreak(p) {
+				return goextract.ScopeEnd(p, "java")
+			}
+			return uint32(p.EndByte())
 		default:
 			return goextract.ScopeEnd(n, "java")
 		}
 	}
 	return goextract.ScopeEnd(n, "java")
+}
+
+// hasBreak reports whether a break statement is under the loop.
+func hasBreak(loop *tree_sitter.Node) bool {
+	found := false
+	walkDescendants(loop, func(n *tree_sitter.Node) bool {
+		found = found || n.Kind() == "break_statement"
+		return !found
+	})
+	return found
 }
 
 // declarePatternNames declares each variable of the patterns under root,

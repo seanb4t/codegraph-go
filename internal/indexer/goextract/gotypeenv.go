@@ -229,6 +229,11 @@ func (ex *extractor) bodyEnv(decl *tree_sitter.Node) *TypeEnv {
 			ex.namedResults(n, func(name, typ string) {
 				env.DeclareIn(name, typ, uint32(n.StartByte()), uint32(n.EndByte()))
 			})
+		case "type_spec", "type_alias":
+			// A value of the type and the type itself have its methods.
+			if name := n.ChildByFieldName("name"); name != nil {
+				env.DeclareIn(name.Utf8Text(ex.src), name.Utf8Text(ex.src), uint32(n.StartByte()), ScopeEnd(n, "go"))
+			}
 		case "const_spec":
 			for i := uint(0); i < n.NamedChildCount(); i++ {
 				if c := n.NamedChild(i); c.Kind() == "identifier" {

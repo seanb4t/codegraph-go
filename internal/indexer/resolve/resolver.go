@@ -233,10 +233,12 @@ func baseTypeName(typ string) string {
 // qualifier names a module, it decides: a qualifier that names an import
 // gives the only module, and a qualifier that names no import gives no
 // type. In Java, a qualifier whose first part names no type in reach of
-// the file is a package, and it gives the only module too. An import
-// that binds the simple name of a type decides in the same way
-// (importBindsType). It returns the module the type belongs to, which is
-// also the module to wait on when the type is missing.
+// the file is a package, and it gives the only module too, also for the
+// type that a call returns. An import that binds the simple name of a
+// type decides in the same way (importBindsType), and the Java import of
+// a nested class names a type of the package of its outer class
+// (nestedType). It returns the module the type belongs to, which is also
+// the module to wait on when the type is missing.
 func (rs *resolver) findType(r goextract.FileResult, alias, typ, writtenIn string, line, col int32) (symbols.Candidate, string, bool) {
 	base := baseTypeName(typ)
 	if base == "" {
@@ -261,16 +263,16 @@ func (rs *resolver) findType(r goextract.FileResult, alias, typ, writtenIn strin
 			}
 		}
 		return symbols.Candidate{}, waitModule, false
-	case writtenIn != "":
-		waitModule = writtenIn
-		if c, ok := rs.typeIn(r, writtenIn, base); ok {
-			return c, writtenIn, true
-		}
 	case qualifier != "" && r.Language == "java" && !rs.namesType(r, qualifier, line, col):
 		if c, ok := rs.typeIn(r, qualifier, base); ok {
 			return c, qualifier, true
 		}
 		return symbols.Candidate{}, qualifier, false
+	case writtenIn != "":
+		waitModule = writtenIn
+		if c, ok := rs.typeIn(r, writtenIn, base); ok {
+			return c, writtenIn, true
+		}
 	}
 	if alias == "" && !strings.ContainsAny(goextract.TypeName(typ), ".:") {
 		if local := rs.sameFile(r, base, line, col, symbols.IsTypeKind); len(local) > 0 {
@@ -295,8 +297,12 @@ func (rs *resolver) findType(r goextract.FileResult, alias, typ, writtenIn strin
 		if c, ok := rs.typeIn(r, mod, base); ok {
 			return c, mod, true
 		}
-		if importBindsType(r.Language) && !rs.importsNestedType(r, mod) {
-			return symbols.Candidate{}, waitModule, false
+		if importBindsType(r.Language) {
+			c, pkg, ok := rs.nestedType(r, mod, base)
+			if pkg != "" {
+				waitModule = pkg
+			}
+			return c, waitModule, ok
 		}
 	}
 	if c, ok := rs.typeIn(r, r.ImportPath, base); ok {
@@ -338,20 +344,41 @@ func importBindsType(lang string) bool {
 	return false
 }
 
-// importsNestedType reports whether module, the target of an import of
-// file r, is a declaration of a package that the index holds and no
-// package, as in the Java import of a class inside a class or an enum.
-// The index has no module of that name, and the nested class is a
-// declaration of the package.
-func (rs *resolver) importsNestedType(r goextract.FileResult, module string) bool {
+// nestedType finds the type name that a Java file names through the
+// import target module, when module is a type of a package and no
+// package, as in the import of a class inside a class or an enum. The
+// nested class is a declaration of the package of its outer type. That
+// package is the longest start of module that the index holds, and the
+// part after it names the outer type, whose file has its name. It
+// returns that package, also when it holds no such type.
+func (rs *resolver) nestedType(r goextract.FileResult, module, name string) (symbols.Candidate, string, bool) {
 	if r.Language != "java" {
-		return false
+		return symbols.Candidate{}, "", false
 	}
-	i := strings.LastIndexByte(module, '.')
-	if i <= 0 {
-		return false
+	for pkg := module; ; {
+		i := strings.LastIndexByte(pkg, '.')
+		if i <= 0 {
+			return symbols.Candidate{}, "", false
+		}
+		outer := pkg[i+1:]
+		pkg = pkg[:i]
+		if !rs.view.HasModule(pkg) {
+			continue
+		}
+		var types []symbols.Candidate
+		for _, c := range rs.view.CandidatesIn(pkg, name) {
+			if symbols.IsTypeKind(c.Kind) && strings.TrimSuffix(path.Base(c.FilePath), ".java") == outer {
+				types = append(types, c)
+			}
+		}
+		types = rs.inCallerRoot(r, types)
+		if len(types) == 0 {
+			return symbols.Candidate{}, pkg, false
+		}
+		winner := symbols.Pick(types)
+		i = slices.IndexFunc(types, func(c symbols.Candidate) bool { return c.ID == winner })
+		return types[i], pkg, true
 	}
-	return rs.view.HasModule(module[:i])
 }
 
 // namesType reports whether the first part of qualifier names a type
