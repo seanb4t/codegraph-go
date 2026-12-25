@@ -4,7 +4,7 @@
 
 ### Requirement: A call through a field or a variable of another declaration resolves through its recorded type
 
-In Go, TypeScript, JavaScript and Java, the indexer SHALL use the recorded type of the declaration for these receivers of a call: a field of a value whose type is known, a variable of a module, a static field named through its class, and a chain of these. The declaration SHALL count in each file of the index. In Go, TypeScript and JavaScript, a variable of another module that the file imports SHALL count. A receiver whose field or variable the index does not hold SHALL stay unresolved.
+In Go, TypeScript, JavaScript and Java, the indexer SHALL use the recorded type of the declaration for these receivers: a field of a value whose type is known, a variable of a module, a static field named through the simple name of its class, and a chain of these. The declaration SHALL count in each file of the index. In Go, TypeScript and JavaScript, a variable of another module that the file imports SHALL count. A receiver whose field or variable the index does not hold SHALL stay unresolved.
 
 #### Scenario: A Go field of a struct that another file declares
 
@@ -174,6 +174,26 @@ For the receiver of a call, the recorded type of a field or a variable SHALL res
 - **WHEN** a class of the package `p` imports `org.slf4j.Logger`, the index holds no such package, `p` declares its own class `Logger` with the method `info`, and the class calls `log.info(1)` through its field `Logger log`
 - **THEN** the call has no edge to `Logger.info` of `p`
 
+#### Scenario: A Java import of a nested class beside a class of that name in the calling package
+
+- **WHEN** a class of the package `p` imports `q.Outer.Inner`, `p` declares its own class `Inner` with the method `run`, and the class calls `in.run()` through its field `Inner in`
+- **THEN** the call's edge targets `Inner.run` of the file `Outer.java` of `q`, and no edge targets `Inner.run` of `p`. A call `u.in.run()` from another class of `p` has the same target
+
+#### Scenario: A Java import from a package under an indexed package
+
+- **WHEN** a class of the package `p` imports `com.acme.util.Logger`, the index holds the package `com.acme` with a class `Logger` and no package `com.acme.util`, and `p` declares its own class `Logger`
+- **THEN** the call `log.info(1)` through the field `Logger log` has no edge
+
+#### Scenario: A Java return type that names its package
+
+- **WHEN** a class `Factory` of the package `p` declares `q.Remote make()`, and `p` and `q` each declare a class `Remote` with the method `run`
+- **THEN** the call `f.make().run()` has its edge to `Remote.run` of `q`, and no edge to `Remote.run` of `p`
+
+#### Scenario: A TypeScript new expression through a namespace import
+
+- **WHEN** a TypeScript file imports `* as ns` from a module that declares `Counter`, declares its own class `Counter`, and calls `this.spaced.bump(1)` through its field `spaced = new ns.Counter()`
+- **THEN** the call's edge targets `Counter.bump` of the imported module. A call `c.bump(1)` through the local `const c = new ns.Counter()` has the same target
+
 ### Requirement: A field that a supertype supplies counts for a receiver
 
 For the receiver of a call, a field that an embedded Go struct promotes SHALL count as a field of the outer struct. This holds when the outer struct has a name and writes the embedded struct as a name with no tag and no type argument. In TypeScript, JavaScript and Java, a field that a superclass declares and that the subclass can reach SHALL count as a field of the subclass.
@@ -252,9 +272,34 @@ For the receiver of a call, a name that the function or a scope around it inside
 - **WHEN** a Java class inherits the field `counter` of the type `Counter`, and a method of an anonymous class in it has the parameter `Other counter` and calls `counter.bump(1)`
 - **THEN** the call has an edge to `Other.bump` and none to `Counter.bump`
 
+#### Scenario: A bare name beside a TypeScript field of that name
+
+- **WHEN** a TypeScript class declares the field `typed: Counter`, and a method of the class calls `typed.bump(1)` with no `this`
+- **THEN** no edge from that call targets `Counter.bump` through the field. With a constant `typed: Other` of the module, the call's edge targets `Other.bump`
+
+#### Scenario: A TypeScript for loop and a variable of the module
+
+- **WHEN** a TypeScript module declares `let current: Counter`, and a function runs `for (current of xs) { current.bump(1) }`
+- **THEN** the call's edge targets `Counter.bump`, because the loop declares no name. After a loop `for (var typed of xs) {}` in a function, a call `typed.bump(1)` has no edge to the type of a module variable `typed`
+
+#### Scenario: A Java pattern variable outside an if statement
+
+- **WHEN** a Java class `Base` declares `protected Counter c`, and a subclass declares the field `boolean n = o instanceof Other c && c.bump(1)`
+- **THEN** no edge from that call targets `Counter.bump(int)`. The same holds for a call `c.bump(1)` after the loop `for (; !(o instanceof Other c); o = null) {}`, and with a `break` in that loop the call's edge targets `Counter.bump(int)`
+
+#### Scenario: A constant of a Java enum inside a method
+
+- **WHEN** a Java class `Base` declares `protected Counter c`, and a method of a subclass declares `enum In { c; void go() { c.bump(1); } }`
+- **THEN** no edge from that call targets `Counter.bump(int)`
+
+#### Scenario: A Go type that a function declares
+
+- **WHEN** a Go package declares `var counter *Set`, and a function declares `type counter struct{ Other }` and calls `counter.Inc(counter{}, 1)`
+- **THEN** no edge from that call targets `Set.Inc`
+
 ### Requirement: A field or a variable records its type as data
 
-In Go, TypeScript, JavaScript and Java, the node of a field and the node of a variable or a constant of a module SHALL record the type of the declaration as written, unless a requirement of this capability gives it none. The node SHALL also record the module of that type: the module that an import of the declaring file gives the name or the qualifier of the type, and the module of the declaring file with no such import. The recorded type SHALL NOT change the id of the node.
+In Go, TypeScript, JavaScript and Java, the node of a field and of a variable or a constant of a module SHALL record the written type of the declaration, unless a requirement here gives it none. A type imported under another name SHALL have the name that its module exports. The node SHALL also record the module of that type: the module that an import of its file gives the name or the qualifier of the type, and else the module of its file. The recorded type SHALL NOT change the id of the node.
 
 #### Scenario: A Go field with a pointer type
 
@@ -570,3 +615,13 @@ After a sync, the call edges and the references edges that come from a receiver 
 
 - **WHEN** a TypeScript call `d.set.inc(1)` has its edge to `Set1.inc` of the module `b`, because `DB` extends `Base` of `b`, and a sync changes the import of `Base` to a module `c` with the same declarations
 - **THEN** the call has its edge to `Set1.inc` of `c`, as in a fresh index
+
+#### Scenario: One struct of a file gains the embedded struct that another struct of the file has
+
+- **WHEN** a file declares `type A struct{ Base }` and `type DB struct{}`, `Base` has the field `set *Set`, another file calls `d.set.Inc(1)`, and a sync changes `DB` to embed `Base`
+- **THEN** the call has its edge to `Set.Inc`, as in a fresh index
+
+#### Scenario: A class loses the import of its superclass
+
+- **WHEN** a Java class `Holder` of the package `p` imports `q.Base` and extends `Base`, `p` and `q` each declare `Base` with a field `counter`, and a sync removes the import
+- **THEN** a call `h.counter.bump(1)` has its edge to `Counter.bump` of `p`, as in a fresh index
