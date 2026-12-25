@@ -42,7 +42,7 @@ func (ex *extractor) fieldsOf(body *tree_sitter.Node) *goextract.TypeEnv {
 // body declares its fields in its own body, and each of its methods
 // declares its parameters in that method. A record declares its
 // components, an enum its constants and its fields, and an interface its
-// fields.
+// fields. Inside the body of such a type, `this` has no known type.
 func (ex *extractor) bodyEnv(fields *goextract.TypeEnv, typeName string, decl *tree_sitter.Node) *goextract.TypeEnv {
 	env := goextract.NewTypeEnv(fields)
 	env.Declare("this", typeName)
@@ -119,6 +119,7 @@ func (ex *extractor) declareLocals(env *goextract.TypeEnv, root *tree_sitter.Nod
 				env.DeclareIn(p.Name, p.Type, uint32(n.StartByte()), uint32(n.EndByte()))
 			}
 		case "enum_body":
+			env.DeclareIn("this", "", uint32(n.StartByte()), uint32(n.EndByte()))
 			for i := uint(0); i < n.NamedChildCount(); i++ {
 				if c := n.NamedChild(i); c.Kind() == "enum_constant" {
 					if name := c.ChildByFieldName("name"); name != nil {
@@ -127,6 +128,9 @@ func (ex *extractor) declareLocals(env *goextract.TypeEnv, root *tree_sitter.Nod
 				}
 			}
 		case "class_body", "interface_body", "enum_body_declarations":
+			if n.Kind() != "enum_body_declarations" {
+				env.DeclareIn("this", "", uint32(n.StartByte()), uint32(n.EndByte()))
+			}
 			for i := uint(0); i < n.NamedChildCount(); i++ {
 				f := n.NamedChild(i)
 				if f.Kind() != "field_declaration" && f.Kind() != "constant_declaration" {
@@ -170,10 +174,13 @@ func (ex *extractor) declareLocals(env *goextract.TypeEnv, root *tree_sitter.Nod
 }
 
 // instanceofScopeEnd returns the byte where the scope of a pattern
-// variable of the instanceof expression n ends. A pattern under a `!` in
-// the condition of an if statement stays in scope after that statement,
-// so its scope ends where the scope around the statement ends. The same
-// holds for the condition of a for or a while statement with no break.
+// variable of the instanceof expression n ends. In the condition of an if
+// statement or of a loop, the scope ends with that statement. A pattern
+// under a `!` in the condition of an if statement whose body leaves it
+// stays in scope after the statement, so its scope ends where the scope
+// around the statement ends. The same holds for the condition of a loop
+// with no break. Outside a condition, the scope ends with the statement,
+// the declaration or the lambda that holds the expression.
 func instanceofScopeEnd(n *tree_sitter.Node) uint32 {
 	negated := false
 	for p := n.Parent(); p != nil; p = p.Parent() {
@@ -184,20 +191,45 @@ func instanceofScopeEnd(n *tree_sitter.Node) uint32 {
 				negated = true
 			}
 		case "if_statement":
-			if negated {
+			if negated && leaves(p.ChildByFieldName("consequence")) {
 				return goextract.ScopeEnd(p, "java")
 			}
 			return uint32(p.EndByte())
-		case "for_statement", "while_statement":
+		case "for_statement", "while_statement", "do_statement":
 			if negated && !hasBreak(p) {
 				return goextract.ScopeEnd(p, "java")
 			}
 			return uint32(p.EndByte())
 		default:
+			for ; p != nil; p = p.Parent() {
+				if k := p.Kind(); k == "lambda_expression" || strings.HasSuffix(k, "_statement") || strings.HasSuffix(k, "_declaration") {
+					return uint32(p.EndByte())
+				}
+			}
 			return goextract.ScopeEnd(n, "java")
 		}
 	}
 	return goextract.ScopeEnd(n, "java")
+}
+
+// leaves reports whether the statement n ends with a return, a throw, a
+// break, a continue or a yield, so that the code after n does not follow
+// it. For a block, the last statement decides.
+func leaves(n *tree_sitter.Node) bool {
+	if n == nil {
+		return false
+	}
+	switch n.Kind() {
+	case "return_statement", "throw_statement", "break_statement", "continue_statement", "yield_statement":
+		return true
+	case "block":
+		for i := int(n.NamedChildCount()) - 1; i >= 0; i-- {
+			if c := n.NamedChild(uint(i)); c.Kind() != "line_comment" && c.Kind() != "block_comment" {
+				return leaves(c)
+			}
+		}
+	}
+	return false
 }
 
 // hasBreak reports whether a break statement is under the loop.
@@ -261,12 +293,12 @@ func (ex *extractor) exprType(env *goextract.TypeEnv, n *tree_sitter.Node) strin
 		typ, _ := env.LookupAt(n.Utf8Text(ex.src), uint32(n.StartByte()))
 		return typ
 	case "this":
-		typ, _ := env.Lookup("this")
+		typ, _ := env.LookupAt("this", uint32(n.StartByte()))
 		return typ
 	case "method_invocation":
 		return goextract.DeferredType(n)
 	case "field_access":
-		if obj := n.ChildByFieldName("object"); obj != nil && obj.Kind() == "this" {
+		if obj := n.ChildByFieldName("object"); obj != nil && obj.Kind() == "this" && ex.exprType(env, obj) != "" {
 			if f := n.ChildByFieldName("field"); f != nil {
 				typ, _ := env.Lookup(f.Utf8Text(ex.src))
 				return typ
@@ -343,7 +375,7 @@ func (ex *extractor) callReceiver(env *goextract.TypeEnv, object *tree_sitter.No
 	typ, fromThis := "", false
 	switch root.Kind() {
 	case "this":
-		typ, _ = env.Lookup("this")
+		typ, _ = env.LookupAt("this", uint32(root.StartByte()))
 		fromThis = true
 	case "super":
 	case "identifier":
@@ -354,9 +386,10 @@ func (ex *extractor) callReceiver(env *goextract.TypeEnv, object *tree_sitter.No
 		case env.DeclaredAt(name, pos):
 			typ = declaredType
 		case declared:
-			// A field that the class body declares.
+			// A field that the class body declares. The class of the
+			// method is the `this` of the whole body.
 			typ = declaredType
-			if owner, _ := env.Lookup("this"); owner != "" {
+			if owner, _ := env.LookupAt("this", 0); owner != "" {
 				path = goextract.DeferredMember(owner, name)
 			}
 		case imported:
@@ -417,7 +450,12 @@ func (ex *extractor) receiver(env *goextract.TypeEnv, object *tree_sitter.Node) 
 	case object == nil:
 		return "", ""
 	case object.Kind() == "this":
-		typ, _ := env.Lookup("this")
+		typ, _ := env.LookupAt("this", uint32(object.StartByte()))
+		if typ == "" {
+			// The `this` of a class inside the body. With no alias and no
+			// type, the ref would name a member of the class of the method.
+			return goextract.UnknownAlias(object.Kind()), ""
+		}
 		return "", typ
 	case object.Kind() == "super":
 		return "", ""
