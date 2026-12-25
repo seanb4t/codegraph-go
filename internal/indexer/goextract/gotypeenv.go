@@ -133,16 +133,42 @@ func rangeTypes(typ string) (first, second string) {
 }
 
 // bodyEnv returns the environment of one function or method body: the
-// receiver, the parameters, and every local declared in the body. A
-// short variable declaration takes the type of its right-hand side when
+// receiver, the type parameters, the parameters, and every local declared
+// in the body. A type parameter is a name with no known type. A short
+// variable declaration takes the type of its right-hand side when
 // exprType knows it.
 func (ex *extractor) bodyEnv(decl *tree_sitter.Node) *TypeEnv {
 	env := NewTypeEnv(nil)
+	if tps := decl.ChildByFieldName("type_parameters"); tps != nil {
+		walkDescendants(tps, func(n *tree_sitter.Node) bool {
+			if n.Kind() != "type_parameter_declaration" {
+				return true
+			}
+			for i := uint(0); i < n.NamedChildCount(); i++ {
+				if c := n.NamedChild(i); c.Kind() == "identifier" {
+					env.Declare(c.Utf8Text(ex.src), "")
+				}
+			}
+			return false
+		})
+	}
 	if recv := decl.ChildByFieldName("receiver"); recv != nil {
 		if pd := FirstNamedChildOfKind(recv, "parameter_declaration"); pd != nil {
 			typ := ""
 			if t := pd.ChildByFieldName("type"); t != nil {
 				typ = t.Utf8Text(ex.src)
+				// The type arguments of the receiver type are the type
+				// parameters of the method.
+				walkDescendants(t, func(n *tree_sitter.Node) bool {
+					if n.Kind() == "type_arguments" {
+						for i := uint(0); i < n.NamedChildCount(); i++ {
+							if c := n.NamedChild(i); c.Kind() == "type_identifier" {
+								env.Declare(c.Utf8Text(ex.src), "")
+							}
+						}
+					}
+					return true
+				})
 			}
 			if name := pd.ChildByFieldName("name"); name != nil {
 				// A Go field is reached through the receiver only, so the

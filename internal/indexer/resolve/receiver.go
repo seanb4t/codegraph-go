@@ -144,24 +144,58 @@ func (rs *resolver) fillMember(r goextract.FileResult, ref goextract.UnresolvedR
 	if !ok {
 		return receiverFill{read: owner.read, waitModule: module, waitName: missing}
 	}
-	if n := rs.fieldOf(r.Language, ownerID, name); n != nil {
-		return rs.fromNode(n, owner.read)
-	}
 	if r.Language == "go" {
 		// A step can name a struct that the owner embeds, which has no
 		// field node. The call then reads the struct.
-		embedded := ""
-		rs.h.WalkSupertypes(ownerID, func(sup string) bool {
-			if rs.view.Name(sup) == name {
-				embedded = sup
-			}
-			return embedded != ""
-		})
-		if embedded != "" {
+		field, embedded := rs.goSelector(ownerID, name)
+		switch {
+		case field != nil:
+			return rs.fromNode(field, owner.read)
+		case embedded != "":
 			return receiverFill{ownerID: embedded, read: append(slices.Clip(owner.read), embedded), ok: true}
 		}
+	} else if n := rs.fieldOf(r.Language, ownerID, name); n != nil {
+		return rs.fromNode(n, owner.read)
 	}
 	return receiverFill{read: owner.read, waitModule: module, waitName: name}
+}
+
+// goSelector finds what the selector name gives on a value of the Go
+// struct ownerID: a field, or a struct that the value embeds. It follows
+// the embedded structs one depth at a time, and the least deep one
+// decides. At one depth, the fields of the structs come before the
+// structs that they embed. It returns nil and "" when there is none.
+func (rs *resolver) goSelector(ownerID, name string) (field *schema.Node, embedded string) {
+	seen := map[string]bool{ownerID: true}
+	for level := []string{ownerID}; len(level) > 0; {
+		var fields []symbols.Candidate
+		for _, id := range level {
+			fields = append(fields, fieldsOnly(rs.view.Members(id, name))...)
+		}
+		if len(fields) > 0 {
+			winner := symbols.Pick(fields)
+			i := slices.IndexFunc(fields, func(c symbols.Candidate) bool { return c.ID == winner })
+			return fields[i].Node, ""
+		}
+		var next []string
+		for _, id := range level {
+			for _, sup := range rs.h.Supertypes(id) {
+				if seen[sup] {
+					continue
+				}
+				seen[sup] = true
+				next = append(next, sup)
+				if embedded == "" && rs.view.Name(sup) == name {
+					embedded = sup
+				}
+			}
+		}
+		if embedded != "" {
+			return nil, embedded
+		}
+		level = next
+	}
+	return nil, ""
 }
 
 // fillOwner returns the node that holds the members of the value f, and

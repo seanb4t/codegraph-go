@@ -116,6 +116,9 @@ func TestGoReceiverThroughDeclarations(t *testing.T) {
 			"func promoted(d *DB) { d.set.Inc(1) }\n", "promoted", "Set.Inc"},
 		{"a chain that names the embedded struct", goSets + "\ntype Base struct{ set *Set }\n\ntype DB struct{ Base }\n",
 			"func named(d *DB) { d.Base.set.Inc(1) }\n", "named", "Set.Inc"},
+		{"a chain that names an embedded struct with a field of its own name",
+			goSets + "\ntype Wrap struct{ Wrap *Other }\n\nfunc (w Wrap) Inc(n int) {}\n\ntype DB struct{ Wrap }\n",
+			"func named(d *DB) { d.Wrap.Inc(1) }\n", "named", "Wrap.Inc"},
 		{"a field that a pointer to an embedded struct promotes", goSets + "\ntype Base struct{ set *Other }\n\ntype DB struct{ *Base }\n",
 			"func promoted(d *DB) { d.set.Inc(1) }\n", "promoted", "Other.Inc"},
 		{"a method of the same name on a struct that the caller's type embeds",
@@ -137,6 +140,8 @@ func TestGoReceiverThroughDeclarations(t *testing.T) {
 			"func local() {\n\tconst limit = 3\n\tlimit.Inc(1)\n}\n", "local", ""},
 		{"a type of the function with the name of a variable of the package", goSets + "\nvar counter *Set\n",
 			"func local() {\n\ttype counter struct{ Other }\n\tcounter.Inc(counter{}, 1)\n}\n", "local", ""},
+		{"a type parameter with the name of a variable of the package", goSets + "\nvar counter *Set\n",
+			"func local[counter interface{ Inc(int) }](c counter) { counter.Inc(c, 1) }\n", "local", ""},
 		{"a local variable with no known type", goSets + "\nvar counter *Set\n",
 			"func local(ch chan any) {\n\tcounter := <-ch\n\tcounter.Inc(1)\n}\n", "local", ""},
 	}
