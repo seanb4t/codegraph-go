@@ -129,6 +129,8 @@ The fallback of D5 and the row for `v.f` read a name in no environment as a name
 | Java | a pattern variable of `instanceof` and of `switch`, also in a nested record pattern | none |
 | Java | a parameter of a method of a class inside the body, and a field of that class | its written type |
 | TypeScript, JavaScript | a parameter of a generator function | none |
+| Go | a type parameter of the function, and a type argument of the receiver type of a method | none |
+| TypeScript, JavaScript | an enum that a block declares, and a name of a `using` declaration | none |
 
 A local name with no type gives an unknown receiver, as a local with no known type does today. So it never reaches the fallback.
 
@@ -138,7 +140,9 @@ A Java pattern declares its names in one walk from the `instanceof` expression o
 
 Pass 1 reads through parentheses around a receiver, and in TypeScript through a non-null assertion.
 
-A Java pattern variable of `instanceof` has the scope of its `if` statement. Under a `!` in the condition, it has the scope around that statement, because Java keeps it in scope after the statement.
+A Java pattern variable of `instanceof` in the condition of an `if` statement has the scope of that statement. Under a `!` in the condition, Java keeps it in scope after the statement only when the body cannot complete. The indexer reads that from the last statement of the body: with a `return`, a `throw`, a `break`, a `continue` or a `yield` there, the variable has the scope around the `if` statement. Outside a condition, the variable has the scope of the statement, the declaration or the lambda that holds the expression. A parameter of a Java lambda has the scope of the lambda.
+
+The receiver word `this` has the type of the class of the method. Inside a class that the body declares, also one with no name, `this` has no known type in Java. In TypeScript and JavaScript, the same holds inside a class of the body and inside each function of the body that is no arrow function, such as a method of an object. A reference through such a `this` has an unknown receiver.
 
 ### D5: The fill in pass 2
 
@@ -147,7 +151,7 @@ A Java pattern variable of `instanceof` has the scope of its `if` statement. Und
 - A `@call` form goes to `fillDeferred` as today.
 - A variable form looks for a type of that name first, with `findType` as a bare receiver does today. In the module of an alias, it looks for the name that the module exports. A type that it finds is the result, so `Holder.typed` reads `typed` as a member of the class `Holder`. With no type, it looks for a variable or a constant by the rule of `resolveRef` for a read of the name: in the file by lexical scope (`sameFile`), then among the candidates of the module of the file, or of the alias. With more than one candidate it takes the choice of `resolveRef`: `lastDefinition`, then `symbols.Pick`. The node that it chooses gives its `declared_type` and its `declared_type_module`.
 - A member form fills its owner first. It takes the field of that name from the members of the owner type. With no such member, it walks the supertypes: the embedded structs in Go, and the superclasses in TypeScript, JavaScript and Java, without a private field. A field node with no type and with contained fields is the owner of the next step (D3).
-- In Go, a member step can name a struct that the owner embeds, as in `d.Base.set`. An embedded struct has no field node. With no field of that name, a struct of that name among the embedded structs of the owner is the type of the step, and the step reads no node.
+- In Go, a member step can name a struct that the owner embeds, as in `d.Base.set`. An embedded struct has no field node. The step follows the embedded structs one depth at a time, as Go does, and the least deep name decides: the fields of the structs at one depth come before the structs that they embed. A struct of that name is then the type of the step.
 
 The walk of the supertypes is the walk of `membersOf` with another filter. One helper holds the walk and takes the filter, callable members or fields, and both callers use it.
 
