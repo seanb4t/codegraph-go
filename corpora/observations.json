@@ -63,7 +63,7 @@
       "trackedFiles": 2547,
       "status": {
         "backend": "pebble",
-        "edgeCount": 46408,
+        "edgeCount": 46406,
         "edgesByKind": {
           "calls": 12109,
           "contains": 14961,
@@ -73,7 +73,7 @@
           "imports": 2163,
           "instantiates": 1124,
           "overrides": 25,
-          "references": 13546,
+          "references": 13544,
           "returns": 1096,
           "type_of": 30
         },
