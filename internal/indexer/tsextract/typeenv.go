@@ -11,9 +11,10 @@ import (
 // fieldsOf returns the environment of a class body's fields: each field
 // definition with its annotation or the type of its initializer, and
 // each constructor parameter with an accessibility modifier, which
-// TypeScript turns into a field.
+// TypeScript turns into a field. A bare name never names a field, so
+// only a lookup through `this` reads the environment.
 func (ex *extractor) fieldsOf(body *tree_sitter.Node) *goextract.TypeEnv {
-	env := goextract.NewTypeEnv(nil)
+	env := goextract.NewMemberEnv()
 	if body == nil {
 		return env
 	}
@@ -89,7 +90,9 @@ func (ex *extractor) bodyEnv(fields *goextract.TypeEnv, typeName string, sig, bo
 			}
 			env.DeclareIn(name.Utf8Text(ex.src), ex.declaratorType(env, n, false), uint32(n.EndByte()), goextract.ScopeEnd(n, ex.language))
 		case "for_in_statement":
-			if left := n.ChildByFieldName("left"); left != nil {
+			// A loop with no `const`, `let` or `var` assigns to a name
+			// and declares none.
+			if left := n.ChildByFieldName("left"); left != nil && n.ChildByFieldName("kind") != nil {
 				declarePattern(left, uint32(n.StartByte()), uint32(n.EndByte()))
 			}
 		case "catch_clause":
@@ -160,8 +163,10 @@ func (ex *extractor) exprType(env *goextract.TypeEnv, n *tree_sitter.Node) strin
 			case "identifier":
 				return c.Utf8Text(ex.src)
 			case "member_expression":
-				if p := c.ChildByFieldName("property"); p != nil {
-					return p.Utf8Text(ex.src)
+				// The qualifier stays, so that pass 2 looks for the
+				// class in the module that it imports.
+				if o := c.ChildByFieldName("object"); o != nil && o.Kind() == "identifier" && c.ChildByFieldName("property") != nil {
+					return c.Utf8Text(ex.src)
 				}
 			}
 		}
@@ -184,7 +189,7 @@ func (ex *extractor) exprType(env *goextract.TypeEnv, n *tree_sitter.Node) strin
 	case "member_expression":
 		if obj := n.ChildByFieldName("object"); obj != nil && obj.Kind() == "this" {
 			if p := n.ChildByFieldName("property"); p != nil {
-				typ, _ := env.Lookup(p.Utf8Text(ex.src))
+				typ, _ := env.LookupAbove("this", p.Utf8Text(ex.src))
 				return typ
 			}
 		}

@@ -123,8 +123,14 @@ func (ex *extractor) collectLocals(root *tree_sitter.Node) {
 				}
 			}
 		case "for_in_statement":
-			if left := n.ChildByFieldName("left"); left != nil && n.ChildByFieldName("kind") != nil {
+			left, kind := n.ChildByFieldName("left"), n.ChildByFieldName("kind")
+			switch {
+			case left == nil || kind == nil:
+			case kind.Kind() != "var":
 				names(left, at, end)
+			case !in.module:
+				// A `var` of a loop belongs to the function.
+				names(left, in.fnAt, in.fnEnd)
 			}
 		case "catch_clause":
 			if p := n.ChildByFieldName("parameter"); p != nil {

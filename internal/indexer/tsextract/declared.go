@@ -56,6 +56,11 @@ func (ex *extractor) exportedType(d *tree_sitter.Node) (typ, module string) {
 	switch {
 	case qualifier != nil:
 		if target, ok := ex.result.Imports[qualifier.Utf8Text(ex.src)]; ok {
+			if written == nil && name != nil {
+				// The module says where the class of a new expression
+				// is, so the type is its name alone.
+				typ = name.Utf8Text(ex.src)
+			}
 			return typ, target
 		}
 		return "", ""

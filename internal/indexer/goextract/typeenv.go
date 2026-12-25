@@ -18,6 +18,10 @@ import (
 type TypeEnv struct {
 	parent *TypeEnv
 	names  map[string][]binding
+	// members marks the environment of the members of a type in a
+	// language where a bare name never names a member. A lookup from a
+	// scope below passes over it, and LookupAbove reads it.
+	members bool
 }
 
 // binding is one declaration of a name: its type, the byte where the
@@ -36,6 +40,14 @@ const WholeBody = ^uint32(0)
 // parent. parent can be nil.
 func NewTypeEnv(parent *TypeEnv) *TypeEnv {
 	return &TypeEnv{parent: parent, names: make(map[string][]binding)}
+}
+
+// NewMemberEnv returns an empty environment for the members of a type
+// that code reaches only through the receiver word, as `this.f` in
+// TypeScript. Lookup and LookupAt from a scope below do not see its
+// names.
+func NewMemberEnv() *TypeEnv {
+	return &TypeEnv{names: make(map[string][]binding), members: true}
 }
 
 // Declare records name with its type as written, or "" for none, visible
@@ -70,7 +82,7 @@ func (e *TypeEnv) DeclareIn(name, typ string, at, end uint32) {
 func (e *TypeEnv) Lookup(name string) (string, bool) {
 	for env := e; env != nil; env = env.parent {
 		bs, ok := env.names[name]
-		if !ok {
+		if !ok || (env.members && env != e) {
 			continue
 		}
 		typ := bs[0].typ
@@ -102,6 +114,9 @@ func (e *TypeEnv) LookupAbove(anchor, name string) (string, bool) {
 // that a later local shadows still names the import there.
 func (e *TypeEnv) LookupAt(name string, pos uint32) (string, bool) {
 	for env := e; env != nil; env = env.parent {
+		if env.members && env != e {
+			continue
+		}
 		var best *binding
 		for i := range env.names[name] {
 			b := &env.names[name][i]

@@ -329,6 +329,43 @@ func TestTSReceiverOfWrittenForms(t *testing.T) {
 				"src/use.ts": "class Counter { bump(n: number) {} }\nfunction make(): any { return null }\nconst typed: Counter = make()\nfunction local(...[typed]: any[]) { typed.bump(1) }\n",
 			},
 			caller: "src/use.ts local"},
+		{scenario: "a field with a new expression through a namespace import beside a class of that name",
+			files: map[string]string{
+				"src/ns.ts":  "export class Counter { bump(n: number) {} }\n",
+				"src/use.ts": "import * as ns from './ns'\n\nclass Counter { bump(n: number) {} }\n\nclass Holder {\n  spaced = new ns.Counter()\n  run() { this.spaced.bump(1) }\n}\n",
+			},
+			caller: "src/use.ts Holder.run", want: "src/ns.ts Counter.bump"},
+		{scenario: "a local with a new expression through a namespace import beside a class of that name",
+			files: map[string]string{
+				"src/ns.ts":  "export class Counter { bump(n: number) {} }\n",
+				"src/use.ts": "import * as ns from './ns'\n\nclass Counter { bump(n: number) {} }\n\nclass Holder {\n  run() { const c = new ns.Counter(); c.bump(1) }\n}\n",
+			},
+			caller: "src/use.ts Holder.run", want: "src/ns.ts Counter.bump"},
+		{scenario: "a bare name with the name of a field beside a parameter of the function around the class",
+			files: map[string]string{
+				"src/counter.ts": "export class Counter { bump(n: number) {} }\n",
+				"src/use.ts":     "import { Counter } from './counter'\n\nexport function local(typed: any) {\n  class In {\n    typed: Counter = new Counter()\n    run() { typed.bump(1) }\n  }\n  return In\n}\n",
+			},
+			caller: "src/use.ts In.run"},
+		{scenario: "a bare name with the name of a field beside a constant of the module",
+			files: map[string]string{
+				"src/counter.ts": "export class Counter { bump(n: number) {} }\n",
+				"src/other.ts":   "export class Other { bump(n: number) {} }\n",
+				"src/use.ts":     "import { Counter } from './counter'\nimport { Other } from './other'\n\nconst typed: Other = new Other()\n\nclass In {\n  typed: Counter = new Counter()\n  run() { typed.bump(1) }\n}\n",
+			},
+			caller: "src/use.ts In.run", want: "src/other.ts Other.bump"},
+		{scenario: "a for loop that assigns to a variable of the module",
+			files: map[string]string{
+				"src/counter.ts": "export class Counter { bump(n: number) {} }\n",
+				"src/use.ts":     "import { Counter } from './counter'\n\nlet current: Counter = new Counter()\n\nexport function run(xs: Counter[]) {\n  for (current of xs) { current.bump(1) }\n}\n",
+			},
+			caller: "src/use.ts run", want: "src/counter.ts Counter.bump"},
+		{scenario: "a var of a for loop with the name of a variable of the module, after the loop",
+			files: map[string]string{
+				"src/counter.ts": "export class Counter { bump(n: number) {} }\n",
+				"src/use.ts":     "import { Counter } from './counter'\n\nconst typed: Counter = new Counter()\n\nexport function local(xs: any[]) {\n  for (var typed of xs) {}\n  typed.bump(1)\n}\n",
+			},
+			caller: "src/use.ts local"},
 		{scenario: "a class that a function around the call declares",
 			files: map[string]string{
 				"src/use.ts": "function outer() {\n  class Local { static bump(n: number) {} }\n  function inner() { Local.bump(1) }\n  inner()\n}\n",
