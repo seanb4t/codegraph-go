@@ -178,7 +178,7 @@ SOFTWARE.
 ----------------------------------------
 
 Name: @sveltejs/kit
-Version: 3.5.3
+Version: 3.6.0
 License: MIT
 Source: git+https://github.com/sveltejs/kit.git
 
@@ -222,7 +222,7 @@ SOFTWARE.
 ----------------------------------------
 
 Name: @tanstack/svelte-table
-Version: 9.3.3
+Version: 9.3.5
 License: MIT
 Source: https://github.com/TanStack/table.git
 
@@ -280,7 +280,7 @@ SOFTWARE.
 ----------------------------------------
 
 Name: @tanstack/table-core
-Version: 9.3.3
+Version: 9.3.5
 License: MIT
 Source: https://github.com/TanStack/table.git
 

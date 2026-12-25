@@ -1,0 +1,3 @@
+kind: Fixes
+body: '`codegraph sync` keeps the edges between a C# file that changes and a `partial` class in other files, and leaves no edge from a `partial` class to a base class that is gone.'
+time: 2026-12-24T11:20:31.599153-05:00
