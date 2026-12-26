@@ -40,12 +40,36 @@ const goSplit = "go split"
 // and the other, in its own file, declares the members.
 const csPartial = "cs partial"
 
+// The shapes of a method: no parameter, one parameter, or both as two
+// overloads. A full index and a sync must pair an override in the same
+// way, whatever the arities of the two methods are. The store keeps the
+// overloads of one name under an overload set, so a sync does not read
+// them as it reads the other members.
+const (
+	shapePlain = "()"
+	shapeOne   = "(a)"
+	shapeBoth  = "() and (a)"
+)
+
+// hubPath is the file of the function hub in a Go tree. The file of each
+// type and of each reader calls hub, and the file of the methods of a type
+// in goSplit does not. An edit of the hub therefore makes a sync reparse a
+// type and not its methods.
+const hubPath = "hub.go"
+
+// inheritMember is one member that a class declares. Shape is one of the
+// shapes above, and shapePlain for a field.
+type inheritMember struct {
+	Name  string
+	Shape string
+}
+
 // inheritClass is one class of the model. A class extends only classes of
 // a lower number, so the model has no inheritance cycle.
 type inheritClass struct {
 	Present bool
 	Bases   []int
-	Members []string
+	Members []inheritMember
 }
 
 // inheritReader is a file that reads the field Member, or calls the
@@ -59,12 +83,14 @@ type inheritReader struct {
 
 // inheritTree is the tree that TestSyncEqualsFreshIndex_Inheritance
 // writes to disk. All its files are in one language. Methods tells whether
-// the members of its classes are methods or fields.
+// the members of its classes are methods or fields. Comments counts the
+// comment-only edits of each file.
 type inheritTree struct {
-	Methods bool
-	Lang    string
-	Classes [inheritClasses]inheritClass
-	Readers [inheritReaders]inheritReader
+	Methods  bool
+	Lang     string
+	Classes  [inheritClasses]inheritClass
+	Readers  [inheritReaders]inheritReader
+	Comments map[string]int
 }
 
 // drawInheritTree draws a tree in which each class extends the class
@@ -90,7 +116,7 @@ func drawInheritTree(t *rapid.T, methods bool) *inheritTree {
 	}
 	for _, member := range inheritMembers {
 		owner := &m.Classes[rapid.IntRange(0, inheritClasses-1).Draw(t, "owner")]
-		owner.Members = append(owner.Members, member)
+		owner.Members = append(owner.Members, inheritMember{member, m.drawShape(t)})
 	}
 	for i := range m.Readers {
 		m.Readers[i] = m.drawReader(t)
@@ -111,8 +137,42 @@ func (m *inheritTree) drawBases(t *rapid.T, i int) []int {
 	return rapid.SliceOfNDistinct(rapid.IntRange(0, i-1), 0, most, rapid.ID).Draw(t, "bases")
 }
 
-func drawMembers(t *rapid.T) []string {
-	return rapid.SliceOfNDistinct(rapid.SampledFrom(inheritMembers), 0, len(inheritMembers), rapid.ID).Draw(t, "members")
+func (m *inheritTree) drawMembers(t *rapid.T) []inheritMember {
+	names := rapid.SliceOfNDistinct(rapid.SampledFrom(inheritMembers), 0, len(inheritMembers), rapid.ID).Draw(t, "members")
+	members := make([]inheritMember, len(names))
+	for i, name := range names {
+		members[i] = inheritMember{name, m.drawShape(t)}
+	}
+	return members
+}
+
+// drawShape draws the shape of a method. Only Java and C# have overloads.
+func (m *inheritTree) drawShape(t *rapid.T) string {
+	if !m.Methods {
+		return shapePlain
+	}
+	shapes := []string{shapePlain, shapeOne}
+	switch m.Lang {
+	case "java", "cs", csPartial:
+		shapes = append(shapes, shapeBoth)
+	}
+	return rapid.SampledFrom(shapes).Draw(t, "shape")
+}
+
+// paramLists returns the parameter list of each declaration that a method
+// of the given shape has.
+func (m *inheritTree) paramLists(shape string) []string {
+	one := map[string]string{"py": ", a", "ts": "a: number", "go": "a int"}[m.ext()]
+	if one == "" {
+		one = "int a"
+	}
+	switch shape {
+	case shapeOne:
+		return []string{one}
+	case shapeBoth:
+		return []string{"", one}
+	}
+	return []string{""}
 }
 
 func (m *inheritTree) drawReader(t *rapid.T) inheritReader {
@@ -130,7 +190,17 @@ func (m *inheritTree) drawReader(t *rapid.T) inheritReader {
 func (m *inheritTree) edit(t *rapid.T) string {
 	i := rapid.IntRange(0, inheritClasses-1).Draw(t, "edited")
 	c := &m.Classes[i]
-	switch rapid.SampledFrom([]string{"restore", "remove", "bases", "members", "reader"}).Draw(t, "op") {
+	switch rapid.SampledFrom([]string{"restore", "remove", "bases", "members", "reader", "hub", "comment"}).Draw(t, "op") {
+	case "hub":
+		// Only a Go tree has a hub. In another language the edit goes to
+		// the file of a class or of a reader, as "comment" does.
+		if m.ext() == "go" {
+			return m.comment(hubPath)
+		}
+		fallthrough
+	case "comment":
+		paths := slices.Sorted(maps.Keys(m.files()))
+		return m.comment(rapid.SampledFrom(paths).Draw(t, "path"))
 	case "restore":
 		for j := range m.Classes {
 			m.Classes[j].Present = true
@@ -143,12 +213,22 @@ func (m *inheritTree) edit(t *rapid.T) string {
 		c.Bases = m.drawBases(t, i)
 		return fmt.Sprintf("set the bases of C%d to %v", i, c.Bases)
 	case "members":
-		c.Members = drawMembers(t)
+		c.Members = m.drawMembers(t)
 		return fmt.Sprintf("set the members of C%d to %v", i, c.Members)
 	}
 	r := i % inheritReaders
 	m.Readers[r] = m.drawReader(t)
 	return fmt.Sprintf("set R%d to %+v", r, m.Readers[r])
+}
+
+// comment records one more comment-only edit of path and returns the
+// description of the edit.
+func (m *inheritTree) comment(path string) string {
+	if m.Comments == nil {
+		m.Comments = make(map[string]int)
+	}
+	m.Comments[path]++
+	return "append a comment to " + path
 }
 
 // files renders the tree as a map from a path to the text of the file.
@@ -160,15 +240,27 @@ func (m *inheritTree) files() map[string]string {
 			out[m.path(name)] = m.renderClass(name, c)
 			switch m.Lang {
 			case goSplit:
-				out[m.path(name+"_methods")] = "package prop\n" + renderGoMethods(name, c)
+				out[m.path(name+"_methods")] = "package prop\n" + m.renderGoMethods(name, c)
 			case csPartial:
-				out[m.path(name+"_members")] = renderCSharpClass("partial class "+name, c.Members)
+				out[m.path(name+"_members")] = m.renderCSharpClass("partial class "+name, c.Members)
 			}
 		}
 	}
 	for i, r := range m.Readers {
 		name := fmt.Sprintf("R%d", i)
 		out[m.path(name)] = m.renderReader(name, r)
+	}
+	if m.ext() == "go" {
+		out[hubPath] = "package prop\n\nfunc hub() {}\n"
+	}
+	mark := "//"
+	if m.Lang == "py" {
+		mark = "#"
+	}
+	for p, n := range m.Comments {
+		if src, ok := out[p]; ok {
+			out[p] = src + fmt.Sprintf("\n%s edit %d\n", mark, n)
+		}
 	}
 	return out
 }
@@ -191,20 +283,24 @@ func (m *inheritTree) ext() string {
 	return m.Lang
 }
 
-func renderCSharpClass(declaration string, members []string) string {
+func (m *inheritTree) renderCSharpClass(declaration string, members []inheritMember) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "namespace P;\n\npublic %s\n{\n", declaration)
 	for _, member := range members {
-		fmt.Fprintf(&b, "    public void %s() {}\n", member)
+		for _, params := range m.paramLists(member.Shape) {
+			fmt.Fprintf(&b, "    public void %s(%s) {}\n", member.Name, params)
+		}
 	}
 	b.WriteString("}\n")
 	return b.String()
 }
 
-func renderGoMethods(name string, c inheritClass) string {
+func (m *inheritTree) renderGoMethods(name string, c inheritClass) string {
 	var b strings.Builder
 	for _, member := range c.Members {
-		fmt.Fprintf(&b, "\nfunc (%s) %s() {}\n", name, member)
+		for _, params := range m.paramLists(member.Shape) {
+			fmt.Fprintf(&b, "\nfunc (%s) %s(%s) {}\n", name, member.Name, params)
+		}
 	}
 	return b.String()
 }
@@ -226,10 +322,12 @@ func (m *inheritTree) renderClass(name string, c inheritClass) string {
 		}
 		fmt.Fprintf(&b, "\n\nclass %s(%s):\n    pass\n", name, strings.Join(bases, ", "))
 		for _, member := range c.Members {
-			if m.Methods {
-				fmt.Fprintf(&b, "\n    def %s(self):\n        pass\n", member)
-			} else {
-				fmt.Fprintf(&b, "    %s = 0\n", member)
+			if !m.Methods {
+				fmt.Fprintf(&b, "    %s = 0\n", member.Name)
+				continue
+			}
+			for _, params := range m.paramLists(member.Shape) {
+				fmt.Fprintf(&b, "\n    def %s(self%s):\n        pass\n", member.Name, params)
 			}
 		}
 	case "ts":
@@ -238,20 +336,24 @@ func (m *inheritTree) renderClass(name string, c inheritClass) string {
 		}
 		fmt.Fprintf(&b, "\nexport class %s%s {\n", name, extends)
 		for _, member := range c.Members {
-			if m.Methods {
-				fmt.Fprintf(&b, "  %s() {}\n", member)
-			} else {
-				fmt.Fprintf(&b, "  %s = 0;\n", member)
+			if !m.Methods {
+				fmt.Fprintf(&b, "  %s = 0;\n", member.Name)
+				continue
+			}
+			for _, params := range m.paramLists(member.Shape) {
+				fmt.Fprintf(&b, "  %s(%s) {}\n", member.Name, params)
 			}
 		}
 		b.WriteString("}\n")
 	case "java":
 		fmt.Fprintf(&b, "package p;\n\npublic class %s%s {\n", name, extends)
 		for _, member := range c.Members {
-			if m.Methods {
-				fmt.Fprintf(&b, "    void %s() {}\n", member)
-			} else {
-				fmt.Fprintf(&b, "    protected int %s;\n", member)
+			if !m.Methods {
+				fmt.Fprintf(&b, "    protected int %s;\n", member.Name)
+				continue
+			}
+			for _, params := range m.paramLists(member.Shape) {
+				fmt.Fprintf(&b, "    void %s(%s) {}\n", member.Name, params)
 			}
 		}
 		b.WriteString("}\n")
@@ -260,17 +362,18 @@ func (m *inheritTree) renderClass(name string, c inheritClass) string {
 			extends = " : " + bases[0]
 		}
 		if m.Lang == csPartial {
-			return renderCSharpClass("partial class "+name+extends, nil)
+			return m.renderCSharpClass("partial class "+name+extends, nil)
 		}
-		return renderCSharpClass("class "+name+extends, c.Members)
+		return m.renderCSharpClass("class "+name+extends, c.Members)
 	case "go", goSplit:
 		fmt.Fprintf(&b, "package prop\n\ntype %s struct {\n", name)
 		for _, base := range bases {
 			fmt.Fprintf(&b, "\t%s\n", base)
 		}
 		b.WriteString("}\n")
+		fmt.Fprintf(&b, "\nfunc hub%s() { hub() }\n", name)
 		if m.Lang == "go" {
-			b.WriteString(renderGoMethods(name, c))
+			b.WriteString(m.renderGoMethods(name, c))
 		}
 	}
 	return b.String()
@@ -315,7 +418,7 @@ func (m *inheritTree) renderCaller(name, class string, r inheritReader) string {
 		case "unknown":
 			param, recv = "d any", "d"
 		}
-		return fmt.Sprintf("package prop\n\ntype %s struct{ %s }\n\nfunc (r %s) use(%s) { %s.%s() }\n", name, embedded, name, param, recv, r.Member)
+		return fmt.Sprintf("package prop\n\ntype %s struct{ %s }\n\nfunc (r %s) use(%s) { %s.%s() }\n\nfunc hub%s() { hub() }\n", name, embedded, name, param, recv, r.Member, name)
 	case "ts":
 		extends := " extends " + class
 		switch r.Receiver {

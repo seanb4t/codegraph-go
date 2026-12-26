@@ -154,12 +154,17 @@ func hasDeferred(ref goextract.UnresolvedRef) bool {
 }
 
 // fillDeferred replaces a deferred type with the type of the call it
-// names: the return type of a function or method, the type itself for a
-// constructor-like call, or the return type that every overload of a set
-// shares. It also returns the module the type is written in, the
-// callee's, where the type resolves first. It returns false when the
-// call did not resolve, when the declaration has no return type, or when
-// the overloads of a set return different types.
+// names: the return type of a function or method, or the type itself for
+// a constructor-like call. It also returns the module the type is written
+// in, the callee's, where the type resolves first. It returns false when
+// the call did not resolve, when the declaration has no return type, or
+// when the call is ambiguous and its target is an overload set.
+//
+// A set gives no type, even when all its overloads return one type. The
+// view of a full index holds no node for a set, because the hierarchy
+// declares the sets, so a full index reads no type from one. The view of a
+// sync holds the node of each stored set, and a type from that node would
+// give the sync an edge that a full index does not have.
 func (rs *resolver) fillDeferred(file, typ string) (filled, module string, ok bool) {
 	if !isDeferred(typ) {
 		return typ, "", true
@@ -182,21 +187,6 @@ func (rs *resolver) fillDeferred(file, typ string) (filled, module string, ok bo
 		return n.Name, module, true
 	case goextract.KindFunction, goextract.KindMethod:
 		return n.ReturnTypeName, module, n.ReturnTypeName != ""
-	case goextract.KindOverloadSet:
-		// An ambiguous call still has a type when every overload returns
-		// the same one.
-		set, ok := rs.h.Set(n.Id)
-		if !ok || len(set.Members()) == 0 {
-			return "", "", false
-		}
-		members := set.Members()
-		typ := members[0].Node.ReturnTypeName
-		for _, m := range members {
-			if m.Node.ReturnTypeName != typ {
-				return "", "", false
-			}
-		}
-		return typ, rs.view.ModuleOf(members[0].FilePath), typ != ""
 	}
 	return "", "", false
 }

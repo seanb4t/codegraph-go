@@ -18,6 +18,25 @@ type storeView struct {
 	// these again over the whole graph and keeps, adds or deletes each
 	// one.
 	synthesized map[resolve.EdgeTriple]string
+
+	// outsideMembers are the stored contains edges from a type in a file
+	// that the sync reparses to a member in a file that it does not: a Go
+	// method outside the file of its type. The type is not in the Builder
+	// when loadStoreView reads the edge, so addOutsideMembers adds the
+	// member after the results of the reparse.
+	outsideMembers []*schema.Edge
+}
+
+// addOutsideMembers makes each member of v.outsideMembers a member of its
+// type, when the reparse declares that type again. The caller runs it
+// after Builder.AddResults. A full index gets these members from
+// Declarations.OutsideMembers, which only a reparsed file has.
+func (v *storeView) addOutsideMembers(b *symbols.Builder) {
+	for _, e := range v.outsideMembers {
+		if kind := b.Kind(e.Source); kind != "" && kind != goextract.KindFile {
+			b.AddMember(e.Source, b.Node(e.Target))
+		}
+	}
 }
 
 // loadStoreView reads r's files, nodes and edges once each, skipping what
@@ -27,6 +46,8 @@ type storeView struct {
 // file: every file that emits one of them is in the reparse. It adds what the other files
 // declare to b, so that kind checks and implements, override and
 // conformance-retry matching see the whole graph as a fresh index does.
+// The caller adds the results of the reparse to b next, and then calls
+// addOutsideMembers on the view.
 //
 // A stored symbol goes under the key that Builder.AddResults would give
 // it: the module its file declares (File.declared_module_key) when it
@@ -80,7 +101,12 @@ func loadStoreView(r graphstore.Reader, discovered map[string]discover.Discovere
 		}
 		b.AddNode(n)
 		stored = append(stored, n)
-		if n.Arity != 0 {
+		// A full index knows the arity of a method only from
+		// Declarations.MethodArity, which the Go extractor alone fills.
+		// The arity of another stored method must stay out of the view,
+		// or the sync pairs an override by arity where a full index
+		// pairs it by name.
+		if n.Arity != 0 && n.Language == "go" {
 			b.SetArity(n.Id, n.Arity)
 		}
 		if n.IsExported {
@@ -150,7 +176,10 @@ func loadStoreView(r graphstore.Reader, discovered map[string]discover.Discovere
 			}
 			member := b.Node(e.Target)
 			switch kind := b.Kind(e.Source); {
-			case member == nil || kind == "":
+			case member == nil:
+			case kind == "":
+				// The source is in a file of the reparse, or is gone.
+				v.outsideMembers = append(v.outsideMembers, e)
 			case kind != goextract.KindFile:
 				b.AddMember(e.Source, member)
 			case member.FilePath == "" && symbols.IsTypeKind(member.Kind):
