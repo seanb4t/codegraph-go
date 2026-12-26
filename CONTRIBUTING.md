@@ -48,9 +48,11 @@ A change lands only when all of these hold:
    `actionlint (workflow static analysis)`, `govulncheck (DIST-03, blocking)`,
    `pr-title`, `reproducibility (double-build hash-diff, DIST-04)`,
    `goreleaser check (config validation, DIST-01)`, `fragment-required`.
-3. One approving review is in place and review conversations are resolved. A
-   push after the approval dismisses it, so the last push needs an approval
-   of its own.
+3. The status `merge-gate` is green and review conversations are resolved. The
+   status passes the maintainer's own pull request. Any other pull request
+   waits until the maintainer approves its last push. A pull request from a
+   fork gets no such status, so the maintainer reviews it and merges it by
+   hand.
 4. A maintainer merges it. `main` is protected; merges are **squash-only** and
    linear history is enforced.
 

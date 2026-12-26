@@ -63,7 +63,7 @@ template and no marker. If another PR fits no template, say why and carry on:
 >
 > Also enforced, by CI and branch rules: a Conventional-Commits PR title, the
 > required checks, a changelog fragment or an exemption marker for a change to
-> `cmd/` or `internal/`, one approving review, resolved review threads, and
+> `cmd/` or `internal/`, the status `merge-gate`, resolved review threads, and
 > squash-only merges into a linear `main`.
 >
 > One documented gap rather than an implied guarantee: GitHub does not fire
