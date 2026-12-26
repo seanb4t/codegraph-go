@@ -4,7 +4,7 @@
 
 ### Requirement: A call through a field or a variable of another declaration resolves through its recorded type
 
-In Go, TypeScript, JavaScript and Java, the indexer SHALL use the recorded type of the declaration for these receivers: a field of a value whose type is known, a variable of a module, a static field named through the simple name of its class, and a chain of these. The declaration SHALL count in each file of the index. In Go, TypeScript and JavaScript, a variable of another module that the file imports SHALL count. A receiver whose field or variable the index does not hold SHALL stay unresolved.
+In Go, TypeScript, JavaScript and Java, the indexer SHALL use the recorded type of the declaration for these receivers: a field of a value whose type is known by the name that its module gives it, a variable of a module, a static field named through the simple name of its top-level class, and a chain of these. The declaration SHALL count in each file of the index. A recorded type SHALL give no edge for a field or a variable that the index does not hold.
 
 #### Scenario: A Go field of a struct that another file declares
 
@@ -25,11 +25,6 @@ In Go, TypeScript, JavaScript and Java, the indexer SHALL use the recorded type 
 
 - **WHEN** one Go file declares `var counter = &Set{}` and `func varCall() { counter.Inc(1) }`
 - **THEN** the call's edge targets `Set.Inc`
-
-#### Scenario: A Go variable of another package
-
-- **WHEN** package `store` declares `var Default *Set`, and a file of another package imports `store` and calls `store.Default.Inc(1)`
-- **THEN** the call's edge targets `Set.Inc` of package `store`
 
 #### Scenario: A Go field whose type is in a third package
 
@@ -56,11 +51,6 @@ In Go, TypeScript, JavaScript and Java, the indexer SHALL use the recorded type 
 - **WHEN** `holder.ts` exports `class Holder { static typed: Counter }`, and `use.ts` imports `Holder` and declares `function staticCall() { Holder.typed.bump(1) }`
 - **THEN** the call's edge targets `Counter.bump`
 
-#### Scenario: A TypeScript variable that the file imports
-
-- **WHEN** `vars.ts` exports `const typed: Counter = make()`, and `use.ts` imports `typed` and declares `function importedCall() { typed.bump(1) }`
-- **THEN** the call's edge targets `Counter.bump`
-
 #### Scenario: A supertype of the caller has a method of the same name
 
 - **WHEN** `Decl.java` declares `class Other { void bump(int n) {} }` and `class Base { protected Other counter; void bump(int n) {} }`, and a method of `class Sub extends Base` in `Use.java` calls `counter.bump(n)`
@@ -68,7 +58,7 @@ In Go, TypeScript, JavaScript and Java, the indexer SHALL use the recorded type 
 
 #### Scenario: A value with no such field
 
-- **WHEN** a Go function calls `d.missing.Inc(1)` on a parameter `d *DB`, and neither `DB` nor a struct that it embeds declares a field `missing`
+- **WHEN** a Go function with no receiver calls `d.missing.Inc(1)` on a parameter `d *DB`, and neither `DB` nor a struct that it embeds declares a field `missing`
 - **THEN** the call stays unresolved and no edge targets any `Inc`
 
 #### Scenario: A variable whose initializer is a call
@@ -106,6 +96,30 @@ In Go, TypeScript, JavaScript and Java, the indexer SHALL use the recorded type 
 - **WHEN** a Java class `Base` declares `protected Counter c`, and a method `run(Other c)` of a subclass calls `this.c.bump(1)`
 - **THEN** the call's edge targets `Counter.bump(int)`, and no edge targets `Other.bump(int)`
 
+### Requirement: A variable of another module counts through its import
+
+For the receiver of a call, a variable of another module SHALL count in Go, TypeScript and JavaScript when the file imports the module in one of these forms: a Go import with an alias, a Go import whose path ends in the name of the package, and a named import or a namespace import in TypeScript and JavaScript.
+
+#### Scenario: A Go variable of another package
+
+- **WHEN** package `store` declares `var Default *Set`, and a file of another package imports `store` and calls `store.Default.Inc(1)`
+- **THEN** the call's edge targets `Set.Inc` of package `store`
+
+#### Scenario: A Go variable of a package under an alias
+
+- **WHEN** the package `store` of the directory `store/v2` declares `var Default *Set`, and a file of another package holds `import store "example.com/m/store/v2"` and calls `store.Default.Inc(1)`
+- **THEN** the call's edge targets `Set.Inc` of that package
+
+#### Scenario: A TypeScript variable through a namespace import
+
+- **WHEN** `vars.ts` exports `const typed: Counter = make()`, and `use.ts` holds `import * as vars from './vars'` and calls `vars.typed.bump(1)`
+- **THEN** the call's edge targets `Counter.bump`
+
+#### Scenario: A TypeScript variable that the file imports
+
+- **WHEN** `vars.ts` exports `const typed: Counter = make()`, and `use.ts` imports `typed` and declares `function importedCall() { typed.bump(1) }`
+- **THEN** the call's edge targets `Counter.bump`
+
 ### Requirement: A long receiver gets no receiver path
 
 A receiver with more than 32 fields in its chain, or with a form longer than 512 bytes, SHALL get no receiver path. Such a call SHALL resolve only through the types that the calling file knows.
@@ -131,7 +145,7 @@ For the receiver of a call, the recorded type of a field or a variable SHALL res
 
 #### Scenario: A field whose type the index does not hold
 
-- **WHEN** a Go struct declares a field `mu sync.Mutex`, and a function calls `d.mu.Lock()` on a parameter of that struct type
+- **WHEN** a Go struct declares a field `mu sync.Mutex`, and a function with no receiver calls `d.mu.Lock()` on a parameter of that struct type
 - **THEN** the call stays unresolved
 
 #### Scenario: A Go variable that two files declare
@@ -196,7 +210,7 @@ For the receiver of a call, the recorded type of a field or a variable SHALL res
 
 ### Requirement: A field that a supertype supplies counts for a receiver
 
-For the receiver of a call, a field that an embedded Go struct promotes SHALL count as a field of the outer struct. This holds when the outer struct has a name and writes the embedded struct as a name with no tag and no type argument. In TypeScript, JavaScript and Java, a field that a superclass declares and that the subclass can reach SHALL count as a field of the subclass.
+For the receiver of a call, a field that an embedded Go struct promotes SHALL count as a field of the outer struct. This holds when the outer struct has a name and writes the embedded struct as a name with no tag and no type argument. In TypeScript, JavaScript and Java, a field that a superclass declares and that the subclass can reach SHALL count as a field of the subclass, when the subclass writes the superclass as a simple name that is no Java import of a class inside a class.
 
 #### Scenario: A field that an embedded Go struct promotes
 
@@ -215,7 +229,7 @@ For the receiver of a call, a field that an embedded Go struct promotes SHALL co
 
 ### Requirement: A local name hides a variable of the module
 
-For the receiver of a call, a name that the function or a scope around it inside the module declares SHALL NOT resolve as a variable of the module or as a field. In Go, that includes a named result, the name of a type switch, a name of a `select` case and a local constant. In TypeScript and JavaScript, that includes each name of a pattern. In Java, that includes a pattern variable and a parameter or a field of a type inside a method. A Go named result SHALL give its written type.
+For the receiver of a call, these local names SHALL NOT resolve as a variable of the module or as a field: a parameter, a local variable or constant, and a name of a loop, a `catch` clause or a pattern. In Go, also a named result, a type parameter, a local type and a name of a type switch or `select` case. In TypeScript and JavaScript, also a function, class or enum of a block. In Java, also a constant, field or parameter of a type inside a method. A Go named result SHALL give its written type.
 
 #### Scenario: The name of a Go type switch
 

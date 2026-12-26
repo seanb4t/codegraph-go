@@ -261,6 +261,7 @@ A rollback is a revert of the pull request. The revert raises the revision again
 | Requirement | Decisions | Tests |
 |---|---|---|
 | A call through a field or a variable of another declaration resolves through its recorded type | D4, D5 | `TestGoReceiverThroughDeclarations`, `TestTSReceiverThroughDeclarations`, `TestTSReceiverOfWrittenForms`, `TestJavaReceiverThroughDeclarations`, `TestFillReceiver` |
+| A variable of another module counts through its import | D4, D5 | `TestGoReceiverThroughDeclarations`, `TestTSReceiverThroughDeclarations` |
 | A long receiver gets no receiver path | D4 | `TestReceiverFormsStayInProportion` |
 | A recorded type resolves only where its node says | D1, D5 | `TestFillReceiver`, `TestGoReceiverThroughDeclarations`, `TestJavaReceiverThroughDeclarations`, `TestTSReceiverOfWrittenForms` |
 | A field that a supertype supplies counts for a receiver | D5 | `TestGoReceiverThroughDeclarations`, `TestJavaReceiverThroughDeclarations`, `TestFillReceiver` |
@@ -321,3 +322,15 @@ A rollback is a revert of the pull request. The revert raises the revision again
 - A TypeScript type that a namespace of the file qualifies, such as `NS.Counter` with `namespace NS`. The qualifier names no import, so the type resolves to nothing (D5).
 - A call on the result of a call whose return type has a qualifier that the calling file does not import. The result gives no type (D5).
 - A Java enum and a Java record. The index holds no node for them, so a field of such a type gives no owner.
+- A Java static field through a class that the file imports from inside another class, such as `Inner.typed` with `import q.Outer.Inner`. The call stays unresolved.
+- A field of a value whose type the calling TypeScript or JavaScript file imports under another name, such as `h: H` with `import { Holder as H }`. The call stays unresolved.
+- A variable that a TypeScript or JavaScript file imports by a default import. The call stays unresolved.
+- A variable of a Go package whose name is not the last element of its import path, such as the root package of a module at `/v2`, when the import has no alias. The file gives the import the last element as its name, so the call stays unresolved, as each other call into such a package does today.
+- A field of a Java superclass that the subclass writes with its package, such as `extends q.Base`, or that the file imports from inside another class. The field does not count.
+- A call whose receiver gets no type from the fill, in a method whose type has a supertype with a method of that name. The retry of the global pass gives the call an edge to that method, as today (D5).
+- A Go receiver with a dereference or an address in it, such as `(*d).set.Inc(1)`. It gets no receiver path.
+- A Java receiver through `super`, such as `super.counter.bump(1)`. It gets no receiver path.
+- A bare name in a Java member class that names a field of the class around it. The call resolves as today.
+- A struct with no name that is the type of a Go variable. Its fields get no node.
+- A call through `this` inside a class that a Java method body declares, and inside a class or a function that is no arrow function of a TypeScript or JavaScript body. Such a `this` has no known type (D4), so the call stays unresolved.
+- A Java pattern variable whose scope depends on more than the last statement of the body of its `if` statement, such as a body that ends with an `if` statement whose two branches return. The indexer ends the scope at the `if` statement, so a field of that name can answer for the variable after it.
