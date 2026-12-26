@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"strings"
 
 	tree_sitter "github.com/tree-sitter/go-tree-sitter"
 
@@ -75,12 +76,17 @@ func Extract(p parser.Parser, moduleKey, relPath string, src []byte) (goextract.
 		alloc:           nodeid.NewAllocator(relPath),
 	}
 
+	// The names come first, because a struct field can have an imported
+	// type.
+	uses := useLeaves(root, src)
+	ex.names = newNameTable(moduleKey, root, src, uses)
+
 	// Types are collected first so an impl block's receiver-type lookup
 	// (below) always sees every struct/enum this file declares, regardless
 	// of declaration order in the source (mirrors goextract/pyextract's
 	// ordering discipline).
 	ex.collectTypes(root)
-	ex.collectUses(root)
+	ex.emitUses(uses)
 	ex.collectImpls(root)
 	ex.collectFunctions(root)
 
@@ -97,6 +103,12 @@ type extractor struct {
 	result          *goextract.FileResult
 	typeNodesByName map[string]string
 	alloc           *nodeid.Allocator
+
+	// names holds the names that the declarations of the file give.
+	names nameTable
+	// body holds the names of the function body under extraction. It is
+	// empty outside a body.
+	body bodyNames
 
 	// env is the type environment of the function body under extraction
 	// (design D17), or nil outside a body.
@@ -179,70 +191,14 @@ func rustVisibility(decl *tree_sitter.Node) string {
 
 // --- use declarations (top-level only) ---
 
-func (ex *extractor) collectUses(root *tree_sitter.Node) {
-	for i := uint(0); i < root.NamedChildCount(); i++ {
-		decl := root.NamedChild(i)
-		if decl.Kind() != "use_declaration" {
-			continue
-		}
-		arg := decl.ChildByFieldName("argument")
-		if arg == nil {
-			continue
-		}
-		pos := decl.StartPosition()
-		ex.emitUseTree("", arg, int32(pos.Row)+1, int32(pos.Column))
+// emitUses emits one RefKindImports ref for each leaf of the use
+// declarations. The names that the leaves give are in ex.names.
+func (ex *extractor) emitUses(leaves []useLeaf) {
+	for _, l := range leaves {
+		ex.result.Unresolved = append(ex.result.Unresolved, goextract.UnresolvedRef{
+			FromID: ex.fileID, Name: l.written, Kind: goextract.RefKindImports, Line: l.line, Col: l.col,
+		})
 	}
-}
-
-// emitUseTree walks one use_declaration's argument tree — which may nest
-// via use_list/scoped_use_list for `use foo::{bar, baz}` grouped imports —
-// emitting one RefKindImports ref per resolved leaf path. See types.go for
-// why this never populates FileResult.Imports.
-func (ex *extractor) emitUseTree(prefix string, node *tree_sitter.Node, line, col int32) {
-	switch node.Kind() {
-	case "identifier", "crate", "self", "super", "metavariable":
-		ex.emitImportRef(joinRustPath(prefix, node.Utf8Text(ex.src)), line, col)
-	case "scoped_identifier":
-		ex.emitImportRef(joinRustPath(prefix, node.Utf8Text(ex.src)), line, col)
-	case "use_as_clause":
-		if p := node.ChildByFieldName("path"); p != nil {
-			ex.emitImportRef(joinRustPath(prefix, p.Utf8Text(ex.src)), line, col)
-		}
-	case "use_wildcard":
-		base := prefix
-		for i := uint(0); i < node.NamedChildCount(); i++ {
-			base = joinRustPath(prefix, node.NamedChild(i).Utf8Text(ex.src))
-		}
-		ex.emitImportRef(base, line, col)
-	case "use_list":
-		for i := uint(0); i < node.NamedChildCount(); i++ {
-			ex.emitUseTree(prefix, node.NamedChild(i), line, col)
-		}
-	case "scoped_use_list":
-		newPrefix := prefix
-		if p := node.ChildByFieldName("path"); p != nil {
-			newPrefix = joinRustPath(prefix, p.Utf8Text(ex.src))
-		}
-		if l := node.ChildByFieldName("list"); l != nil {
-			ex.emitUseTree(newPrefix, l, line, col)
-		}
-	}
-}
-
-func (ex *extractor) emitImportRef(path string, line, col int32) {
-	if path == "" {
-		return
-	}
-	ex.result.Unresolved = append(ex.result.Unresolved, goextract.UnresolvedRef{
-		FromID: ex.fileID, Name: path, Kind: goextract.RefKindImports, Line: line, Col: col,
-	})
-}
-
-func joinRustPath(prefix, seg string) string {
-	if prefix == "" {
-		return seg
-	}
-	return prefix + "::" + seg
 }
 
 // --- impl blocks (top-level only) ---
@@ -268,11 +224,11 @@ func (ex *extractor) emitImpl(impl *tree_sitter.Node) {
 	}
 
 	if traitNode := impl.ChildByFieldName("trait"); traitNode != nil {
-		if traitName, ok := rustTypeName(traitNode, ex.src); ok {
+		if alias, traitName, ok := ex.traitRef(traitNode); ok {
 			if implID, found := ex.typeNodesByName[implType]; found {
 				pos := traitNode.StartPosition()
 				ex.result.Unresolved = append(ex.result.Unresolved, goextract.UnresolvedRef{
-					FromID: implID, Name: traitName, Kind: goextract.RefKindEmbeds,
+					FromID: implID, Name: traitName, PkgAlias: alias, Kind: goextract.RefKindEmbeds,
 					Line: int32(pos.Row) + 1, Col: int32(pos.Column),
 				})
 			}
@@ -289,6 +245,28 @@ func (ex *extractor) emitImpl(impl *tree_sitter.Node) {
 			ex.emitMethod(implType, fn)
 		}
 	}
+}
+
+// traitRef returns the name of the trait of an impl block and the module
+// of its path as an alias. The alias is "" for a name that the file does
+// not import. The trait of a path with no full form gets an alias that
+// matches no import.
+func (ex *extractor) traitRef(n *tree_sitter.Node) (alias, name string, ok bool) {
+	name, ok = rustTypeName(n, ex.src)
+	if !ok {
+		return "", "", false
+	}
+	if n.Kind() == "generic_type" {
+		n = n.ChildByFieldName("type")
+	}
+	path, _, ok := ex.pathIn(n)
+	if !ok {
+		return goextract.UnknownAlias(n.Kind()), name, true
+	}
+	if module, item, ok := strings.CutLast(path, "::"); ok {
+		return ex.moduleAlias(module), item, true
+	}
+	return "", name, true
 }
 
 // rustTypeName extracts a simple type-reference name from the shapes a
@@ -325,26 +303,16 @@ func (ex *extractor) emitMethod(implType string, decl *tree_sitter.Node) {
 
 	ex.result.Nodes = append(ex.result.Nodes, goextract.ExtractedNode{Node: ex.buildFuncNode(goextract.KindMethod, id, name, qualifiedName, decl)})
 
+	// A method of a type that the file does not declare has no contains
+	// edge. The bare name of its type names nothing in another file.
 	if implID, found := ex.typeNodesByName[implType]; found {
 		ex.result.IntraEdges = append(ex.result.IntraEdges, goextract.IntraEdge{Edge: &schema.Edge{
 			Source: implID, Target: id, Kind: "contains", Provenance: "ast",
 		}})
-	} else {
-		// The impl'd type lives in a different file (or was not otherwise
-		// extractable) — Pass 2 resolves this once it has a global,
-		// cross-file symbol index, mirroring goextract's own cross-file
-		// receiver-type handling.
-		pos := decl.StartPosition()
-		ex.result.Unresolved = append(ex.result.Unresolved, goextract.UnresolvedRef{
-			FromID: id, Name: implType, Kind: goextract.RefKindContains,
-			Line: int32(pos.Row) + 1, Col: int32(pos.Column),
-		})
 	}
 
 	if body := decl.ChildByFieldName("body"); body != nil {
-		ex.env = ex.bodyEnv(decl)
-		ex.collectCalls(id, body)
-		ex.env = nil
+		ex.collectBody(id, decl, body)
 	}
 }
 
@@ -373,9 +341,7 @@ func (ex *extractor) emitFunction(decl *tree_sitter.Node) {
 	}})
 
 	if body := decl.ChildByFieldName("body"); body != nil {
-		ex.env = ex.bodyEnv(decl)
-		ex.collectCalls(id, body)
-		ex.env = nil
+		ex.collectBody(id, decl, body)
 	}
 }
 
@@ -415,6 +381,15 @@ func (ex *extractor) buildFuncNode(kind, id, name, qualifiedName string, decl *t
 
 // --- calls ---
 
+// collectBody records the calls in the body of the function item decl,
+// whose node has the id fromID.
+func (ex *extractor) collectBody(fromID string, decl, body *tree_sitter.Node) {
+	ex.body = bodyNamesOf(decl, ex.src)
+	ex.env = ex.bodyEnv(decl)
+	ex.collectCalls(fromID, body)
+	ex.env, ex.body = nil, bodyNames{}
+}
+
 func (ex *extractor) collectCalls(fromID string, body *tree_sitter.Node) {
 	walkDescendants(body, func(n *tree_sitter.Node) bool {
 		if n.Kind() == "call_expression" {
@@ -435,9 +410,10 @@ func (ex *extractor) recordCall(fromID string, call *tree_sitter.Node) {
 
 	switch fn.Kind() {
 	case "identifier":
+		pkgAlias, name := ex.bareCallee(fn.Utf8Text(ex.src))
 		args := ex.callArgs(ex.env, call.ChildByFieldName("arguments"))
 		ex.result.Unresolved = append(ex.result.Unresolved, goextract.UnresolvedRef{
-			FromID: fromID, Name: fn.Utf8Text(ex.src), Kind: goextract.RefKindCalls, Line: line, Col: col, EndLine: goextract.EndLine(call), EndCol: goextract.EndCol(call),
+			FromID: fromID, Name: name, PkgAlias: pkgAlias, Kind: goextract.RefKindCalls, Line: line, Col: col, EndLine: goextract.EndLine(call), EndCol: goextract.EndCol(call),
 			ArgCount: args.Count(), HasSpread: args.Spread, ArgTypes: args.Types,
 		})
 	case "field_expression":
@@ -457,32 +433,57 @@ func (ex *extractor) recordCall(fromID string, call *tree_sitter.Node) {
 		if nameNode == nil {
 			return
 		}
-		var pkgAlias, receiverType string
-		if pathNode := fn.ChildByFieldName("path"); pathNode != nil {
-			switch pathNode.Kind() {
-			case "self", "crate", "super":
-			case "identifier":
-				// Self is the type of the enclosing impl block. Outside
-				// one it stays the candidate type Self, which no
-				// declaration has.
-				name := pathNode.Utf8Text(ex.src)
-				if implType, _ := ex.env.Lookup("self"); name == "Self" && implType != "" {
-					receiverType = implType
-					break
-				}
-				// A path's first segment names a type or a module: a
-				// candidate type for pass 2, whatever its case (D18).
-				pkgAlias, receiverType = goextract.Receiver(ex.env, ex.result.Imports, name)
-			default:
-				pkgAlias = goextract.UnknownAlias(pathNode.Kind())
-			}
-		}
+		pkgAlias, receiverType := ex.pathCallee(fn.ChildByFieldName("path"))
 		args := ex.callArgs(ex.env, call.ChildByFieldName("arguments"))
 		ex.result.Unresolved = append(ex.result.Unresolved, goextract.UnresolvedRef{
 			FromID: fromID, Name: nameNode.Utf8Text(ex.src), PkgAlias: pkgAlias, Kind: goextract.RefKindCalls, Line: line, Col: col, EndLine: goextract.EndLine(call), EndCol: goextract.EndCol(call),
 			ReceiverType: receiverType, ArgCount: args.Count(), HasSpread: args.Spread, ArgTypes: args.Types,
 		})
 	}
+}
+
+// bareCallee returns the alias and the name of a call of the bare name
+// name. An imported name gives the module of its path as the alias, and
+// the last name of the path. A name that the body binds stays bare, and a
+// name that the body imports or declares gets an alias that matches no
+// import.
+func (ex *extractor) bareCallee(name string) (pkgAlias, callee string) {
+	if ex.body.items[name] {
+		return goextract.UnknownAlias("use_declaration"), name
+	}
+	if !ex.body.values[name] {
+		if module, item, ok := strings.CutLast(ex.names.leaves[name], "::"); ok {
+			return ex.moduleAlias(module), item
+		}
+	}
+	return "", name
+}
+
+// pathCallee returns the alias and the receiver type of a call through
+// path. Both are the full path, because the path names a type or a
+// module: pass 2 tries the type first. A path of crate, self and super
+// alone names a module only. The variables of the body never matter,
+// because no path starts with one.
+func (ex *extractor) pathCallee(path *tree_sitter.Node) (pkgAlias, receiverType string) {
+	if path == nil {
+		return goextract.UnknownAlias("scoped_identifier"), ""
+	}
+	if path.Utf8Text(ex.src) == "Self" {
+		// Self is the type of the enclosing impl block. Outside one it
+		// stays the candidate type Self, which no declaration has.
+		if implType, _ := ex.env.Lookup("self"); implType != "" {
+			return "", implType
+		}
+		return "", "Self"
+	}
+	full, onlyModule, ok := ex.pathIn(path)
+	switch {
+	case !ok:
+		return goextract.UnknownAlias(path.Kind()), ""
+	case onlyModule:
+		return ex.moduleAlias(full), ""
+	}
+	return ex.moduleAlias(full), full
 }
 
 // walkDescendants performs an iterative (stack-based, non-recursive)

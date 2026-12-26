@@ -60,8 +60,8 @@ impl App {
 		"assist@12": {"assist", "", "helper", nil},
 		"add@14":    {"add", "", goextract.DeferredTypePrefix + "13:31", []string{"str"}},
 		"call@15":   {"call", "", "unknown", nil},
-		"make@16":   {"make", "", "Factory", []string{"str"}},
-		"assist@17": {"assist", "", "helper", nil},
+		"make@16":   {"make", "Factory", "Factory", []string{"str"}},
+		"assist@17": {"assist", "helper", "helper", nil},
 		"open@18":   {"open", "", "App", []string{"str"}},
 	}
 	for key, w := range want {

@@ -353,6 +353,13 @@ func TestLanguageRegistry_Rust(t *testing.T) {
 	if got, want := spec.ModuleKey(nil, "sub/widget.rs"), "sub/widget.rs"; got != want {
 		t.Errorf("ModuleKey(nil descriptor) = %q, want %q (D-03 path-identity fallback)", got, want)
 	}
+	d, err := spec.Descriptor(t.TempDir())
+	if err != nil || d == nil {
+		t.Fatalf("Descriptor of a root with no Cargo.toml = %v, %v, want a descriptor", d, err)
+	}
+	if got, want := spec.ModuleKey(d, "src/widget.rs"), "src/widget.rs"; got != want {
+		t.Errorf("ModuleKey with no Cargo.toml = %q, want %q", got, want)
+	}
 }
 
 // TestLanguageRegistry_Ruby proves the registry resolves Ruby by both ID

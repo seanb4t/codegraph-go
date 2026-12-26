@@ -228,7 +228,12 @@ The limits of each language are under Per-Language Gaps below. Record components
 
 ### `rust`
 
-- `use` declarations are extracted as dependency refs but deliberately never populate Imports — the enclosing crate name needed to compute a matching moduleKey is not available at Extract time, so cross-crate/cross-module use-qualified call and trait resolution does not work; only same-file and same-computed-module-path resolution succeeds.
+- A call or a type of another file resolves through a top-level `use`, `extern crate` or `mod` declaration, or through a full path such as `crate::util::helper()`. The names of crates and modules come from each `Cargo.toml` and from the place of the file. A name with no import and no path resolves in its own file only.
+- These imports give no edge: a glob import (`use a::*`), a path through a re-export or through a private `use` of another module, a `use` path whose first name comes from another `use` of the file, a `use` in a function body, and a crate outside the repository or one that a dependency line renames with `package = "..."`.
+- A module that a `#[path]` attribute, an `include!` or a macro places has the name of its place on disk. In a test, a bench, an example or a binary that `Cargo.toml` does not declare, a path through `mod common;` misses, but `crate::common` resolves. A path that starts with `crate` misses in `src/bin/x/main.rs`.
+- The manifest scan does not read `[lib]` or a target as an inline table, the keys that turn off target discovery (such as `autobins`), or a `Cargo.toml` above the index root. After an edit of a `Cargo.toml` with no edit of a Rust file, `codegraph index --force` is needed to read the new names.
+- A path to a name that two files of one module path declare can reach either one, such as `run` in `src/lib.rs` and `src/main.rs`, or in two packages with one library name. When a module or type and a function of two paths are imported with one local name, only the first import counts.
+- A path with type arguments (`Vec::<u8>::new()`) or angle brackets (`<T as Trait>::f()`) does not resolve. An `impl` block in another file than its type gives methods with no owner. The fields of a struct of another file have no type, and neither has the result of a function whose return type is imported or has a path. A local that shadows an import hides it in the whole function.
 - Nested `mod { }` blocks are not descended into; macro-generated items are invisible; generic_function/macro_invocation callees are unresolved; trait default-method inheritance is not resolved (no conformance-retry pass for Rust).
 - No framework route detector exists for Rust — LANG-07 covers only the five priority frameworks (Gin/Spring/ASP.NET/Django-Flask-FastAPI/Express-NestJS).
 
@@ -257,7 +262,7 @@ The limits of each language are under Per-Language Gaps below. Record components
 
 ### `cpp`
 
-- Includes and calls across files follow the C rules, and the prototype match also ignores default arguments. The index reads every `.h` header as C. An out-of-line method whose qualifying type lives in a different file resolves through the cross-file RefKindContains fallback of rustextract's impl blocks. Namespace-qualified names do not disambiguate, because the index flattens namespace bodies. So a prototype can match a definition with the same name in another namespace.
+- Includes and calls across files follow the C rules, and the prototype match also ignores default arguments. The index reads every `.h` header as C. An out-of-line method whose qualifying type lives in a different file resolves through a cross-file RefKindContains reference. Namespace-qualified names do not disambiguate, because the index flattens namespace bodies. So a prototype can match a definition with the same name in another namespace.
 - Template declarations/instantiations, pure-virtual/bodyless method prototypes, operator overloads, and qualified-identifier base classes (`class A : ns::Base`) are not extracted/resolved.
 - cextract never emits KindInterface for C++ (no interface/pure-virtual distinction) — base_class_clause embeds edges never promote to an implements edge.
 - No framework route detector exists for C++ — LANG-07 covers only the five priority frameworks.

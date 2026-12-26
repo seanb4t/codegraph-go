@@ -45,8 +45,7 @@
 //     brackets stripped) as the ref's Name. FileResult.Imports is NEVER
 //     populated from a #include — an include path is a filesystem path, not
 //     a moduleKey-shaped identifier this tier could match against another
-//     file's own computed ModuleKey (mirrors Rust's identical `use`
-//     decision).
+//     file's own computed ModuleKey.
 //   - type_definition (typedef) -> goextract.KindTypeAlias, keyed by the
 //     declarator's resolved simple name (walking through any
 //     pointer/array/reference wrapping — `typedef struct Foo *FooPtr;`
@@ -64,8 +63,7 @@
 //     C++ idiom for a class's own method BODIES defined outside the class)
 //     is extracted as goextract.KindMethod instead — attached via a
 //     same-file contains IntraEdge when the qualifying type is declared in
-//     this same file, or a RefKindContains unresolved ref otherwise
-//     (mirrors rustextract's identical cross-file impl-block handling).
+//     this same file, or a RefKindContains unresolved ref otherwise.
 //   - Inside a class_specifier's own field_declaration_list body, ONLY a
 //     direct function_definition child (an INLINE method — one with a body
 //     written directly in the class) -> goextract.KindMethod. A

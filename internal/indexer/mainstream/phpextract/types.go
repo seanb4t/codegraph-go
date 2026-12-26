@@ -36,11 +36,9 @@
 //     extractor in this project already applies.
 //   - namespace_use_declaration -> goextract.RefKindImports, one ref per
 //     resolved leaf path (handling the plain, aliased, and grouped/braced
-//     `use Prefix\{A, B}` forms) — and, unlike Rust's `use`, DOES populate
-//     FileResult.Imports (keyed by the alias-or-simple-name), since a PHP
-//     `use` statement's imported symbol is unambiguously a class/
-//     interface/trait/function name (no crate-name-resolution ambiguity
-//     Rust's `use` has).
+//     `use Prefix\{A, B}` forms). It populates FileResult.Imports (keyed by
+//     the alias-or-simple-name), since a PHP `use` statement's imported
+//     symbol is unambiguously a class/interface/trait/function name.
 //   - A class's base_clause (extends) and class_interface_clause
 //     (implements), and an interface's own base_clause (extends, possibly
 //     multiple) -> goextract.RefKindEmbeds, one ref per named supertype,
@@ -83,7 +81,7 @@
 //     merged onto the including class's own method set.
 //   - Cross-NAMESPACE `use`-qualified call/supertype resolution beyond an
 //     exact simple-name match against FileResult.Imports: this extractor
-//     does track Imports (unlike Rust's `use`), so a same-name match DOES
+//     does track Imports, so a same-name match DOES
 //     resolve correctly when the target's own computed moduleKey (its
 //     declared `namespace` statement, or the composer.json PSR-4 fallback
 //     — see languages_php.go) equals the Imports value recorded here.

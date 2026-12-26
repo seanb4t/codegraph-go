@@ -39,11 +39,7 @@ func (ex *extractor) structFieldsOf(structItem *tree_sitter.Node) *goextract.Typ
 		}
 		name, typ := f.ChildByFieldName("name"), f.ChildByFieldName("type")
 		if name != nil {
-			t := ""
-			if typ != nil {
-				t = typ.Utf8Text(ex.src)
-			}
-			env.Declare(name.Utf8Text(ex.src), t)
+			env.Declare(name.Utf8Text(ex.src), ex.typeText(typ))
 		}
 	}
 	return env
@@ -55,12 +51,10 @@ func (ex *extractor) bodyEnv(decl *tree_sitter.Node) *goextract.TypeEnv {
 	implType := ex.enclosingImplType(decl)
 	env := goextract.NewTypeEnv(ex.fields[implType])
 	env.Declare("self", implType)
-	params, _ := collectParams(decl, ex.src)
-	for _, p := range params {
-		if p.Name == "self" {
-			continue
+	if params := decl.ChildByFieldName("parameters"); params != nil {
+		for i := uint(0); i < params.NamedChildCount(); i++ {
+			ex.declareParam(env, params.NamedChild(i))
 		}
-		env.Declare(p.Name, p.Type)
 	}
 	body := decl.ChildByFieldName("body")
 	if body == nil {
@@ -75,12 +69,8 @@ func (ex *extractor) bodyEnv(decl *tree_sitter.Node) *goextract.TypeEnv {
 						p := ps.NamedChild(i)
 						if p.Kind() == "identifier" {
 							env.Declare(p.Utf8Text(ex.src), "")
-						} else if pat := p.ChildByFieldName("pattern"); pat != nil && pat.Kind() == "identifier" {
-							t := ""
-							if ty := p.ChildByFieldName("type"); ty != nil {
-								t = ty.Utf8Text(ex.src)
-							}
-							env.Declare(pat.Utf8Text(ex.src), t)
+						} else {
+							ex.declareParam(env, p)
 						}
 					}
 				}
@@ -100,7 +90,7 @@ func (ex *extractor) bodyEnv(decl *tree_sitter.Node) *goextract.TypeEnv {
 			}
 			typ := ""
 			if t := n.ChildByFieldName("type"); t != nil {
-				typ = t.Utf8Text(ex.src)
+				typ = ex.typeText(t)
 			} else if v := n.ChildByFieldName("value"); v != nil {
 				typ = ex.exprType(env, v)
 			}
@@ -115,6 +105,17 @@ func (ex *extractor) bodyEnv(decl *tree_sitter.Node) *goextract.TypeEnv {
 	return env
 }
 
+// declareParam declares the name of the parameter p of a function or a
+// closure with its type. A pattern of another form declares nothing.
+func (ex *extractor) declareParam(env *goextract.TypeEnv, p *tree_sitter.Node) {
+	if p.Kind() != "parameter" {
+		return
+	}
+	if pat := p.ChildByFieldName("pattern"); pat != nil && pat.Kind() == "identifier" {
+		env.Declare(pat.Utf8Text(ex.src), ex.typeText(p.ChildByFieldName("type")))
+	}
+}
+
 // exprType returns the static type of expression n when the syntax or the
 // environment shows it, a deferred type for a call, and "" otherwise. A
 // path call such as `Foo::new()` is a call: pass 2 resolves it.
@@ -127,12 +128,7 @@ func (ex *extractor) exprType(env *goextract.TypeEnv, n *tree_sitter.Node) strin
 	case "boolean_literal":
 		return "bool"
 	case "struct_expression":
-		if name := n.ChildByFieldName("name"); name != nil {
-			if t, ok := rustTypeName(name, ex.src); ok {
-				return t
-			}
-			return name.Utf8Text(ex.src)
-		}
+		return ex.typeText(n.ChildByFieldName("name"))
 	case "call_expression", "macro_invocation":
 		if n.Kind() == "macro_invocation" {
 			return ""
@@ -152,9 +148,7 @@ func (ex *extractor) exprType(env *goextract.TypeEnv, n *tree_sitter.Node) strin
 			return ex.exprType(env, n.NamedChild(n.NamedChildCount()-1))
 		}
 	case "type_cast_expression":
-		if t := n.ChildByFieldName("type"); t != nil {
-			return t.Utf8Text(ex.src)
-		}
+		return ex.typeText(n.ChildByFieldName("type"))
 	case "field_expression":
 		value, field := n.ChildByFieldName("value"), n.ChildByFieldName("field")
 		if value != nil && field != nil && value.Kind() == "self" {
@@ -185,14 +179,25 @@ func (ex *extractor) callArgs(env *goextract.TypeEnv, args *tree_sitter.Node) go
 	return ca
 }
 
-// receiver classifies the value of a field call (D17, D18).
+// receiver classifies the value of a field call (D17, D18). A name with
+// no type in the environment is a value of an unknown type when a pattern
+// binds it, and is else read as a type, as a unit struct is. The value is
+// never a module, so this does not read the imports of the file.
 func (ex *extractor) receiver(env *goextract.TypeEnv, value *tree_sitter.Node) (pkgAlias, receiverType string) {
 	if value == nil {
 		return "", ""
 	}
 	switch value.Kind() {
 	case "identifier":
-		return goextract.Receiver(env, ex.result.Imports, value.Utf8Text(ex.src))
+		name := value.Utf8Text(ex.src)
+		typ, declared := env.Lookup(name)
+		if !declared && !ex.body.values[name] && !ex.body.items[name] {
+			typ, _ = ex.names.full([]string{name}, true)
+		}
+		if typ == "" {
+			return goextract.LocalAlias(name), ""
+		}
+		return "", typ
 	case "self":
 		typ, _ := env.Lookup("self")
 		return "", typ
