@@ -2,18 +2,39 @@ package cli
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"strconv"
 
 	"github.com/spf13/cobra"
 
 	"github.com/seanb4t/codegraph-go/internal/cli/present"
+	"github.com/seanb4t/codegraph-go/internal/indexdir"
 	"github.com/seanb4t/codegraph-go/internal/indexer"
 )
 
 // runSync is indexer.Sync. A test replaces it to give `sync` and the startup
 // sync of `serve` the stats of a sync that left directories and then failed.
 var runSync = indexer.Sync
+
+// runAndClearPending calls run, which is runSync or runFullIndex, for the
+// index at paths. When run succeeds, it clears the stale mark that was there
+// before. A mark that it cannot clear gives a warning on stderr and no
+// error, because the graph is up to date.
+func runAndClearPending(
+	run func(repoRoot, storeDir string, opts indexer.Options) (indexer.Stats, error),
+	root string, paths indexdir.Paths, opts indexer.Options, stderr io.Writer,
+) (indexer.Stats, error) {
+	mark := indexdir.ReadPending(paths.Dir)
+	stats, err := run(root, paths.Store, opts)
+	if err != nil {
+		return stats, err
+	}
+	if clearErr := mark.Clear(); clearErr != nil {
+		fmt.Fprintf(stderr, "warning: %s\n", sanitizePathForDisplay(fmt.Sprintf("the graph is up to date, but codegraph status still reports it as stale: %v", clearErr)))
+	}
+	return stats, nil
+}
 
 // newSyncCmd builds the `codegraph sync` command: the user-facing entry to
 // indexer.Sync (INDX-03) — a store-seeded incremental update rather than a
@@ -51,11 +72,11 @@ func newSyncCmd() *cobra.Command {
 			// indexer.Sync error.
 			defer startProgress(quiet, "syncing")()
 
-			stats, err := runSync(root, storeDir, indexer.Options{
+			stats, err := runAndClearPending(runSync, root, paths, indexer.Options{
 				Workers: workers,
 				Verbose: verbose,
 				Quiet:   quiet,
-			})
+			}, cmd.ErrOrStderr())
 			warnFullIndex(cmd.ErrOrStderr(), storeDir, stats, err)
 			if err != nil {
 				return err

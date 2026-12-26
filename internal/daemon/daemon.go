@@ -15,7 +15,6 @@ import (
 	"github.com/seanb4t/codegraph-go/internal/graphstore"
 	"github.com/seanb4t/codegraph-go/internal/indexdir"
 	"github.com/seanb4t/codegraph-go/internal/indexer"
-	"github.com/seanb4t/codegraph-go/internal/nofollow"
 	"github.com/seanb4t/codegraph-go/internal/watch"
 )
 
@@ -26,12 +25,9 @@ const (
 	storeDirName     = indexdir.StoreName
 )
 
-// staleSidecarName mirrors internal/query/status.go's staleSidecarName
-// (".sync-pending", D-04a) — duplicated locally per the same precedent:
-// internal/query is the READ side (Status/Explore check for its
-// presence); internal/daemon is the WRITE side (touch on the first
-// pending event, remove on a successful commit).
-const staleSidecarName = ".sync-pending"
+// staleSidecarName is the stale mark that flush touches before a sync and
+// clears after its success (D-04a). internal/query reads it.
+const staleSidecarName = indexdir.PendingName
 
 // ErrNotInitialized mirrors the internal/cli and internal/query sentinels
 // of the same name — returned by New when repoRoot has no .codegraph/ yet.
@@ -99,7 +95,7 @@ type Daemon struct {
 	onSync func(indexer.Stats, error)
 
 	// onSyncStart, when non-nil, is invoked at the very start of flush,
-	// before touchPending or indexer.Sync run. It is a test-only
+	// before indexdir.TouchPending or indexer.Sync run. It is a test-only
 	// control seam (mirrors onSync) that lets daemon_test.go
 	// deterministically hold a flush "in flight" — CR-01's exact
 	// untracked-goroutine window — long enough to prove Run's shutdown
@@ -515,8 +511,9 @@ func jitter(interval time.Duration) time.Duration {
 // touched BEFORE syncing (so a concurrent Status()/Explore() read reports
 // stale for the whole sync duration, not just the debounce window) and
 // cleared only after a successful commit; a failed sync leaves the
-// sidecar in place so the next successful sync (or the no-daemon mtime
-// fallback, D-04a) is the only thing that clears staleness.
+// sidecar in place until a later sync succeeds. The next flush can touch
+// the sidecar while this one still syncs, and flush then leaves it to that
+// flush (indexdir.PendingMark).
 //
 // flush returns Sync's error so Run's requeue wrapper (CR-01) can branch on
 // graphstore.ErrStoreLocked (via errors.Is — the sentinel is only ever
@@ -528,9 +525,10 @@ func (d *Daemon) flush(_ map[string]struct{}) error {
 		d.onSyncStart()
 	}
 
-	if err := d.touchPending(); err != nil {
+	if err := indexdir.TouchPending(d.start.Dir); err != nil {
 		log.Printf("daemon: touching pending sidecar: %v", err)
 	}
+	mark := indexdir.ReadPending(d.start.Dir)
 
 	syncFn := indexer.Sync
 	if d.syncFn != nil {
@@ -545,24 +543,12 @@ func (d *Daemon) flush(_ map[string]struct{}) error {
 	}
 	if err != nil {
 		log.Printf("daemon: sync: %v", err)
-	} else if clearErr := d.clearPending(); clearErr != nil {
+	} else if clearErr := mark.Clear(); clearErr != nil {
 		log.Printf("daemon: clearing pending sidecar: %v", clearErr)
 	}
 
 	if d.onSync != nil {
 		d.onSync(stats, err)
-	}
-	return err
-}
-
-func (d *Daemon) touchPending() error {
-	return nofollow.WriteFile(filepath.Join(d.start.Dir, staleSidecarName), nil, 0o644)
-}
-
-func (d *Daemon) clearPending() error {
-	err := os.Remove(filepath.Join(d.start.Dir, staleSidecarName))
-	if err != nil && os.IsNotExist(err) {
-		return nil
 	}
 	return err
 }

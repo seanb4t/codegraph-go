@@ -79,7 +79,7 @@ func serveReconcile(indexRoot string, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
-	stats, err := runSync(indexRoot, paths.Store, indexer.Options{Quiet: true})
+	stats, err := runAndClearPending(runSync, indexRoot, paths, indexer.Options{Quiet: true}, stderr)
 	// The store may be locked after the clean-up ran, so the warnings come
 	// before the check for the lock.
 	warnFullIndex(stderr, paths.Store, stats, err)
