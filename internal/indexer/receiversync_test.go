@@ -297,7 +297,7 @@ func TestReceiverDeclarationSyncEquivalence(t *testing.T) {
 				{name: "Base gains the field", files: map[string]*string{"p/Base.java": text("package p;\n\nclass Base {\n  protected Other counter;\n  void bump(int n) {}\n}\n")},
 					check: callsOnly(javaCaller, "p/Other.java Other.bump")},
 				{name: "Base loses the field", files: map[string]*string{"p/Base.java": text("package p;\n\nclass Base { void bump(int n) {} }\n")},
-					check: callsOnly(javaCaller, "p/Base.java Base.bump")},
+					check: callsOnly(javaCaller)},
 			},
 		},
 		{

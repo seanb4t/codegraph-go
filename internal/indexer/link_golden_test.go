@@ -36,6 +36,7 @@ var linkGoldenFixtures = []struct{ name, root string }{
 	{"repeatfixture", "testdata/repeatfixture"},
 	{"routes-express", "testdata/routesfixture/express"},
 	{"splitmethodfixture", "testdata/splitmethodfixture"},
+	{"supercallfixture", "testdata/supercallfixture"},
 }
 
 // hostOnlyFile is the file of gofixture that only a Linux host indexes: the
@@ -202,9 +203,9 @@ func TestLinkGoldensCoverEveryUnit(t *testing.T) {
 			found["an overload set edge"] = true
 		case strings.HasPrefix(e.Source, "route:"):
 			found["a route edge"] = true
-		// The call of Check in the split-method fixture, which only the
-		// conformance retry resolves (run.go line 13).
-		case e.Kind == "calls" && e.Line == 13 && e.Col == 8 && e.Provenance == "ast" && strings.HasPrefix(e.Target, "method:"):
+		// The call on super in the super-call fixture, which only the
+		// conformance retry resolves (sub.py line 8).
+		case e.Kind == "calls" && e.Line == 8 && e.Col == 15 && e.Provenance == "ast" && strings.HasPrefix(e.Target, "method:"):
 			found["a retried call"] = true
 		}
 		if !indexed[e.Source+" "+e.Kind+" "+e.Target] {

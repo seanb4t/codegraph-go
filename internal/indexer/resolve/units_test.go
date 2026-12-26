@@ -88,6 +88,11 @@ func referenceModel(view symbols.View, edges []*schema.Edge, pending []goextract
 	}
 
 	for _, ref := range pending {
+		// A call on another receiver than the calling object has no
+		// target on the supertypes of the calling type.
+		if ref.ReceiverType != "" && !ref.Super {
+			continue
+		}
 		ownerType, ok := owner[ref.FromID]
 		if !ok {
 			continue
@@ -173,7 +178,7 @@ func TestConformanceIndexMatchesHelpers(t *testing.T) {
 			if rapid.IntRange(0, 4).Draw(t, "function") == 0 {
 				kind = goextract.KindFunction
 			}
-			b.AddNode(&schema.Node{Id: id, Kind: kind, Name: rapid.SampledFrom(names).Draw(t, "memberName")})
+			b.AddNode(&schema.Node{Id: id, Kind: kind, Name: rapid.SampledFrom(names).Draw(t, "memberName"), Language: "java"})
 			b.SetArity(id, rapid.Int32Range(0, 1).Draw(t, "arity"))
 			members = append(members, id)
 		}
@@ -185,7 +190,7 @@ func TestConformanceIndexMatchesHelpers(t *testing.T) {
 		if gadget {
 			b.AddNode(&schema.Node{Id: "G", Kind: goextract.KindStruct, Name: "G"})
 			b.AddNode(&schema.Node{Id: "GI", Kind: goextract.KindInterface, Name: "GI", InterfaceMethods: []*schema.MethodSpec{{Name: "g"}}})
-			b.AddNode(&schema.Node{Id: "G.g", Kind: goextract.KindMethod, Name: "g"})
+			b.AddNode(&schema.Node{Id: "G.g", Kind: goextract.KindMethod, Name: "g", Language: "java"})
 			b.AddNode(&schema.Node{Id: "G.x", Kind: goextract.KindMethod, Name: "x"})
 			b.AddNode(&schema.Node{Id: "GI.x", Kind: goextract.KindMethod, Name: "x"})
 		}
@@ -217,6 +222,7 @@ func TestConformanceIndexMatchesHelpers(t *testing.T) {
 		for range rapid.IntRange(0, 6).Draw(t, "pending") {
 			pending = append(pending, goextract.UnresolvedRef{
 				Kind: goextract.RefKindCalls, FromID: rapid.SampledFrom(members).Draw(t, "from"), Name: rapid.SampledFrom(names).Draw(t, "callName"),
+				ReceiverType: rapid.SampledFrom([]string{"", "", "Other"}).Draw(t, "receiver"), Super: rapid.Bool().Draw(t, "super"),
 			})
 		}
 

@@ -20,13 +20,13 @@ Do NOT hand-edit this file.
 
 | Kind | Threshold | Supplying Repository | Measured Count |
 |------|-----------|---------------------|---------------|
-| calls | 29406 | google/guava | 93952 |
+| calls | 29406 | google/guava | 92059 |
 | extends | 1265 | google/guava | 2553 |
 | implements | 509 | gohugoio/hugo | 1068 |
 | imports | 1080 | gohugoio/hugo | 2163 |
 | instantiates | 938 | google/guava | 6270 |
 | overrides | 2329 | google/guava | 9687 |
-| references | 6531 | google/guava | 29964 |
+| references | 6531 | google/guava | 29959 |
 | returns | 2795 | google/guava | 6693 |
 | type_of | 5928 | google/guava | 12957 |
 
@@ -65,7 +65,7 @@ Do NOT hand-edit this file.
 - **License:** Apache-2.0
 - **Tracked files:** 2547
 - **Edges by kind:**
-  - calls: 12109
+  - calls: 12091
   - contains: 14961
   - embeds: 155
   - extends: 131
@@ -73,7 +73,7 @@ Do NOT hand-edit this file.
   - imports: 2163
   - instantiates: 1124
   - overrides: 25
-  - references: 13544
+  - references: 13542
   - returns: 1096
   - type_of: 30
 - **Files by language:**
@@ -85,7 +85,7 @@ Do NOT hand-edit this file.
 - **License:** Apache-2.0
 - **Tracked files:** 3317
 - **Edges by kind:**
-  - calls: 93952
+  - calls: 92059
   - contains: 72783
   - embeds: 139
   - extends: 2553
@@ -93,7 +93,7 @@ Do NOT hand-edit this file.
   - imports: 0
   - instantiates: 6270
   - overrides: 9687
-  - references: 29964
+  - references: 29959
   - returns: 6693
   - type_of: 12957
 - **Files by language:**
@@ -124,7 +124,7 @@ Do NOT hand-edit this file.
 - **License:** Apache-2.0
 - **Tracked files:** 130
 - **Edges by kind:**
-  - calls: 444
+  - calls: 443
   - contains: 1052
   - extends: 38
   - implements: 0
@@ -160,7 +160,7 @@ Do NOT hand-edit this file.
 - **License:** Apache-2.0
 - **Tracked files:** 284
 - **Edges by kind:**
-  - calls: 545
+  - calls: 540
   - contains: 1796
   - extends: 17
   - implements: 2
