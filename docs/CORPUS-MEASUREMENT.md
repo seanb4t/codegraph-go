@@ -20,12 +20,12 @@ Do NOT hand-edit this file.
 
 | Kind | Threshold | Supplying Repository | Measured Count |
 |------|-----------|---------------------|---------------|
-| calls | 29406 | google/guava | 93055 |
+| calls | 29406 | google/guava | 93952 |
 | extends | 1265 | google/guava | 2553 |
 | implements | 509 | gohugoio/hugo | 1068 |
 | imports | 1080 | gohugoio/hugo | 2163 |
 | instantiates | 938 | google/guava | 6270 |
-| overrides | 2329 | google/guava | 9847 |
+| overrides | 2329 | google/guava | 9687 |
 | references | 6531 | google/guava | 29964 |
 | returns | 2795 | google/guava | 6693 |
 | type_of | 5928 | google/guava | 12957 |
@@ -85,14 +85,14 @@ Do NOT hand-edit this file.
 - **License:** Apache-2.0
 - **Tracked files:** 3317
 - **Edges by kind:**
-  - calls: 93055
+  - calls: 93952
   - contains: 72783
   - embeds: 139
   - extends: 2553
   - implements: 759
   - imports: 0
   - instantiates: 6270
-  - overrides: 9847
+  - overrides: 9687
   - references: 29964
   - returns: 6693
   - type_of: 12957
@@ -166,7 +166,7 @@ Do NOT hand-edit this file.
   - implements: 2
   - imports: 0
   - instantiates: 35
-  - overrides: 15
+  - overrides: 13
   - references: 3
   - returns: 18
   - type_of: 18
