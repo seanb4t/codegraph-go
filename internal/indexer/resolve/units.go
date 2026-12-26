@@ -262,10 +262,31 @@ func (g *Global) OwnerPath(e *schema.Edge) string {
 	return ""
 }
 
+// onCallingObject reports whether the receiver of the call ref is the
+// object of the calling method: a call on super, or a bare call in a
+// language where a bare name can be a method of the enclosing type. Only
+// such a call can have a member of a supertype of the calling type as
+// its target. A call on another receiver cannot, whatever the type of
+// the receiver is and also when no type is known.
+func (g *Global) onCallingObject(ref goextract.UnresolvedRef) bool {
+	if ref.Super {
+		return true
+	}
+	if ref.ReceiverType != "" || ref.PkgAlias != "" {
+		return false
+	}
+	n := g.view.Node(ref.FromID)
+	return n != nil && implicitThis(n.Language)
+}
+
 // retry resolves a call that did not resolve in its file: it walks the
 // supertypes of the type that owns the calling method, and looks for a
-// member with the name of the call.
+// member with the name of the call. Only a call on the calling object
+// qualifies (onCallingObject).
 func (g *Global) retry(ref goextract.UnresolvedRef) (string, bool) {
+	if !g.onCallingObject(ref) {
+		return "", false
+	}
 	ownerType, ok := g.owner[ref.FromID]
 	if !ok {
 		return "", false

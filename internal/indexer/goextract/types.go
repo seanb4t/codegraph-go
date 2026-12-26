@@ -246,6 +246,11 @@ type UnresolvedRef struct {
 	// ReceiverType, the enclosing type, through its supertypes. When the
 	// type has no such member, the name resolves as a bare name.
 	ImplicitReceiver bool
+	// Super marks a RefKindCalls ref whose receiver is the calling
+	// object as a supertype sees it: `super.m()` in TypeScript and
+	// JavaScript, `super().m()` in Python. Its target is a member of a
+	// supertype of the type that owns the calling method.
+	Super bool
 	// Quoted marks a C or C++ include whose path is a string literal, as
 	// `#include "add.h"`. An angle-bracket or macro include is not quoted.
 	Quoted bool

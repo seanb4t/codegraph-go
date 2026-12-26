@@ -6,9 +6,8 @@ func (d Derived) Run() string {
 }
 
 // Check calls Hello through a chain of fields whose type no file declares.
-// The call resolves only in the conformance retry: the retry finds that
-// Derived owns Check, through the contains edge that crosses the two
-// files, and then finds Hello on the Base that Derived embeds.
+// The call stays unresolved, although the Base that Derived embeds has a
+// Hello: the receiver is not the Derived that Check is called on.
 func (d Derived) Check() string {
 	return d.inner.value.Hello()
 }

@@ -57,12 +57,11 @@ func methodChains() []methodChain {
 		src:  "from derived import Derived\n\n\nclass Reader(Derived):\n    def use(self):\n        self.go()\n",
 		edge: goextract.RefKindCalls,
 	}
-	// The type of x is unknown, so the call resolves through the
-	// supertypes of the class that holds it, and the store records no name
-	// that it waits on.
-	pyUnknown := py
-	pyUnknown.name = "python unknown receiver"
-	pyUnknown.src = "from derived import Derived\n\n\nclass Reader(Derived):\n    def use(self, x):\n        x.go()\n"
+	// The call is on super, so it resolves through the supertypes of the
+	// class that holds it, and the store records no name that it waits on.
+	pySuper := py
+	pySuper.name = "python call on super"
+	pySuper.src = "from derived import Derived\n\n\nclass Reader(Derived):\n    def use(self):\n        super().go()\n"
 	java := methodChain{
 		name: "java", basePath: "p/Base.java", midPath: "p/Mid.java", derivedPath: "p/Derived.java",
 		base:      "package p;\n\npublic class Base {\n}\n",
@@ -132,7 +131,7 @@ func methodChains() []methodChain {
 		"go.mod":   "module example.com/m\n\ngo 1.27\n",
 		"types.go": "package m\n\ntype Base struct{}\n\ntype Mid struct{ Base }\n\ntype Derived struct{ Mid }\n",
 	}
-	return []methodChain{ts, tsValue, py, pyUnknown, java, javaBare, javaSet, cs, csPartial, golang, goSplitChain}
+	return []methodChain{ts, tsValue, py, pySuper, java, javaBare, javaSet, cs, csPartial, golang, goSplitChain}
 }
 
 // callsGo returns a step check: the reader of c has an edge to the method
@@ -281,19 +280,17 @@ func TestMethodDependents_OtherPaths(t *testing.T) {
 		}, nil)
 	})
 
-	// reader.go holds only the method. types.go names Derived, so the sync
-	// reparses it in a later wave. The type of x is unknown, so the store
-	// keeps no name that the call waits on.
+	// Reader.cs holds only the part of the class with the method. Types.cs
+	// names Derived, so the sync reparses it in a later wave.
 	t.Run("a supertype appears for a type of another file", func(t *testing.T) {
-		reader := countReader{"reader.go", goextract.KindMethod, "use"}
-		derived := "package m\n\ntype Derived struct{}\n\nfunc (Derived) run() {}\n"
+		reader := countReader{"Reader.cs", goextract.KindMethod, "Use"}
+		derived := "namespace M;\n\npublic class Derived\n{\n    public void Run() {}\n}\n"
 		runInheritSteps(t, map[string]string{
-			"go.mod":    "module example.com/m\n\ngo 1.27\n",
-			"types.go":  "package m\n\ntype Reader struct{ Derived }\n",
-			"reader.go": "package m\n\nfunc (r Reader) use() {\n\tx := missing()\n\tx.run()\n}\n",
+			"Types.cs":  "namespace M;\n\npublic partial class Reader : Derived\n{\n}\n",
+			"Reader.cs": "namespace M;\n\npublic partial class Reader\n{\n    void Use()\n    {\n        Run();\n    }\n}\n",
 		}, []inheritStep{
-			{"appears", set("derived.go", derived), refersToMethodIn(reader, goextract.RefKindCalls, "derived.go")},
-			{"goes", map[string]*string{"derived.go": nil}, refersToMethodIn(reader, goextract.RefKindCalls, "")},
+			{"appears", set("Derived.cs", derived), refersToMethodIn(reader, goextract.RefKindCalls, "Derived.cs")},
+			{"goes", map[string]*string{"Derived.cs": nil}, refersToMethodIn(reader, goextract.RefKindCalls, "")},
 		}, nil)
 	})
 }

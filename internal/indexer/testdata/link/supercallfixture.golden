@@ -1,0 +1,22 @@
+edge {"source":"file:12768ae0ceb697052ec0b5e1b3582561","target":"struct:888390c0b0c72005482c2b6ba23b7a03","kind":"contains","provenance":"ast"}
+edge {"source":"file:d6eb9e97f87dbdb0e84e33fcc70970a8","target":"struct:676e4518e51b381c482c412eda66460e","kind":"contains","provenance":"ast"}
+edge {"source":"method:4b2679658dbb624bf18343980696134a","target":"method:1013e1b19434634c56025b6fdaadc451","kind":"calls","line":8,"col":15,"provenance":"ast"}
+edge {"source":"method:4b2679658dbb624bf18343980696134a","target":"method:1013e1b19434634c56025b6fdaadc451","kind":"overrides","line":7,"provenance":"heuristic","metadata":{"synthesizedBy":"structural-override"}}
+edge {"source":"struct:676e4518e51b381c482c412eda66460e","target":"struct:888390c0b0c72005482c2b6ba23b7a03","kind":"extends","line":4,"col":10,"provenance":"heuristic","metadata":{"synthesizedBy":"declared-extends"}}
+edge {"source":"struct:676e4518e51b381c482c412eda66460e","target":"method:4b2679658dbb624bf18343980696134a","kind":"contains","provenance":"ast"}
+edge {"source":"struct:888390c0b0c72005482c2b6ba23b7a03","target":"method:1013e1b19434634c56025b6fdaadc451","kind":"contains","provenance":"ast"}
+file {"path":"sub.py","contentHash":"3cea0d00245db57955d4b04f3d2ecadbe7f937b045cbc84045372e2387cd897c","language":"python","nodeCount":"3","edgeCount":"4","sizeBytes":"229","unresolvedNames":[{"moduleKey":"sub","name":"hello"},{"moduleKey":"sub","name":"super"}]}
+file {"path":"base.py","contentHash":"4a8388ba0a8b85232feaa44c3f486adb2172bf528dbe3e1bf58631a04523da83","language":"python","nodeCount":"3","edgeCount":"2","sizeBytes":"56"}
+index base.py node file:12768ae0ceb697052ec0b5e1b3582561
+index base.py node method:1013e1b19434634c56025b6fdaadc451
+index base.py node struct:888390c0b0c72005482c2b6ba23b7a03
+index base.py edge file:12768ae0ceb697052ec0b5e1b3582561 contains struct:888390c0b0c72005482c2b6ba23b7a03
+index base.py edge struct:888390c0b0c72005482c2b6ba23b7a03 contains method:1013e1b19434634c56025b6fdaadc451
+index sub.py node file:d6eb9e97f87dbdb0e84e33fcc70970a8
+index sub.py node method:4b2679658dbb624bf18343980696134a
+index sub.py node struct:676e4518e51b381c482c412eda66460e
+index sub.py edge file:d6eb9e97f87dbdb0e84e33fcc70970a8 contains struct:676e4518e51b381c482c412eda66460e
+index sub.py edge method:4b2679658dbb624bf18343980696134a calls method:1013e1b19434634c56025b6fdaadc451
+index sub.py edge method:4b2679658dbb624bf18343980696134a overrides method:1013e1b19434634c56025b6fdaadc451
+index sub.py edge struct:676e4518e51b381c482c412eda66460e extends struct:888390c0b0c72005482c2b6ba23b7a03
+index sub.py edge struct:676e4518e51b381c482c412eda66460e contains method:4b2679658dbb624bf18343980696134a

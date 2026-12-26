@@ -673,9 +673,20 @@ func (ex *extractor) recordCall(fromID string, call *tree_sitter.Node) {
 			FromID: fromID, Name: name, PkgAlias: pkgAlias, Kind: goextract.RefKindCalls,
 			Line: line, Col: col, EndLine: goextract.EndLine(call), EndCol: goextract.EndCol(call), ReceiverType: receiverType,
 			ArgCount: args.Count(), HasSpread: args.Spread, ArgTypes: args.Types, ArgLabels: args.Labels,
+			Super: ex.isSuperCall(object),
 		})
 		ex.recordInstantiateCandidate(fromID, name, pkgAlias, line, col)
 	}
+}
+
+// isSuperCall reports whether n is a call of super, as `super()` or
+// `super(Sub, self)`.
+func (ex *extractor) isSuperCall(n *tree_sitter.Node) bool {
+	if n.Kind() != "call" {
+		return false
+	}
+	fn := n.ChildByFieldName("function")
+	return fn != nil && fn.Kind() == "identifier" && fn.Utf8Text(ex.src) == "super"
 }
 
 // recordInstantiateCandidate emits a D-09 `instantiates` Pass-1 ref
