@@ -101,17 +101,24 @@ func (ex *extractor) declareLocals(env *goextract.TypeEnv, root *tree_sitter.Nod
 				env.DeclareIn(name.Utf8Text(ex.src), typ, uint32(n.StartByte()), goextract.ScopeEnd(n, "java"))
 			}
 		case "instanceof_expression":
-			end := instanceofScopeEnd(n)
+			scopes := instanceofScopes(n)
+			declare := func(name string, _ uint32) {
+				for _, s := range scopes {
+					env.DeclareIn(name, "", s.at, s.end)
+				}
+			}
 			if name := n.ChildByFieldName("name"); name != nil {
-				env.DeclareIn(name.Utf8Text(ex.src), "", uint32(n.EndByte()), end)
+				declare(name.Utf8Text(ex.src), 0)
 			}
 			if p := n.ChildByFieldName("pattern"); p != nil {
-				ex.declarePatternNames(env, p, end)
+				ex.declarePatternNames(p, declare)
 			}
 		case "switch_rule", "switch_block_statement_group":
 			for i := uint(0); i < n.NamedChildCount(); i++ {
 				if label := n.NamedChild(i); label.Kind() == "switch_label" {
-					ex.declarePatternNames(env, label, uint32(n.EndByte()))
+					ex.declarePatternNames(label, func(name string, at uint32) {
+						env.DeclareIn(name, "", at, uint32(n.EndByte()))
+					})
 				}
 			}
 		case "method_declaration", "constructor_declaration", "record_declaration":
@@ -173,43 +180,70 @@ func (ex *extractor) declareLocals(env *goextract.TypeEnv, root *tree_sitter.Nod
 	})
 }
 
-// instanceofScopeEnd returns the byte where the scope of a pattern
-// variable of the instanceof expression n ends. In the condition of an if
-// statement or of a loop, the scope ends with that statement. A pattern
-// under a `!` in the condition of an if statement whose body leaves it
-// stays in scope after the statement, so its scope ends where the scope
-// around the statement ends. The same holds for the condition of a loop
-// with no break. Outside a condition, the scope ends with the statement,
-// the declaration or the lambda that holds the expression.
-func instanceofScopeEnd(n *tree_sitter.Node) uint32 {
+// A scope is a span of bytes where a name is declared.
+type scope struct{ at, end uint32 }
+
+// instanceofScopes returns the scopes of a pattern variable of the
+// instanceof expression n. Each one starts after n at the earliest.
+//
+// In the condition of an if statement, the variable is in scope in the
+// rest of the condition and in the body. Under a `!`, it is in scope in
+// the rest of the condition and in the else branch and not in the body.
+// When that body leaves the statement, it is also in scope after the
+// statement, to the end of the scope around it.
+//
+// In the condition of a loop, the variable is in scope in the rest of the
+// loop. Under a `!`, it is in scope in the rest of the condition, and
+// after a loop with no break.
+//
+// Outside a condition, the scope ends with the statement, the declaration
+// or the lambda that holds the expression.
+func instanceofScopes(n *tree_sitter.Node) []scope {
+	at := uint32(n.EndByte())
 	negated := false
 	for p := n.Parent(); p != nil; p = p.Parent() {
 		switch p.Kind() {
 		case "parenthesized_expression", "binary_expression":
 		case "unary_expression":
 			if op := p.ChildByFieldName("operator"); op != nil && op.Kind() == "!" {
-				negated = true
+				negated = !negated
 			}
 		case "if_statement":
-			if negated && leaves(p.ChildByFieldName("consequence")) {
-				return goextract.ScopeEnd(p, "java")
+			cond, body, alt := p.ChildByFieldName("condition"), p.ChildByFieldName("consequence"), p.ChildByFieldName("alternative")
+			if cond == nil || body == nil {
+				return []scope{{at, uint32(p.EndByte())}}
 			}
-			return uint32(p.EndByte())
+			if !negated {
+				return []scope{{at, uint32(body.EndByte())}}
+			}
+			scopes := []scope{{at, uint32(cond.EndByte())}}
+			switch {
+			case leaves(body):
+				scopes = append(scopes, scope{uint32(body.EndByte()), goextract.ScopeEnd(p, "java")})
+			case alt != nil:
+				scopes = append(scopes, scope{uint32(alt.StartByte()), uint32(alt.EndByte())})
+			}
+			return scopes
 		case "for_statement", "while_statement", "do_statement":
-			if negated && !hasBreak(p) {
-				return goextract.ScopeEnd(p, "java")
+			cond := p.ChildByFieldName("condition")
+			if !negated || cond == nil {
+				return []scope{{at, uint32(p.EndByte())}}
 			}
-			return uint32(p.EndByte())
+			scopes := []scope{{at, uint32(cond.EndByte())}}
+			if !hasBreak(p) {
+				scopes = append(scopes, scope{uint32(p.EndByte()), goextract.ScopeEnd(p, "java")})
+			}
+			return scopes
 		default:
 			for ; p != nil; p = p.Parent() {
 				if k := p.Kind(); k == "lambda_expression" || strings.HasSuffix(k, "_statement") || strings.HasSuffix(k, "_declaration") {
-					return uint32(p.EndByte())
+					return []scope{{at, uint32(p.EndByte())}}
 				}
 			}
-			return goextract.ScopeEnd(n, "java")
+			return []scope{{at, goextract.ScopeEnd(n, "java")}}
 		}
 	}
-	return goextract.ScopeEnd(n, "java")
+	return []scope{{at, goextract.ScopeEnd(n, "java")}}
 }
 
 // leaves reports whether the statement n ends with a return, a throw, a
@@ -242,11 +276,11 @@ func hasBreak(loop *tree_sitter.Node) bool {
 	return found
 }
 
-// declarePatternNames declares each variable of the patterns under root,
-// a record pattern or a switch label, as a local with no known type whose
-// scope ends at byte end. The guard of a label holds no pattern of that
+// declarePatternNames calls declare for each variable of the patterns
+// under root, a record pattern or a switch label, with its name and the
+// byte after its pattern. The guard of a label holds no pattern of that
 // label.
-func (ex *extractor) declarePatternNames(env *goextract.TypeEnv, root *tree_sitter.Node, end uint32) {
+func (ex *extractor) declarePatternNames(root *tree_sitter.Node, declare func(name string, at uint32)) {
 	walkDescendants(root, func(n *tree_sitter.Node) bool {
 		switch n.Kind() {
 		case "switch_label", "pattern", "record_pattern", "record_pattern_body":
@@ -256,7 +290,7 @@ func (ex *extractor) declarePatternNames(env *goextract.TypeEnv, root *tree_sitt
 			// `_` has no name.
 			if count := n.NamedChildCount(); count >= 2 {
 				if name := n.NamedChild(count - 1); name.Kind() == "identifier" {
-					env.DeclareIn(name.Utf8Text(ex.src), "", uint32(n.EndByte()), end)
+					declare(name.Utf8Text(ex.src), uint32(n.EndByte()))
 				}
 			}
 			return true
@@ -300,7 +334,7 @@ func (ex *extractor) exprType(env *goextract.TypeEnv, n *tree_sitter.Node) strin
 	case "field_access":
 		if obj := n.ChildByFieldName("object"); obj != nil && obj.Kind() == "this" && ex.exprType(env, obj) != "" {
 			if f := n.ChildByFieldName("field"); f != nil {
-				typ, _ := env.Lookup(f.Utf8Text(ex.src))
+				typ, _ := env.LookupAbove("this", f.Utf8Text(ex.src))
 				return typ
 			}
 		}
