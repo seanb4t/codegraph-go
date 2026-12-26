@@ -704,7 +704,7 @@ IF the revision of a store is higher than the revision of the binary, THEN a syn
 - **WHEN** a store records a higher revision than the binary, and a user runs `codegraph callers` for a function that the store holds
 - **THEN** the command lists the callers that the store holds
 
-#### Scenario: The daemon keeps running
+#### Scenario: A daemon meets a newer store
 
 - **WHEN** the sync of a running daemon meets a store that records a higher revision than the binary
 - **THEN** the daemon writes the error of the refusal to its log, and stays running
