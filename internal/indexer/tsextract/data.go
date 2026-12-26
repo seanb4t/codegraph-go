@@ -190,7 +190,7 @@ func (ex *extractor) emitField(typeID, typeName string, fields *goextract.TypeEn
 		ex.emitNamedTypeRef(id, t, goextract.RefKindTypeOf)
 	}
 	if value := fd.ChildByFieldName("value"); value != nil {
-		ex.env = ex.bodyEnv(fields, typeName, fd, nil)
+		ex.env = ex.bodyEnv(fields, typeName, fd, value)
 		ex.captureInitializer(id, value, true)
 		ex.env = nil
 	}

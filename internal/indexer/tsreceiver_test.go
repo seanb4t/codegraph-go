@@ -371,6 +371,11 @@ func TestTSReceiverOfWrittenForms(t *testing.T) {
 				"src/use.ts": "class Counter { bump(n: number) {} }\nclass Base { counter: Counter = new Counter() }\nclass Sub extends Base {\n  run() {\n    return { counter: null as any, go() { this.counter.bump(1) } }\n  }\n}\n",
 			},
 			caller: "src/use.ts Sub.run"},
+		{scenario: "a field through this in a method of an object in the initializer of a field",
+			files: map[string]string{
+				"src/use.ts": "class Counter { bump(n: number) {} }\nclass Base { counter: Counter = new Counter() }\nclass Sub extends Base {\n  handlers = { counter: null as any, go() { this.counter.bump(1) } }\n}\n",
+			},
+			caller: "src/use.ts Sub.handlers"},
 		{scenario: "a field through this in a function expression",
 			files: map[string]string{
 				"src/use.ts": "class Counter { bump(n: number) {} }\nclass Base { counter: Counter = new Counter() }\nclass Sub extends Base {\n  run() {\n    return function (this: any) { this.counter.bump(1) }\n  }\n}\n",
