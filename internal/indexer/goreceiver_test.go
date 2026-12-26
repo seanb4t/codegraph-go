@@ -180,6 +180,16 @@ func TestGoReceiverThroughDeclarations(t *testing.T) {
 			caller: "tool/use.go otherPkg", want: "store/store.go Set.Inc",
 		},
 		{
+			scenario: "a variable of a package that the file imports under an alias",
+			files: map[string]string{
+				"go.mod":            mod,
+				"store/v2/store.go": "package store\n\n" + set + "\nvar Default *Set\n",
+				"tool/set.go":       "package tool\n\n" + set,
+				"tool/use.go":       "package tool\n\nimport store \"example.com/m/store/v2\"\n\nfunc aliased() { store.Default.Inc(1) }\n",
+			},
+			caller: "tool/use.go aliased", want: "store/v2/store.go Set.Inc",
+		},
+		{
 			scenario: "a method expression of a type of another package",
 			files: map[string]string{
 				"go.mod":         mod,
