@@ -1,3 +1,0 @@
-kind: Fixes
-body: A call on a receiver of unknown type no longer gets an edge to a method of the same name that the calling class inherits.
-time: 2026-12-26T13:39:33.403753-05:00
