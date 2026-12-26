@@ -93,6 +93,8 @@ func TestGoReceiverThroughDeclarations(t *testing.T) {
 	}{
 		{"a field of a struct", goSets + "\ntype DB struct{ set *Set }\n",
 			"func crossField(d *DB) { d.set.Inc(1) }\n", "crossField", "Set.Inc"},
+		{"a chain through a struct with no name in parentheses", goSets + "\ntype DB struct {\n\tmu (struct{ versions *Set })\n}\n",
+			"func paren(d *DB) { d.mu.versions.Inc(1) }\n", "paren", "Set.Inc"},
 		{"a chain through a struct with no name", goSets + "\ntype DB struct {\n\tmu struct{ versions *Set }\n}\n",
 			"func crossNested(d *DB) { d.mu.versions.Inc(1) }\n", "crossNested", "Set.Inc"},
 		{"a variable of the package", goSets + "\nvar counter *Set\n",
@@ -142,6 +144,8 @@ func TestGoReceiverThroughDeclarations(t *testing.T) {
 			"func local() {\n\ttype counter struct{ Other }\n\tcounter.Inc(counter{}, 1)\n}\n", "local", ""},
 		{"a type parameter with the name of a variable of the package", goSets + "\nvar counter *Set\n",
 			"func local[counter interface{ Inc(int) }](c counter) { counter.Inc(c, 1) }\n", "local", ""},
+		{"a range clause that assigns to a variable of the package", goSets + "\nvar counter *Set\n",
+			"func loop(src func() chan *Set) {\n\tfor counter = range src() {\n\t\tcounter.Inc(1)\n\t}\n}\n", "loop", "Set.Inc"},
 		{"a local variable with no known type", goSets + "\nvar counter *Set\n",
 			"func local(ch chan any) {\n\tcounter := <-ch\n\tcounter.Inc(1)\n}\n", "local", ""},
 	}

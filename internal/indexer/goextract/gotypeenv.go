@@ -59,15 +59,19 @@ func (ex *extractor) structFieldsOf(structType *tree_sitter.Node) *TypeEnv {
 const namelessStructPrefix = "#struct@"
 
 // namelessStruct returns the struct type with no name that the type node
-// t is, or that t points to, and nil for each other type.
+// t is, or that t points to, and nil for each other type. Parentheses
+// around a type change nothing.
 func namelessStruct(t *tree_sitter.Node) *tree_sitter.Node {
-	if t == nil {
-		return nil
-	}
-	if t.Kind() == "pointer_type" && t.NamedChildCount() > 0 {
+	pointer := false
+	for t != nil && t.NamedChildCount() > 0 {
+		if t.Kind() == "pointer_type" && !pointer {
+			pointer = true
+		} else if t.Kind() != "parenthesized_type" {
+			break
+		}
 		t = t.NamedChild(0)
 	}
-	if t.Kind() != "struct_type" {
+	if t == nil || t.Kind() != "struct_type" {
 		return nil
 	}
 	return t
@@ -227,7 +231,8 @@ func (ex *extractor) bodyEnv(decl *tree_sitter.Node) *TypeEnv {
 			}
 		case "range_clause":
 			left := n.ChildByFieldName("left")
-			if left == nil {
+			// A clause with `=` assigns to names and declares none.
+			if left == nil || !hasToken(n, ":=") {
 				return true
 			}
 			// The right side is read before the variables are declared:
