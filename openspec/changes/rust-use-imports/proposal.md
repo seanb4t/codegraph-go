@@ -24,9 +24,10 @@ A prototype fills the imports of each file. ripgrep goes from 1,003 call edges t
 Out of scope:
 
 - A glob import, such as `use crate::util::*`. Issue #512 covers it.
+- The `use` paths of the 2015 edition, which start at the crate root.
 - A path through a re-export, such as `pub use` and `pub extern crate ... as`. Issue #513 covers it. A path through a private `use` of another module stays unresolved with it.
 - A module that a `#[path]` attribute or an `include!` places. Its file gets the key of its place on disk.
-- A `use` declaration in a function body or in an inline `mod` block. The indexer follows the top level of a file only. A name that such a declaration gives resolves to nothing, and never to another declaration of that name.
+- A `use` declaration in a function body or in an inline `mod` block. The indexer follows the top level of a file only. A name that such a declaration gives resolves to nothing, and never to another declaration of that name. A glob import in a function body is the exception, until issue #512 is done.
 - A crate outside the repository, such as `std` or a dependency from a registry. No file of it is indexed.
 - An `impl` block in another file than its type. Its methods do not join the type today, and this change keeps that.
 - Two packages of one repository with the same library name. An import of that name has the declarations of both as candidates.

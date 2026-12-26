@@ -4,7 +4,7 @@
 
 ### Requirement: A Rust path names the files of the crate that a manifest declares
 
-The indexer SHALL read the crate of a Rust file from the nearest `Cargo.toml` above the file that has a `[package]` section. The name of the crate SHALL be the `name` of its `[lib]` section, or else the package name with each `-` as `_`. A path that starts with that name SHALL name the module at that place under the source directory of the library. In a file of the crate, a path that starts with `crate` SHALL name a module of the same crate.
+The indexer SHALL read the crate of a Rust file from the nearest `Cargo.toml` above the file that has a `[package]` section. The name of the crate SHALL be the `name` of its `[lib]` section, or else the package name with each `-` as `_`. A path that starts with that name SHALL name the module at that place under the source directory of the library. In a file of the crate, a path that starts with `crate` SHALL name a module of the same crate. Each path SHALL have its meaning of the 2018 edition.
 
 #### Scenario: A crate of a workspace
 
@@ -53,7 +53,7 @@ The indexer SHALL read the crate of a Rust file from the nearest `Cargo.toml` ab
 
 ### Requirement: A call to an imported Rust function gets its call edge
 
-WHEN a `use` declaration at the top level of a Rust file imports a function of the repository, a call to the local name of that function in the file SHALL get a call edge to it. This SHALL hold for a name in a list, for a name that `as` renames, and for a path that starts with `crate`, `self` or `super`. A name that the calling function binds in a pattern, or declares as a nested function, SHALL NOT resolve through the import.
+WHEN a `use` declaration at the top level of a Rust file imports a function of the repository, a call to the local name of that function in the file SHALL get a call edge to it. This SHALL hold for a name in a list, for a name that `as` renames, and for a path that starts with `crate`, `self` or `super`, in the reading of the 2018 edition. A name that the calling function binds in a pattern, or declares as a nested function, SHALL NOT resolve through the import.
 
 #### Scenario: A name in a list
 
@@ -239,7 +239,7 @@ WHEN a parameter, a `let` declaration, a struct expression or a field of a struc
 
 ### Requirement: A Rust import that the indexer does not follow gives no edge
 
-The indexer SHALL NOT follow a glob import, a path through a `pub use` of another module, a path into a crate outside the repository, a `use` declaration inside a function body, or an inline `mod` block. A reference that needs one of them SHALL get no edge, and the indexer SHALL NOT take a declaration, a crate or a type of the same name in its place.
+The indexer SHALL NOT follow a glob import, a path through a `pub use` of another module, a path into a crate outside the repository, a `use` declaration in a function body, or an inline `mod` block. A reference that needs one of them SHALL get no edge, and never one to a declaration, a crate or a type of the same name. The exceptions are a name from a glob import of a function body, a first name of a path from a glob import, and a re-exported name that a file with the same module path declares.
 
 #### Scenario: A glob import
 
