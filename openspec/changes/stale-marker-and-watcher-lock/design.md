@@ -86,5 +86,6 @@ Alternative: go on with the retry loop, so that the session takes the lock again
 
 - A touch in the gap between the compare and the remove. See the risks.
 - Two touches within one step of the file system clock. Two flushes of a daemon are at least one debounce window apart.
+- An edit that a `codegraph sync` misses because it comes after that sync read the file, while the daemon stops for a newer store and no other session waits for the lock. The daemon then touches the mark no more. An edit during a sync with no daemon has the same gap today.
 - A server of a release from before this change. It keeps the lock until it exits.
 - A watcher that starts again in the session that stopped it.
