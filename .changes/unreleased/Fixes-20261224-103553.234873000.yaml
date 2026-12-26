@@ -1,3 +1,0 @@
-kind: Fixes
-body: A full index finds the calls to a Go method that is declared in another file than its type.
-time: 2026-12-24T10:35:53.234873-05:00

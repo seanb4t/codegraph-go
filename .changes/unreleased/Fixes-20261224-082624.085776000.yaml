@@ -1,3 +1,0 @@
-kind: Fixes
-body: After you add, remove or override a class or method in an inheritance chain, `codegraph sync` updates the calls that go through the chain, as a fresh index does.
-time: 2026-12-24T08:26:24.085776-05:00
