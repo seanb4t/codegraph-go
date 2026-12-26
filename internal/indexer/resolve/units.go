@@ -555,7 +555,9 @@ func (g *Global) CollapseNoFile(parts []NoFileEdges) []*schema.Edge {
 // Overloads pair by signature key (parameter types) first; a supertype
 // method with the same name and arity pairs only when it is the one such
 // method, so two same-arity overloads never cross-link (CR-01). methodKey
-// holds the signature key of each function or method node.
+// holds the signature key of each function or method node. overrideArity
+// gives the arity, which is 0 for every method of a language that
+// overrides by name alone.
 func synthesizeOverrides(view symbols.View, t tables, supertypes map[string][]string, methodKey map[string]string) []*schema.Edge {
 	typeMethods := make(map[string]map[string][]string) // typeID -> methodName -> every methodID with that name
 	for typeID, ids := range t.members {
@@ -595,7 +597,7 @@ func synthesizeOverrides(view symbols.View, t tables, supertypes map[string][]st
 
 		for _, name := range names {
 			for _, methodID := range typeMethods[typeID][name] {
-				arity := view.Arity(methodID)
+				arity := overrideArity(view, methodID)
 				key := methodKey[methodID]
 
 				var superMethodID string
@@ -606,7 +608,7 @@ func synthesizeOverrides(view symbols.View, t tables, supertypes map[string][]st
 							superMethodID = candidateID
 							return true
 						}
-						if view.Arity(candidateID) == arity {
+						if overrideArity(view, candidateID) == arity {
 							byArity = append(byArity, candidateID)
 						}
 					}
@@ -628,6 +630,20 @@ func synthesizeOverrides(view symbols.View, t tables, supertypes map[string][]st
 		}
 	}
 	return synthesized
+}
+
+// overrideArity returns the parameter count that the method id must
+// share with a method that it overrides. In a language with overloads
+// (symbols.OverloadsByParameters) that is the arity of the node, which a
+// full index and a sync both hold. For a Go method it is the arity of the
+// view. For a method of another language it is 0, because the view holds
+// no arity for it: such a method overrides the method of the same name,
+// whatever the parameters of the two are.
+func overrideArity(view symbols.View, id string) int32 {
+	if n := view.Node(id); n != nil && symbols.OverloadsByParameters(n.Language) {
+		return n.Arity
+	}
+	return view.Arity(id)
 }
 
 // synthesizeGoImplements wires dispatch.SynthesizeImplements (RES-02

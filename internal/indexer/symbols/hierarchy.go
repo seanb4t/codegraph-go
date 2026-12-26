@@ -178,6 +178,18 @@ func LastWins(lang string) bool {
 	return false
 }
 
+// OverloadsByParameters reports whether a type of lang can declare two
+// methods of one name that differ in their parameters, and a method there
+// overrides only a method with the same parameters. A method with another
+// parameter count is then an overload, never an override.
+func OverloadsByParameters(lang string) bool {
+	switch lang {
+	case "java", "csharp", "kotlin":
+		return true
+	}
+	return false
+}
+
 // LinksIncludes reports whether a quoted include in a file of lang links
 // it to the included file, and whether a bare call there looks through
 // the files it includes (design D1): true for C and C++.
@@ -307,8 +319,11 @@ func (h Hierarchy) HasSubtypes(typeID string) bool {
 	return h.h != nil && h.h.subtyped[typeID]
 }
 
-// Set returns the overload set id.
+// Set returns the overload set id. The zero Hierarchy has none.
 func (h Hierarchy) Set(id string) (*OverloadSet, bool) {
+	if h.h == nil {
+		return nil, false
+	}
 	s, ok := h.h.sets[id]
 	return s, ok
 }

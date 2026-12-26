@@ -101,11 +101,13 @@ func loadStoreView(r graphstore.Reader, discovered map[string]discover.Discovere
 		}
 		b.AddNode(n)
 		stored = append(stored, n)
-		// A full index knows the arity of a method only from
-		// Declarations.MethodArity, which the Go extractor alone fills.
-		// The arity of another stored method must stay out of the view,
-		// or the sync pairs an override by arity where a full index
-		// pairs it by name.
+		// The arity of the view is the one of Declarations.MethodArity,
+		// which the Go extractor alone fills, so a full index has it
+		// only for Go. The arity of another stored method must stay out
+		// of the view, or the sync matches a method set by arity where
+		// a full index matches it by name. Override pairing reads the
+		// arity of the node for the languages that need one
+		// (resolve.overrideArity).
 		if n.Arity != 0 && n.Language == "go" {
 			b.SetArity(n.Id, n.Arity)
 		}

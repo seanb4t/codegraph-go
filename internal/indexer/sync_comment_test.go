@@ -1,6 +1,8 @@
 package indexer
 
 import (
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/seanb4t/codegraph-go/internal/graphstore"
@@ -17,32 +19,17 @@ func TestCommentOnlyEditSyncEquivalence(t *testing.T) {
 		javaBase = "package p;\n\npublic class Base {\n    void run(int a) {}\n    void run(String s) {}\n}\n"
 		other    = "package p;\n\npublic class Other {\n}\n"
 	)
-	// overrides counts the methods that the method run of the class in
-	// path overrides.
-	overrides := func(path string, want int) func(*testing.T, graphstore.Reader) {
+	// targets returns a check: the edges of kind from the declaration src
+	// go to want, each a "file qualified name".
+	targets := func(src declRef, kind string, want ...string) func(*testing.T, graphstore.Reader) {
 		return func(t *testing.T, r graphstore.Reader) {
 			t.Helper()
-			got := 0
-			for _, n := range declaredNodes(t, r, path, goextract.KindMethod, "run") {
-				it, err := r.IterateEdges(n.Id)
-				if err != nil {
-					t.Fatalf("IterateEdges: %v", err)
-				}
-				for it.Next() {
-					if it.Edge().Kind == goextract.EdgeKindOverrides {
-						got++
-					}
-				}
-				if err := it.Err(); err != nil {
-					t.Fatalf("IterateEdges: %v", err)
-				}
-				it.Close()
-			}
-			if got != want {
-				t.Errorf("run in %s overrides %d methods, want %d", path, got, want)
+			if got := edgeTargetsOf(t, r, src, kind); !slices.Equal(got, want) {
+				t.Errorf("the %s edges of %s in %s go to %q, want %q", kind, src.name, src.path, got, want)
 			}
 		}
 	}
+	run := func(path string) declRef { return declRef{path, goextract.KindMethod, "run"} }
 	for _, tc := range []struct {
 		name     string
 		files    map[string]string
@@ -77,13 +64,12 @@ func TestCommentOnlyEditSyncEquivalence(t *testing.T) {
 			},
 			edit:     "p/Other.java",
 			reparsed: 1,
-			check:    overrides("p/Sub.java", 1),
+			check:    targets(run("p/Sub.java"), goextract.EdgeKindOverrides, "p/Base.java Base.run"),
 		},
 		{
-			// A full index does not know the arity of a Java method, so it
-			// pairs Sub.run with the one run of Mid. The stored nodes hold
-			// the arity, with which Sub.run pairs with Base.run.
-			name: "an override that the arity of a stored method would change",
+			// Mid.run has another parameter count, so Sub.run overrides
+			// Base.run. The sync reads the three methods from the store.
+			name: "an override over an overload of a class between the two",
 			files: map[string]string{
 				"p/Base.java":  "package p;\n\npublic class Base {\n    void run() {}\n}\n",
 				"p/Mid.java":   "package p;\n\npublic class Mid extends Base {\n    void run(int a) {}\n}\n",
@@ -92,12 +78,29 @@ func TestCommentOnlyEditSyncEquivalence(t *testing.T) {
 			},
 			edit:     "p/Other.java",
 			reparsed: 1,
-			check:    overrides("p/Sub.java", 1),
+			check: func(t *testing.T, r graphstore.Reader) {
+				t.Helper()
+				targets(run("p/Sub.java"), goextract.EdgeKindOverrides, "p/Base.java Base.run")(t, r)
+				targets(run("p/Mid.java"), goextract.EdgeKindOverrides)(t, r)
+			},
+		},
+		{
+			// Python pairs an override by name. The stored nodes hold the
+			// parameter counts 1 and 2, which must not reach the pairing.
+			name: "an override with another parameter count in a language without overloads",
+			files: map[string]string{
+				"base.py":  "class Base:\n    def run(self):\n        pass\n",
+				"sub.py":   "from base import Base\n\n\nclass Sub(Base):\n    def run(self, a):\n        pass\n",
+				"other.py": "x = 1\n",
+			},
+			edit:     "other.py",
+			reparsed: 1,
+			check:    targets(run("sub.py"), goextract.EdgeKindOverrides, "base.py Base.run"),
 		},
 		{
 			// The call of from is ambiguous, so its target is the overload
-			// set. The view of a sync holds the stored node of the set,
-			// and the view of a full index holds no node for a set.
+			// set, and both overloads return Fluent. The sync reads the
+			// set from the store, and a full index declares it.
 			name: "a call on the result of an ambiguous call to a stored overload set",
 			files: map[string]string{
 				"p/Fluent.java": "package p;\n\npublic class Fluent<E> {\n    public static <E> Fluent<E> from(Iterable<E> it) { return null; }\n    public static <E> Fluent<E> from(E[] it) { return null; }\n    public Object toSet() { return null; }\n}\n",
@@ -105,15 +108,20 @@ func TestCommentOnlyEditSyncEquivalence(t *testing.T) {
 			},
 			edit:     "p/Caller.java",
 			reparsed: 1,
-			check:    refersToMethodIn(countReader{"p/Caller.java", goextract.KindMethod, "use"}, goextract.RefKindCalls, "p/Fluent.java"),
+			check: targets(declRef{"p/Caller.java", goextract.KindMethod, "use"}, goextract.RefKindCalls,
+				"p/Fluent.java Fluent.from", "p/Fluent.java Fluent.toSet"),
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			g, closeGraph := openIndexed(t, tc.files)
 			tc.check(t, g)
 			closeGraph()
+			comment := "\n// a comment\n"
+			if strings.HasSuffix(tc.edit, ".py") {
+				comment = "\n# a comment\n"
+			}
 			runInheritSteps(t, tc.files, []inheritStep{
-				{"a comment", map[string]*string{tc.edit: new(tc.files[tc.edit] + "\n// a comment\n")}, tc.check},
+				{"a comment", map[string]*string{tc.edit: new(tc.files[tc.edit] + comment)}, tc.check},
 			}, map[string]int{"a comment": tc.reparsed})
 		})
 	}
