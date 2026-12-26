@@ -696,6 +696,7 @@ func syncIncremental(repoRoot, storeDir string, opts Options, start time.Time) (
 		return Stats{}, err
 	}
 	builder.AddResults(declarationsOf(results))
+	stored.addOutsideMembers(builder)
 	view := builder.Freeze()
 
 	g, err := resolveGraph(results, modulePath, view)

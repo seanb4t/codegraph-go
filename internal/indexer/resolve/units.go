@@ -52,10 +52,11 @@ type supertypeEdge struct {
 	target, kind string
 }
 
-// newTables reads edges, then stored, into the tables. It keeps the two
-// lists apart in supers, because the synthesized implements edges go
-// between them (addOverlay).
-func newTables(edges, stored []*schema.Edge) (t tables, storedSupers map[string][]supertypeEdge) {
+// newTables reads edges, then the stored edges and the stored overload
+// sets of view, into the tables. It keeps the two lists of edges apart in
+// supers, because the synthesized implements edges go between them
+// (addOverlay).
+func newTables(edges []*schema.Edge, view symbols.View) (t tables, storedSupers map[string][]supertypeEdge) {
 	t = tables{
 		members: make(map[string][]string),
 		owner:   make(map[string]string),
@@ -74,8 +75,46 @@ func newTables(edges, stored []*schema.Edge) (t tables, storedSupers map[string]
 		}
 	}
 	read(edges, t.supers)
-	read(stored, storedSupers)
+	read(view.StoredEdges(), storedSupers)
+	for _, id := range view.StoredSetIDs() {
+		t.addStoredSet(view, id)
+	}
 	return t, storedSupers
+}
+
+// addStoredSet makes the members of the stored overload set id members of
+// the owner of the set. The store holds no contains edge from the owner to
+// an overload: the edges go from the owner to the set and from the set to
+// each overload. The results of a file have that contains edge, so without
+// this a sync would not see the overloads of a file that it does not
+// reparse. The members go in by file and start line, the order of the
+// contains edges of a full index, because the conformance index keeps the
+// last member of a name.
+func (t tables) addStoredSet(view symbols.View, id string) {
+	set, _ := view.StoredSet(id)
+	if view.Node(set.Owner) == nil {
+		return
+	}
+	members := make([]*schema.Node, 0, len(set.Members))
+	for _, m := range set.Members {
+		if n := view.Node(m); n != nil {
+			members = append(members, n)
+		}
+	}
+	sort.SliceStable(members, func(i, j int) bool {
+		a, b := members[i], members[j]
+		if a.FilePath != b.FilePath {
+			return a.FilePath < b.FilePath
+		}
+		if a.StartLine != b.StartLine {
+			return a.StartLine < b.StartLine
+		}
+		return a.StartCol < b.StartCol
+	})
+	for _, n := range members {
+		t.members[set.Owner] = append(t.members[set.Owner], n.Id)
+		t.owner[n.Id] = set.Owner
+	}
 }
 
 // supertypes returns the supertype ids of each type: the supertype edges
@@ -159,7 +198,7 @@ func NewGlobal(view symbols.View, h symbols.Hierarchy, structural []*schema.Edge
 		units:    make(map[string]*globalUnit),
 		replaced: make(map[memberPair]struct{}),
 	}
-	t, storedSupers := newTables(structural, view.StoredEdges())
+	t, storedSupers := newTables(structural, view)
 	g.owner = t.owner
 	g.bindings = newBindings(view, h, structural, view.StoredEdges())
 
@@ -516,7 +555,9 @@ func (g *Global) CollapseNoFile(parts []NoFileEdges) []*schema.Edge {
 // Overloads pair by signature key (parameter types) first; a supertype
 // method with the same name and arity pairs only when it is the one such
 // method, so two same-arity overloads never cross-link (CR-01). methodKey
-// holds the signature key of each function or method node.
+// holds the signature key of each function or method node. overrideArity
+// gives the arity, which is 0 for every method of a language that
+// overrides by name alone.
 func synthesizeOverrides(view symbols.View, t tables, supertypes map[string][]string, methodKey map[string]string) []*schema.Edge {
 	typeMethods := make(map[string]map[string][]string) // typeID -> methodName -> every methodID with that name
 	for typeID, ids := range t.members {
@@ -556,7 +597,7 @@ func synthesizeOverrides(view symbols.View, t tables, supertypes map[string][]st
 
 		for _, name := range names {
 			for _, methodID := range typeMethods[typeID][name] {
-				arity := view.Arity(methodID)
+				arity := overrideArity(view, methodID)
 				key := methodKey[methodID]
 
 				var superMethodID string
@@ -567,7 +608,7 @@ func synthesizeOverrides(view symbols.View, t tables, supertypes map[string][]st
 							superMethodID = candidateID
 							return true
 						}
-						if view.Arity(candidateID) == arity {
+						if overrideArity(view, candidateID) == arity {
 							byArity = append(byArity, candidateID)
 						}
 					}
@@ -589,6 +630,20 @@ func synthesizeOverrides(view symbols.View, t tables, supertypes map[string][]st
 		}
 	}
 	return synthesized
+}
+
+// overrideArity returns the parameter count that the method id must
+// share with a method that it overrides. In a language with overloads
+// (symbols.OverloadsByParameters) that is the arity of the node, which a
+// full index and a sync both hold. For a Go method it is the arity of the
+// view. For a method of another language it is 0, because the view holds
+// no arity for it: such a method overrides the method of the same name,
+// whatever the parameters of the two are.
+func overrideArity(view symbols.View, id string) int32 {
+	if n := view.Node(id); n != nil && symbols.OverloadsByParameters(n.Language) {
+		return n.Arity
+	}
+	return view.Arity(id)
 }
 
 // synthesizeGoImplements wires dispatch.SynthesizeImplements (RES-02

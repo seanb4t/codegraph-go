@@ -5,8 +5,8 @@ package schema
 
 // ExtractorRevision is the revision of the indexer of this binary. A store
 // records the revision of the indexer that wrote it.
-const ExtractorRevision uint32 = 9
+const ExtractorRevision uint32 = 11
 
 // ExtractorSourcesHash is the hash of the indexer sources and of the
 // tree-sitter module versions that ExtractorRevision stands for.
-const ExtractorSourcesHash = "cec4947ab791f6a99383e5df6432e373d458c80b567ce02da1662f17ff4721e8"
+const ExtractorSourcesHash = "21244bd3fbd127ec822b26e3fa0680acde0b577d19dd06cdc1270c3295acee18"

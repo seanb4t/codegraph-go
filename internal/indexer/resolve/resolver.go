@@ -160,6 +160,10 @@ func hasDeferred(ref goextract.UnresolvedRef) bool {
 // callee's, where the type resolves first. It returns false when the
 // call did not resolve, when the declaration has no return type, or when
 // the overloads of a set return different types.
+//
+// The set of an ambiguous call comes from the hierarchy and not from the
+// view. The view of a full index holds no node for a set, and the view of
+// a sync holds a node only for a set of the store.
 func (rs *resolver) fillDeferred(file, typ string) (filled, module string, ok bool) {
 	if !isDeferred(typ) {
 		return typ, "", true
@@ -172,6 +176,18 @@ func (rs *resolver) fillDeferred(file, typ string) (filled, module string, ok bo
 	if !ok {
 		return "", "", false
 	}
+	if set, ok := rs.h.Set(target); ok {
+		// An ambiguous call still has a type when every overload returns
+		// the same one.
+		members := set.Members()
+		typ := members[0].Node.ReturnTypeName
+		for _, m := range members {
+			if m.Node.ReturnTypeName != typ {
+				return "", "", false
+			}
+		}
+		return typ, rs.view.ModuleOf(members[0].FilePath), typ != ""
+	}
 	n := rs.view.Node(target)
 	if n == nil {
 		return "", "", false
@@ -182,21 +198,6 @@ func (rs *resolver) fillDeferred(file, typ string) (filled, module string, ok bo
 		return n.Name, module, true
 	case goextract.KindFunction, goextract.KindMethod:
 		return n.ReturnTypeName, module, n.ReturnTypeName != ""
-	case goextract.KindOverloadSet:
-		// An ambiguous call still has a type when every overload returns
-		// the same one.
-		set, ok := rs.h.Set(n.Id)
-		if !ok || len(set.Members()) == 0 {
-			return "", "", false
-		}
-		members := set.Members()
-		typ := members[0].Node.ReturnTypeName
-		for _, m := range members {
-			if m.Node.ReturnTypeName != typ {
-				return "", "", false
-			}
-		}
-		return typ, rs.view.ModuleOf(members[0].FilePath), typ != ""
 	}
 	return "", "", false
 }
