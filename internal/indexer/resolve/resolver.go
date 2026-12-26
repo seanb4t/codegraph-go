@@ -3,7 +3,6 @@ package resolve
 import (
 	"path"
 	"slices"
-	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -43,11 +42,11 @@ type callPos struct {
 }
 
 // callOutcome is what resolveCall decides for one call. At most one of
-// target, set, deferred and waitName is set. The zero outcome is a call
-// that does not resolve and names nothing to wait on: a receiver whose
-// deferred type did not fill, or a synthetic alias. Such a call is
-// counted as unresolved and leaves no trace in File.UnresolvedNames, so
-// no later sync revisits it on its own.
+// target, set, deferred and waitName is set. An outcome with none of
+// them is a call that does not resolve and names nothing to wait on: a
+// receiver whose deferred type did not fill, or a synthetic alias. Such a
+// call is counted as unresolved and leaves no trace of its own in
+// File.UnresolvedNames.
 type callOutcome struct {
 	// target is the one candidate the call reaches, or "".
 	target string
@@ -60,6 +59,22 @@ type callOutcome struct {
 	// waitModule and waitName are the name the file waits on when the
 	// call does not resolve, or "" for none.
 	waitModule, waitName string
+
+	// reads holds the ids of the field and variable nodes that the
+	// receiver of the call reads. The call reads them whatever it
+	// resolves to.
+	reads []string
+	// pathWait is the declaration whose absence stopped the read of the
+	// receiver, or nil. The file waits on it whatever the call resolves
+	// to.
+	pathWait *schema.UnresolvedName
+	// filled reports that the receiver type of pass 1 was a member or a
+	// variable form, or that the receiver path gave the receiver.
+	// receiverType replaces that type on the edge: the recorded type as
+	// written, or "" when the fill found no type or a node names the
+	// value.
+	filled       bool
+	receiverType string
 }
 
 // waitOn is the outcome of a call that does not resolve and that the
@@ -105,35 +120,29 @@ func (rs *resolver) recordTarget(file string, ref goextract.UnresolvedRef, targe
 	rs.callTargets[callPos{file: file, line: ref.EndLine, col: ref.EndCol}] = target
 }
 
-// parseDeferredPosition reads the "line:col" of a deferred type, as
-// goextract.DeferredType writes it. Text that DeferredType does not
-// write, such as a sign or a leading zero, does not parse.
+// parseDeferredPosition reads the "line:col" of the deferred type of a
+// call, as goextract.DeferredType writes it. Text that DeferredType does
+// not write, such as a sign or a leading zero, does not parse.
 func parseDeferredPosition(typ string) (line, col int32, ok bool) {
-	pos, ok := strings.CutPrefix(typ, goextract.DeferredTypePrefix)
-	if !ok {
+	d, ok := goextract.ReadDeferred(typ)
+	if !ok || d.Kind != goextract.DeferredCallForm {
 		return 0, 0, false
 	}
-	lineText, colText, ok := strings.Cut(pos, ":")
-	if !ok {
-		return 0, 0, false
-	}
-	l, lineErr := strconv.ParseInt(lineText, 10, 32)
-	c, colErr := strconv.ParseInt(colText, 10, 32)
-	if lineErr != nil || colErr != nil || l < 0 || c < 0 || strconv.FormatInt(l, 10) != lineText || strconv.FormatInt(c, 10) != colText {
-		return 0, 0, false
-	}
-	return int32(l), int32(c), true
+	return d.Line, d.Col, true
 }
 
-// isDeferred reports whether typ is a deferred type (D17).
+// isDeferred reports whether typ is a deferred type: the return type of
+// a call, the type of a field of a type, or the type that a name
+// gives.
 func isDeferred(typ string) bool {
-	return strings.HasPrefix(typ, goextract.DeferredTypePrefix)
+	return goextract.IsDeferred(typ)
 }
 
-// hasDeferred reports whether the call's receiver or an argument has a
-// deferred type.
+// hasDeferred reports whether the call needs the target of another call
+// of its file: its receiver, its receiver path or an argument has a type
+// that a call gives.
 func hasDeferred(ref goextract.UnresolvedRef) bool {
-	if isDeferred(ref.ReceiverType) {
+	if dependsOnCall(ref.ReceiverType) || dependsOnCall(ref.ReceiverPath) {
 		return true
 	}
 	for _, t := range ref.ArgTypes {
@@ -215,31 +224,61 @@ func baseTypeName(typ string) string {
 }
 
 // findType finds the type node that typ names from file r, in the
-// language's lookup order (D17, D18): the module the type was written
-// in when it came from a deferred fill, the same-file declaration whose
-// scope holds the reference (D15), the module an alias names, the
-// module a simple-name import names, the caller's own module, and the
-// module a qualifier names. In a Go file, a qualifier that names an
-// import decides the module, and no other module is tried. It returns the
-// module the type belongs to, which is also the module to wait on when
-// the type is missing.
+// language's lookup order: the module that the qualifier of typ names
+// through an import (qualifierNamesModule), the module the type was
+// written in when it came from a deferred fill, the same-file
+// declaration whose scope holds the reference, the module an alias
+// names, the module a simple-name import names, the caller's own module,
+// and the module of a qualifier in each other language. Where a
+// qualifier names a module, it decides: a qualifier that names an import
+// gives the only module, and a qualifier that names no import gives no
+// type. In Java, a qualifier whose first part names no type in reach of
+// the file is a package, and it gives the only module too, also for the
+// type that a call returns. An import that binds the simple name of a
+// type decides in the same way (importBindsType), and the Java import of
+// a nested class names a type of the package of its outer class
+// (nestedType). It returns the module the type belongs to, which is also
+// the module to wait on when the type is missing: the module where a
+// later file can declare it.
 func (rs *resolver) findType(r goextract.FileResult, alias, typ, writtenIn string, line, col int32) (symbols.Candidate, string, bool) {
 	base := baseTypeName(typ)
 	if base == "" {
 		return symbols.Candidate{}, "", false
 	}
 	waitModule := r.ImportPath
-	if writtenIn != "" {
+	qualifier := typeQualifier(typ)
+	switch {
+	case qualifier != "" && qualifierNamesModule(r.Language):
+		// A type that the result of a call gives has its qualifier from
+		// the file of the callee. File r reads it by its own imports. A
+		// Go file of an external test package can name the package of
+		// its directory, which is the module of the callee.
+		mod, imported := r.Imports[qualifier]
+		if !imported && r.Language == "go" && writtenIn != "" && path.Base(writtenIn) == qualifier {
+			mod, imported = writtenIn, true
+		}
+		if imported {
+			waitModule = mod
+			if c, ok := rs.typeIn(r, mod, base); ok {
+				return c, mod, true
+			}
+		}
+		return symbols.Candidate{}, waitModule, false
+	case qualifier != "" && r.Language == "java" && !rs.namesType(r, qualifier, line, col):
+		if c, ok := rs.typeIn(r, qualifier, base); ok {
+			return c, qualifier, true
+		}
+		// A qualifier of one part that names no package of the index can
+		// be a class that no file declares yet. Such a class arrives in
+		// the module of the file.
+		if strings.Contains(qualifier, ".") || rs.view.HasModule(qualifier) {
+			return symbols.Candidate{}, qualifier, false
+		}
+		return symbols.Candidate{}, waitModule, false
+	case writtenIn != "":
 		waitModule = writtenIn
 		if c, ok := rs.typeIn(r, writtenIn, base); ok {
 			return c, writtenIn, true
-		}
-	} else if r.Language == "go" {
-		if qualifier, _, ok := strings.Cut(goextract.TypeName(typ), "."); ok {
-			if mod, ok := r.Imports[qualifier]; ok {
-				c, found := rs.typeIn(r, mod, base)
-				return c, mod, found
-			}
 		}
 	}
 	if alias == "" && !strings.ContainsAny(goextract.TypeName(typ), ".:") {
@@ -265,6 +304,13 @@ func (rs *resolver) findType(r goextract.FileResult, alias, typ, writtenIn strin
 		if c, ok := rs.typeIn(r, mod, base); ok {
 			return c, mod, true
 		}
+		if importBindsType(r.Language) {
+			c, pkg, ok := rs.nestedType(r, mod, base)
+			if pkg != "" {
+				waitModule = pkg
+			}
+			return c, waitModule, ok
+		}
 	}
 	if c, ok := rs.typeIn(r, r.ImportPath, base); ok {
 		return c, r.ImportPath, true
@@ -279,6 +325,103 @@ func (rs *resolver) findType(r goextract.FileResult, alias, typ, writtenIn strin
 		}
 	}
 	return symbols.Candidate{}, waitModule, false
+}
+
+// qualifierNamesModule reports whether the qualifier of a type written in
+// lang names a module: a package in Go, and a namespace import in
+// TypeScript and JavaScript. In a language such as Java, the qualifier is
+// most often a class around the type.
+func qualifierNamesModule(lang string) bool {
+	switch lang {
+	case "go", "typescript", "tsx", "javascript":
+		return true
+	}
+	return false
+}
+
+// importBindsType reports whether an import of a file in lang binds the
+// simple name of a type, so that the name is no type of the file's own
+// module: a single-type import in Java, and a named import in TypeScript
+// and JavaScript.
+func importBindsType(lang string) bool {
+	switch lang {
+	case "java", "typescript", "tsx", "javascript":
+		return true
+	}
+	return false
+}
+
+// nestedType finds the type name that a Java file names through the
+// import target module, when module is a type of a package and no
+// package, as in the import of a class inside a class or an enum. The
+// nested class is a declaration of the package of its outer type. That
+// package is the longest start of module that the index holds, and the
+// part after it names the outer type, whose file has its name. It
+// returns that package, also when the outer type holds no such type.
+// With no outer type it returns no package.
+func (rs *resolver) nestedType(r goextract.FileResult, module, name string) (symbols.Candidate, string, bool) {
+	if r.Language != "java" {
+		return symbols.Candidate{}, "", false
+	}
+	for pkg := module; ; {
+		i := strings.LastIndexByte(pkg, '.')
+		if i <= 0 {
+			return symbols.Candidate{}, "", false
+		}
+		outer := pkg[i+1:]
+		pkg = pkg[:i]
+		if !rs.view.HasModule(pkg) {
+			continue
+		}
+		var types []symbols.Candidate
+		for _, c := range rs.view.CandidatesIn(pkg, name) {
+			if symbols.IsTypeKind(c.Kind) && strings.TrimSuffix(path.Base(c.FilePath), ".java") == outer {
+				types = append(types, c)
+			}
+		}
+		types = rs.inCallerRoot(r, types)
+		if len(types) == 0 {
+			// With no outer type, module can be a package that the index
+			// does not hold yet.
+			if !slices.ContainsFunc(rs.view.CandidatesIn(pkg, outer), func(c symbols.Candidate) bool { return symbols.IsTypeKind(c.Kind) }) {
+				pkg = ""
+			}
+			return symbols.Candidate{}, pkg, false
+		}
+		winner := symbols.Pick(types)
+		i = slices.IndexFunc(types, func(c symbols.Candidate) bool { return c.ID == winner })
+		return types[i], pkg, true
+	}
+}
+
+// namesType reports whether the first part of qualifier names a type
+// that file r can refer to: one that the file declares or imports, or
+// one of its module.
+func (rs *resolver) namesType(r goextract.FileResult, qualifier string, line, col int32) bool {
+	first, _, _ := strings.Cut(qualifier, ".")
+	if _, ok := r.Imports[first]; ok {
+		return true
+	}
+	if len(rs.sameFile(r, first, line, col, symbols.IsTypeKind)) > 0 {
+		return true
+	}
+	_, ok := rs.typeIn(r, r.ImportPath, first)
+	return ok
+}
+
+// typeQualifier returns the qualifier of the type text typ: `pkg` for
+// `*pkg.T[other.A]` and `ns` for `ns.T<A>`. The type arguments are no
+// part of it. It returns "" for a type with no qualifier.
+func typeQualifier(typ string) string {
+	name := goextract.TypeName(typ)
+	if i := strings.IndexAny(name, "[<"); i >= 0 {
+		name = name[:i]
+	}
+	i := strings.LastIndexAny(name, ".:")
+	if i <= 0 {
+		return ""
+	}
+	return strings.TrimRight(name[:i], ":")
 }
 
 // sameFile returns the declarations named name in file r that are
@@ -355,6 +498,12 @@ func (rs *resolver) resolveRef(r goextract.FileResult, ref goextract.UnresolvedR
 	if typeOnly {
 		want = symbols.IsTypeKind
 	}
+	return rs.resolveName(r, ref, want)
+}
+
+// resolveName resolves the name of ref as resolveRef does, among the
+// declarations whose kind want accepts.
+func (rs *resolver) resolveName(r goextract.FileResult, ref goextract.UnresolvedRef, want func(kind string) bool) (string, bool) {
 	var cands []symbols.Candidate
 	if ref.PkgAlias == "" {
 		cands = rs.sameFile(r, ref.Name, ref.Line, ref.Col, want)
@@ -532,15 +681,21 @@ func (rs *resolver) membersOf(lang, ownerID, name string) []symbols.Candidate {
 	if ms := callMembers(rs.view.Members(ownerID, name)); len(ms) > 0 {
 		return ms
 	}
-	var found []symbols.Candidate
-	rs.h.WalkSupertypes(ownerID, func(sup string) bool {
-		found = callMembers(rs.view.Members(sup, name))
-		return len(found) > 0
-	})
-	if len(found) > 0 {
+	if found := rs.inSupertypes(ownerID, name, callMembers); len(found) > 0 {
 		return found
 	}
 	return fieldsOnly(rs.ownMembers(lang, ownerID, name))
+}
+
+// inSupertypes returns the members named name of the nearest supertype of
+// ownerID that has one that keep accepts, breadth first.
+func (rs *resolver) inSupertypes(ownerID, name string, keep func([]symbols.Candidate) []symbols.Candidate) []symbols.Candidate {
+	var found []symbols.Candidate
+	rs.h.WalkSupertypes(ownerID, func(sup string) bool {
+		found = keep(rs.view.Members(sup, name))
+		return len(found) > 0
+	})
+	return found
 }
 
 // ownMembers returns the members named name of the type ownerID. In a
@@ -629,6 +784,14 @@ func InheritsMembers(lang string) bool {
 	return false
 }
 
+// TracksOwners reports whether a sync follows the owner facts of a file
+// of lang: its types, their supertypes and their fields. These are the
+// languages of InheritsMembers, and Go, whose structs promote the fields
+// of the structs that they embed.
+func TracksOwners(lang string) bool {
+	return lang == "go" || InheritsMembers(lang)
+}
+
 // inheritable reports whether a subclass written in lang reaches the
 // member n of a base class. A private member is out of reach, and in
 // Python a name with two leading underscores and no trailing pair is
@@ -673,29 +836,62 @@ func implicitThis(lang string) bool {
 	return false
 }
 
-// resolveCall decides where ref, a call in file r, goes. When
-// allowDeferred is false, a call with a deferred type comes back as
-// deferred, to be resolved after the calls it depends on.
+// resolveCall decides where ref, a call in file r, goes, and reads its
+// receiver path. When allowDeferred is false, a call that needs the
+// target of another call comes back as deferred, to be resolved after the
+// calls it depends on.
 func (rs *resolver) resolveCall(r goextract.FileResult, ref goextract.UnresolvedRef, allowDeferred bool) callOutcome {
+	if hasDeferred(ref) && !allowDeferred {
+		return callOutcome{deferred: true}
+	}
+	path := receiverFill{}
+	if ref.ReceiverPath != "" {
+		path = rs.fillReceiver(r, ref, ref.ReceiverPath)
+	}
+	out := rs.callTarget(r, ref, path)
+	out.reads, out.pathWait = path.read, path.wait()
+	return out
+}
+
+// callTarget decides where the call ref goes. path is the fill of its
+// receiver path, which gives the receiver when pass 1 wrote the same
+// form as the type, and when the type that pass 1 wrote names no type.
+func (rs *resolver) callTarget(r goextract.FileResult, ref goextract.UnresolvedRef, path receiverFill) callOutcome {
 	recv := ref.ReceiverType
 	recvWrittenIn := ""
 	argTypes := ref.ArgTypes
 	if hasDeferred(ref) {
-		if !allowDeferred {
-			return callOutcome{deferred: true}
+		argTypes = make([]string, len(ref.ArgTypes))
+		for i, t := range ref.ArgTypes {
+			argTypes[i], _, _ = rs.fillDeferred(r.RelPath, t)
 		}
+	}
+	// onFill decides the call on a receiver that a field or a variable
+	// gives.
+	onFill := func(f receiverFill) callOutcome {
+		out := rs.methodOn(r, ref, f, argTypes)
+		out.filled, out.receiverType = true, f.typ
+		return out
+	}
+	if d, ok := goextract.ReadDeferred(recv); ok && d.Kind != goextract.DeferredCallForm {
+		f := path
+		if recv != ref.ReceiverPath {
+			f = rs.fillReceiver(r, ref, recv)
+		}
+		if !f.ok {
+			return callOutcome{filled: true}
+		}
+		return onFill(f)
+	}
+	if isDeferred(recv) {
 		filled, module, ok := rs.fillDeferred(r.RelPath, recv)
-		if isDeferred(recv) && !ok {
+		if !ok {
 			// The call it depends on did not resolve to one declaration
 			// with a return type: the receiver is unknown, and there is
 			// no name to wait on.
 			return callOutcome{}
 		}
 		recv, recvWrittenIn = filled, module
-		argTypes = make([]string, len(ref.ArgTypes))
-		for i, t := range ref.ArgTypes {
-			argTypes[i], _, _ = rs.fillDeferred(r.RelPath, t)
-		}
 	}
 
 	switch {
@@ -712,12 +908,22 @@ func (rs *resolver) resolveCall(r goextract.FileResult, ref goextract.Unresolved
 			}
 			return rs.choose(r, ref, cands, argTypes, module)
 		}
+		// No type has the name. A variable or a field that the receiver
+		// path read comes first, then a name of the module that the
+		// alias names, and then a path that read nothing.
+		if path.ok && len(path.read) > 0 {
+			return onFill(path)
+		}
+		out := waitOn(module, ref.Name)
 		if ref.PkgAlias != "" && ref.PkgAlias == recv {
 			if mod, ok := r.Imports[ref.PkgAlias]; ok {
-				return rs.choose(r, ref, rs.view.CandidatesIn(mod, ref.Name), argTypes, mod)
+				out = rs.choose(r, ref, rs.view.CandidatesIn(mod, ref.Name), argTypes, mod)
 			}
 		}
-		return waitOn(module, ref.Name)
+		if out.target == "" && out.set == nil && path.ok {
+			return onFill(path)
+		}
+		return out
 	case ref.PkgAlias != "":
 		mod, ok := r.Imports[ref.PkgAlias]
 		if !ok {

@@ -92,6 +92,19 @@ message Node {
   // every other language.
   string c_param_key = 22;
 
+  // declared_type is the type of a field, a variable or a constant as the
+  // source writes it, with its pointer, slice and map marks. For a type
+  // imported under another local name it holds the exported name. Go,
+  // TypeScript, JavaScript and Java set it. It is empty when the
+  // declaration shows no type. The resolver reads it to find the receiver
+  // type of a call through the declaration. No output shows it.
+  string declared_type = 23;
+
+  // declared_type_module is the module key where the head type of
+  // declared_type resolves: the module an import names, or else the
+  // module of the declaring file. It is set when declared_type is set.
+  string declared_type_module = 24;
+
   // Reserved now, before any consumer exists, so a future embedding-vector
   // or community/cluster-assignment field lands at a pre-agreed number
   // instead of colliding with whatever the next organic field would be.

@@ -156,7 +156,15 @@ func wire(v *Version) { v.Deleted = target }
 `,
 	})
 
-	field := g.node(t, file, goextract.KindField, "Deleted", "")
+	var field *schema.Node
+	for _, n := range g.nodes {
+		if n.Kind == goextract.KindField && n.QualifiedName == "Version.Deleted" {
+			field = n
+		}
+	}
+	if field == nil {
+		t.Fatalf("%s: no field node Version.Deleted", file)
+	}
 	refs := func(src *schema.Node) bool {
 		for _, e := range g.edges {
 			if e.Source == src.Id && e.Target == field.Id && e.Kind == goextract.RefKindReferences {

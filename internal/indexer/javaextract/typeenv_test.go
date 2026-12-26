@@ -1,6 +1,7 @@
 package javaextract
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
@@ -113,4 +114,40 @@ func keysOf(m map[string]callRecord) []string {
 		out = append(out, k)
 	}
 	return out
+}
+
+// TestReceiverFormsStayInProportion checks the limits of a receiver: a
+// chain at the step limit has one member form, and a chain past it or a
+// name past the length limit gets no deferred form and no path.
+func TestReceiverFormsStayInProportion(t *testing.T) {
+	chain := func(steps int) string { return "h" + strings.Repeat(".f", steps) }
+	long := strings.Repeat("x", goextract.MaxReceiverFormLen)
+	src := "package p;\n\nclass Holder {}\n\nclass Use {\n  void use(Holder h) {\n" +
+		"    " + chain(goextract.MaxReceiverSteps) + ".atLimit();\n" +
+		"    " + chain(goextract.MaxReceiverSteps+1) + ".pastSteps();\n" +
+		"    h." + long + ".pastLength();\n" +
+		"    " + long + ".longName();\n  }\n}\n"
+	result, err := Extract(newTestParser(t), "p", "p/Use.java", []byte(src))
+	if err != nil {
+		t.Fatalf("Extract: %v", err)
+	}
+	calls := map[string]goextract.UnresolvedRef{}
+	for _, ref := range result.Unresolved {
+		if ref.Kind == goextract.RefKindCalls {
+			calls[ref.Name] = ref
+		}
+	}
+	if ref := calls["atLimit"]; !goextract.IsDeferred(ref.ReceiverType) || ref.ReceiverPath != ref.ReceiverType {
+		t.Errorf("the chain at the limit has the receiver type %.40q and the path %.40q, want one member form for both", ref.ReceiverType, ref.ReceiverPath)
+	}
+	for _, name := range []string{"pastSteps", "pastLength", "longName"} {
+		ref, ok := calls[name]
+		if !ok {
+			t.Errorf("the file has no call of %s", name)
+			continue
+		}
+		if goextract.IsDeferred(ref.ReceiverType) || ref.ReceiverPath != "" {
+			t.Errorf("%s has the receiver type %.40q and the path %.40q, want no deferred form and no path", name, ref.ReceiverType, ref.ReceiverPath)
+		}
+	}
 }

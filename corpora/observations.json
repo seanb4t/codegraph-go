@@ -63,9 +63,9 @@
       "trackedFiles": 2547,
       "status": {
         "backend": "pebble",
-        "edgeCount": 43728,
+        "edgeCount": 46406,
         "edgesByKind": {
-          "calls": 11614,
+          "calls": 12109,
           "contains": 14961,
           "embeds": 155,
           "extends": 131,
@@ -73,7 +73,7 @@
           "imports": 2163,
           "instantiates": 1124,
           "overrides": 25,
-          "references": 11361,
+          "references": 13544,
           "returns": 1096,
           "type_of": 30
         },
@@ -124,9 +124,9 @@
       "trackedFiles": 3317,
       "status": {
         "backend": "pebble",
-        "edgeCount": 223708,
+        "edgeCount": 235020,
         "edgesByKind": {
-          "calls": 91445,
+          "calls": 93055,
           "contains": 72783,
           "embeds": 139,
           "extends": 2553,
@@ -134,7 +134,7 @@
           "imports": 0,
           "instantiates": 6270,
           "overrides": 9847,
-          "references": 20262,
+          "references": 29964,
           "returns": 6693,
           "type_of": 12957
         },

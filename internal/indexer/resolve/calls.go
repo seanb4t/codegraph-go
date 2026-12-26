@@ -13,17 +13,21 @@ import (
 // orders the two lists apart (design D6).
 type CallOutput struct {
 	relPath string
-	// edges and pending are the calls without a deferred type that
-	// resolved and that did not, in reference order.
+	// edges and pending are the calls that need the target of no other
+	// call, those that resolved and those that did not, in reference
+	// order. edges also holds the read of each field and variable of a
+	// receiver, before the edge of its call.
 	edges   []*schema.Edge
 	pending []pendingRef
-	// deferredEdges and deferredPending are the calls with a deferred
-	// type, in end-position order.
+	// deferredEdges and deferredPending are the calls that need the
+	// target of another call, in end-position order. deferredEdges holds
+	// the reads of a receiver the same way.
 	deferredEdges   []*schema.Edge
 	deferredPending []pendingRef
 	resolved        int
 	// unresolved counts the references through the class hierarchy that
-	// did not resolve, and waiting holds the names they wait on.
+	// did not resolve. waiting holds the names they wait on, and the
+	// names that stopped the read of a receiver path.
 	unresolved int
 	waiting    []*schema.UnresolvedName
 }
@@ -49,9 +53,29 @@ func Calls(view symbols.View, h symbols.Hierarchy, r goextract.FileResult) CallO
 	var deferred []goextract.UnresolvedRef
 	resolveOne := func(ref goextract.UnresolvedRef, allowDeferred bool, edges *[]*schema.Edge, pending *[]pendingRef) {
 		o := rs.resolveCall(r, ref, allowDeferred)
-		switch {
-		case o.deferred:
+		if o.deferred {
 			deferred = append(deferred, ref)
+			return
+		}
+		// The call reads each field and variable of its receiver,
+		// whatever its method resolves to.
+		for _, id := range o.reads {
+			*edges = append(*edges, &schema.Edge{
+				Source: ref.FromID, Target: id, Kind: goextract.RefKindReferences,
+				Line: ref.Line, Col: ref.Col, Provenance: "ast",
+				Metadata: map[string]string{goextract.MetaAccess: goextract.AccessRead},
+			})
+			out.resolved++
+		}
+		if o.pathWait != nil {
+			out.waiting = append(out.waiting, o.pathWait)
+		}
+		if o.filled {
+			// The edge records the type that the receiver has, and no
+			// deferred form.
+			ref.ReceiverType = o.receiverType
+		}
+		switch {
 		case o.target != "":
 			*edges = append(*edges, callEdge(ref, o.target, false))
 			rs.recordTarget(r.RelPath, ref, o.target)

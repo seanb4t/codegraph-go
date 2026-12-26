@@ -1,6 +1,7 @@
 package goextract
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 
@@ -38,12 +39,9 @@ func (ex *extractor) structFieldsOf(structType *tree_sitter.Node) *TypeEnv {
 		typ := ""
 		if t := fd.ChildByFieldName("type"); t != nil {
 			typ = t.Utf8Text(ex.src)
-			if t.Kind() == "pointer_type" && t.NamedChildCount() > 0 {
-				t = t.NamedChild(0)
-			}
-			if t.Kind() == "struct_type" {
-				typ = namelessStructType(t)
-				ex.fields[typ] = ex.structFieldsOf(t)
+			if nested := namelessStruct(t); nested != nil {
+				typ = namelessStructType(nested)
+				ex.fields[typ] = ex.structFieldsOf(nested)
 			}
 		}
 		for j := uint(0); j < fd.NamedChildCount(); j++ {
@@ -60,6 +58,25 @@ func (ex *extractor) structFieldsOf(structType *tree_sitter.Node) *TypeEnv {
 // for it.
 const namelessStructPrefix = "#struct@"
 
+// namelessStruct returns the struct type with no name that the type node
+// t is, or that t points to, and nil for each other type. Parentheses
+// around a type change nothing.
+func namelessStruct(t *tree_sitter.Node) *tree_sitter.Node {
+	pointer := false
+	for t != nil && t.NamedChildCount() > 0 {
+		if t.Kind() == "pointer_type" && !pointer {
+			pointer = true
+		} else if t.Kind() != "parenthesized_type" {
+			break
+		}
+		t = t.NamedChild(0)
+	}
+	if t == nil || t.Kind() != "struct_type" {
+		return nil
+	}
+	return t
+}
+
 // namelessStructType is the type of a field whose type is the struct_type
 // n, a struct with no name: a key of extractor.fields, from the byte
 // where n starts.
@@ -69,7 +86,7 @@ func namelessStructType(n *tree_sitter.Node) string {
 
 // IsNamelessStruct reports whether typ is the type of a Go field whose
 // type is a struct with no name (namelessStructType). The type is known,
-// and no node has its name.
+// and no type node has its name: the field owns the fields of the struct.
 func IsNamelessStruct(typ string) bool {
 	return strings.HasPrefix(typ, namelessStructPrefix)
 }
@@ -120,16 +137,42 @@ func rangeTypes(typ string) (first, second string) {
 }
 
 // bodyEnv returns the environment of one function or method body: the
-// receiver, the parameters, and every local declared in the body. A
-// short variable declaration takes the type of its right-hand side when
+// receiver, the type parameters, the parameters, and every local declared
+// in the body. A type parameter is a name with no known type. A short
+// variable declaration takes the type of its right-hand side when
 // exprType knows it.
 func (ex *extractor) bodyEnv(decl *tree_sitter.Node) *TypeEnv {
 	env := NewTypeEnv(nil)
+	if tps := decl.ChildByFieldName("type_parameters"); tps != nil {
+		walkDescendants(tps, func(n *tree_sitter.Node) bool {
+			if n.Kind() != "type_parameter_declaration" {
+				return true
+			}
+			for i := uint(0); i < n.NamedChildCount(); i++ {
+				if c := n.NamedChild(i); c.Kind() == "identifier" {
+					env.Declare(c.Utf8Text(ex.src), "")
+				}
+			}
+			return false
+		})
+	}
 	if recv := decl.ChildByFieldName("receiver"); recv != nil {
 		if pd := FirstNamedChildOfKind(recv, "parameter_declaration"); pd != nil {
 			typ := ""
 			if t := pd.ChildByFieldName("type"); t != nil {
 				typ = t.Utf8Text(ex.src)
+				// The type arguments of the receiver type are the type
+				// parameters of the method.
+				walkDescendants(t, func(n *tree_sitter.Node) bool {
+					if n.Kind() == "type_arguments" {
+						for i := uint(0); i < n.NamedChildCount(); i++ {
+							if c := n.NamedChild(i); c.Kind() == "type_identifier" {
+								env.Declare(c.Utf8Text(ex.src), "")
+							}
+						}
+					}
+					return true
+				})
 			}
 			if name := pd.ChildByFieldName("name"); name != nil {
 				// A Go field is reached through the receiver only, so the
@@ -142,6 +185,7 @@ func (ex *extractor) bodyEnv(decl *tree_sitter.Node) *TypeEnv {
 	for _, p := range params {
 		env.Declare(p.Name, paramBodyType(p))
 	}
+	ex.namedResults(decl, func(name, typ string) { env.Declare(name, typ) })
 	body := decl.ChildByFieldName("body")
 	if body == nil {
 		return env
@@ -187,7 +231,8 @@ func (ex *extractor) bodyEnv(decl *tree_sitter.Node) *TypeEnv {
 			}
 		case "range_clause":
 			left := n.ChildByFieldName("left")
-			if left == nil {
+			// A clause with `=` assigns to names and declares none.
+			if left == nil || !hasToken(n, ":=") {
 				return true
 			}
 			// The right side is read before the variables are declared:
@@ -212,10 +257,84 @@ func (ex *extractor) bodyEnv(decl *tree_sitter.Node) *TypeEnv {
 			for _, p := range params {
 				env.DeclareIn(p.Name, paramBodyType(p), uint32(n.StartByte()), uint32(n.EndByte()))
 			}
+			ex.namedResults(n, func(name, typ string) {
+				env.DeclareIn(name, typ, uint32(n.StartByte()), uint32(n.EndByte()))
+			})
+		case "type_spec", "type_alias":
+			// A value of the type and the type itself have its methods.
+			if name := n.ChildByFieldName("name"); name != nil {
+				env.DeclareIn(name.Utf8Text(ex.src), name.Utf8Text(ex.src), uint32(n.StartByte()), ScopeEnd(n, "go"))
+			}
+		case "const_spec":
+			for i := uint(0); i < n.NamedChildCount(); i++ {
+				if c := n.NamedChild(i); c.Kind() == "identifier" {
+					env.DeclareIn(c.Utf8Text(ex.src), "", uint32(n.EndByte()), ScopeEnd(n, "go"))
+				}
+			}
+		case "type_switch_statement":
+			// The name is visible in each case, after the value that the
+			// switch reads.
+			alias, value := n.ChildByFieldName("alias"), n.ChildByFieldName("value")
+			if alias == nil || value == nil {
+				return true
+			}
+			ex.declareNames(env, alias, uint32(value.EndByte()), uint32(n.EndByte()))
+		case "receive_statement":
+			// Only `:=` declares the names. `case v = <-ch` assigns to
+			// names that exist.
+			left, parent := n.ChildByFieldName("left"), n.Parent()
+			if left == nil || parent == nil || !hasToken(n, ":=") {
+				return true
+			}
+			ex.declareNames(env, left, uint32(n.EndByte()), uint32(parent.EndByte()))
 		}
 		return true
 	})
 	return env
+}
+
+// namedResults calls declare for each named result of the function
+// declaration or literal fn, with its type as written.
+func (ex *extractor) namedResults(fn *tree_sitter.Node, declare func(name, typ string)) {
+	result := fn.ChildByFieldName("result")
+	if result == nil || result.Kind() != "parameter_list" {
+		return
+	}
+	for i := uint(0); i < result.NamedChildCount(); i++ {
+		pd := result.NamedChild(i)
+		if pd.Kind() != "parameter_declaration" {
+			continue
+		}
+		typ := ""
+		if t := pd.ChildByFieldName("type"); t != nil {
+			typ = t.Utf8Text(ex.src)
+		}
+		for j := uint(0); j < pd.NamedChildCount(); j++ {
+			if c := pd.NamedChild(j); c.Kind() == "identifier" {
+				declare(c.Utf8Text(ex.src), typ)
+			}
+		}
+	}
+}
+
+// declareNames records each identifier of the expression list as a local
+// name with no known type, visible from byte at to byte end.
+func (ex *extractor) declareNames(env *TypeEnv, list *tree_sitter.Node, at, end uint32) {
+	for i := uint(0); i < list.NamedChildCount(); i++ {
+		if c := list.NamedChild(i); c.Kind() == "identifier" {
+			env.DeclareIn(c.Utf8Text(ex.src), "", at, end)
+		}
+	}
+}
+
+// hasToken reports whether n has a direct child that is the token kind.
+func hasToken(n *tree_sitter.Node, kind string) bool {
+	for i := uint(0); i < n.ChildCount(); i++ {
+		if c := n.Child(i); !c.IsNamed() && c.Kind() == kind {
+			return true
+		}
+	}
+	return false
 }
 
 // paramBodyType returns the type that the parameter p has inside the body:
@@ -315,6 +434,122 @@ func (ex *extractor) callArgs(env *TypeEnv, args *tree_sitter.Node) CallArgs {
 		ca.Types = append(ca.Types, ex.exprType(env, c))
 	}
 	return ca
+}
+
+// callReceiver classifies the receiver of a call, the operand of its
+// selector: what it names, its static type and its receiver path. Where
+// the fields table of the file does not give the type of a field, the
+// type is a deferred form that pass 2 fills: the member form for a field
+// of a typed value, and the variable form for a name of an imported
+// package or of this package. The path names each field and variable of
+// the receiver, also where the type is known. A bare name that the body
+// does not declare has the path of a variable of the package, and keeps
+// its name as a candidate type. A receiver past MaxReceiverSteps or
+// MaxReceiverFormLen gets the result of receiver and no path. Parentheses
+// around the receiver change nothing.
+func (ex *extractor) callReceiver(env *TypeEnv, operand *tree_sitter.Node) (pkgAlias, receiverType, path string) {
+	if operand == nil {
+		return "", "", ""
+	}
+	for operand.Kind() == "parenthesized_expression" && operand.NamedChildCount() > 0 {
+		operand = operand.NamedChild(0)
+	}
+	// The fields of a selector chain, outermost first, down to its root.
+	var fields []*tree_sitter.Node
+	root := operand
+	for {
+		for root.Kind() == "parenthesized_expression" && root.NamedChildCount() > 0 {
+			root = root.NamedChild(0)
+		}
+		if root.Kind() != "selector_expression" {
+			break
+		}
+		inner, field := root.ChildByFieldName("operand"), root.ChildByFieldName("field")
+		if inner == nil || field == nil {
+			break
+		}
+		fields = append(fields, field)
+		root = inner
+	}
+	// plain is the result for a receiver that is past the limits of a
+	// deferred form.
+	plain := func() (string, string, string) {
+		pkgAlias, receiverType := ex.receiver(env, operand)
+		return pkgAlias, receiverType, ""
+	}
+	if len(fields) > MaxReceiverSteps {
+		return plain()
+	}
+
+	typ := ""
+	if root.Kind() == "identifier" {
+		name := root.Utf8Text(ex.src)
+		declaredType, declared := env.LookupAt(name, uint32(root.StartByte()))
+		_, imported := ex.result.Imports[name]
+		switch {
+		case declared:
+			typ = declaredType
+		case imported && len(fields) > 0:
+			// A name of the imported package.
+			last := len(fields) - 1
+			path = DeferredVar(name, fields[last].Utf8Text(ex.src))
+			typ, fields = path, fields[:last]
+		case !imported:
+			path = DeferredVar("", name)
+		}
+	} else {
+		typ = ex.exprType(env, root)
+	}
+	for _, field := range slices.Backward(fields) {
+		name := field.Utf8Text(ex.src)
+		switch {
+		case typ != "":
+			owner := path
+			if owner == "" {
+				owner = typ
+			}
+			path = ""
+			if !IsNamelessStruct(owner) {
+				path = DeferredMember(owner, name)
+			}
+			tableType, inTable := "", false
+			if !IsDeferred(typ) {
+				if table := ex.fields[structName(typ)]; table != nil {
+					tableType, inTable = table.Lookup(name)
+				}
+			}
+			switch {
+			case inTable:
+				typ = tableType
+			case IsNamelessStruct(typ):
+				// The file holds each field of a struct with no name, so
+				// the field has no type. A later step takes its type
+				// from the path.
+				typ = ""
+			default:
+				typ = DeferredMember(typ, name)
+			}
+		case path != "":
+			path = DeferredMember(path, name)
+			typ = path
+		}
+		if !ReceiverFormFits(typ, path) {
+			return plain()
+		}
+	}
+	if !ReceiverFormFits(typ, path) {
+		return plain()
+	}
+
+	switch {
+	case operand.Kind() == "identifier":
+		pkgAlias, receiverType = ReceiverAt(env, ex.result.Imports, operand.Utf8Text(ex.src), uint32(operand.StartByte()))
+	case typ != "":
+		receiverType = typ
+	default:
+		pkgAlias = UnknownAlias(operand.Kind())
+	}
+	return pkgAlias, receiverType, path
 }
 
 // receiver classifies the operand of a selector: what it names and its

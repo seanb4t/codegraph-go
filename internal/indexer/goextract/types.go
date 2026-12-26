@@ -204,7 +204,9 @@ type UnresolvedRef struct {
 	// it. ArgTypes has one entry per argument, "" for an unknown type. A
 	// type that is the return type of another call in the same body is
 	// deferred: it is DeferredTypePrefix plus the "line:col" where that
-	// call ends, and pass 2 fills it (D17). ArgLabels are the argument
+	// call ends, and pass 2 fills it (D17). ReceiverType can also be a
+	// DeferredMember or a DeferredVar form, for a receiver whose type a
+	// field or a variable gives. ArgLabels are the argument
 	// labels or keyword-argument names, one per argument, "" for an
 	// unlabeled one; empty when no argument is labeled.
 	ReceiverType string
@@ -212,6 +214,16 @@ type UnresolvedRef struct {
 	HasSpread    bool
 	ArgTypes     []string
 	ArgLabels    []string
+
+	// ReceiverPath is the receiver expression of a RefKindCalls ref as
+	// the fields and the variables that it names: a DeferredMember or a
+	// DeferredVar form, also where ReceiverType holds the type that a
+	// table of the file gives. It is "" for a receiver that names no
+	// field and no variable, for a local or a parameter, and for a
+	// receiver past the limits of a deferred form. Pass 2 reads each node that it names, for
+	// the references edges of the call, and for the type of a receiver
+	// whose ReceiverType names no type.
+	ReceiverPath string
 
 	// Access is the role of a RefKindReferences ref that reads or writes
 	// a data symbol: AccessRead, AccessWrite or AccessReadWrite. It is ""

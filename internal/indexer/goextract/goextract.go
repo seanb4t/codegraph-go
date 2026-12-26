@@ -194,7 +194,7 @@ func (ex *extractor) emitTypeSpec(spec *tree_sitter.Node) {
 	case KindStruct:
 		if typeNode != nil {
 			ex.collectStructEmbeds(id, typeNode)
-			ex.emitStructFields(id, name, typeNode)
+			ex.emitStructFields(id, name, typeNode, 0)
 			if _, ok := ex.fields[name]; !ok {
 				ex.fields[name] = ex.structFieldsOf(typeNode)
 			}
@@ -249,11 +249,23 @@ func (ex *extractor) collectStructEmbeds(structID string, structType *tree_sitte
 	}
 }
 
+// maxNestedFieldDepth is how many structs with no name deep
+// emitStructFields writes field nodes. A qualified name grows with each
+// level, so the limit bounds the length of a name. It does not bound the
+// count of the fields of one level.
+const maxNestedFieldDepth = 32
+
 // emitStructFields emits a field node for each explicitly named field of
-// a struct_type, owned by the struct through a contains edge. An embedded
-// field has no field_identifier, so it stays an embeds reference only, and
-// the blank identifier declares nothing.
-func (ex *extractor) emitStructFields(structID, structName string, structType *tree_sitter.Node) {
+// a struct_type, owned through a contains edge by ownerID, the struct or
+// the field whose type the struct is. An embedded field has no
+// field_identifier, so it stays an embeds reference only, and the blank
+// identifier declares nothing. A field whose type is a struct with no
+// name, or a pointer to one, records no type and owns the fields of that
+// struct. When one declaration gives that struct to several names, the
+// first name owns its fields, so each struct is walked one time. depth
+// counts the structs with no name from the declaration down to
+// structType, which counts too when it has no name.
+func (ex *extractor) emitStructFields(ownerID, ownerName string, structType *tree_sitter.Node, depth int) {
 	list := FirstNamedChildOfKind(structType, "field_declaration_list")
 	if list == nil {
 		return
@@ -262,6 +274,12 @@ func (ex *extractor) emitStructFields(structID, structName string, structType *t
 		fd := list.NamedChild(i)
 		if fd.Kind() != "field_declaration" {
 			continue
+		}
+		typeNode := fd.ChildByFieldName("type")
+		nested := namelessStruct(typeNode)
+		declaredType, declaredModule := "", ""
+		if nested == nil {
+			declaredType, declaredModule = ex.declaredType(typeNode)
 		}
 		for j := uint(0); j < fd.NamedChildCount(); j++ {
 			c := fd.NamedChild(j)
@@ -272,7 +290,7 @@ func (ex *extractor) emitStructFields(structID, structName string, structType *t
 			if name == "_" {
 				continue
 			}
-			qualifiedName := structName + "." + name
+			qualifiedName := ownerName + "." + name
 			id := ex.alloc.Declare(KindField, qualifiedName, "", c.StartByte())
 			start, end := fd.StartPosition(), fd.EndPosition()
 			ex.result.Nodes = append(ex.result.Nodes, ExtractedNode{Node: &schema.Node{
@@ -288,10 +306,17 @@ func (ex *extractor) emitStructFields(structID, structName string, structType *t
 				EndCol:        int32(end.Column),
 				Visibility:    visibilityFor(name),
 				IsExported:    isExported(name),
+
+				DeclaredType:       declaredType,
+				DeclaredTypeModule: declaredModule,
 			}})
 			ex.result.IntraEdges = append(ex.result.IntraEdges, IntraEdge{Edge: &schema.Edge{
-				Source: structID, Target: id, Kind: RefKindContains, Provenance: "ast",
+				Source: ownerID, Target: id, Kind: RefKindContains, Provenance: "ast",
 			}})
+			if nested != nil && depth < maxNestedFieldDepth {
+				ex.emitStructFields(id, qualifiedName, nested, depth+1)
+				nested = nil
+			}
 		}
 	}
 }
@@ -501,9 +526,10 @@ func (ex *extractor) emitConstVarSpec(kind string, spec *tree_sitter.Node) {
 	// no "field" node at all (the pre-existing ratified skip named at
 	// this package's KindFile-block doc comment), so a field has no
 	// FromID to anchor a type_of ref on.
+	written := spec.ChildByFieldName("type")
 	var typeNode *tree_sitter.Node
 	if kind == KindVariable {
-		typeNode = spec.ChildByFieldName("type")
+		typeNode = written
 	}
 	var values []*tree_sitter.Node
 	if v := spec.ChildByFieldName("value"); v != nil {
@@ -515,6 +541,7 @@ func (ex *extractor) emitConstVarSpec(kind string, spec *tree_sitter.Node) {
 	for k := uint(0); k < spec.NamedChildCount() && spec.NamedChild(k).Kind() == "identifier"; k++ {
 		names++
 	}
+	writtenType, writtenModule := ex.declaredType(written)
 	for k := uint(0); k < spec.NamedChildCount(); k++ {
 		c := spec.NamedChild(k)
 		if c.Kind() != "identifier" {
@@ -527,6 +554,14 @@ func (ex *extractor) emitConstVarSpec(kind string, spec *tree_sitter.Node) {
 		name := c.Utf8Text(ex.src)
 		if name == "_" {
 			continue
+		}
+		// A name records the written type of its spec, or else the type
+		// that its own initializer shows.
+		declaredType, declaredModule := writtenType, writtenModule
+		if written == nil && len(values) == names {
+			if typ, t := ex.initializerType(values[k]); t != nil {
+				declaredType, declaredModule = ex.recordedType(typ, t)
+			}
 		}
 		id := ex.alloc.Declare(kind, name, "", c.StartByte())
 		ex.result.Nodes = append(ex.result.Nodes, ExtractedNode{Node: &schema.Node{
@@ -542,6 +577,9 @@ func (ex *extractor) emitConstVarSpec(kind string, spec *tree_sitter.Node) {
 			EndCol:        int32(end.Column),
 			Visibility:    visibilityFor(name),
 			IsExported:    isExported(name),
+
+			DeclaredType:       declaredType,
+			DeclaredTypeModule: declaredModule,
 		}})
 		ex.result.IntraEdges = append(ex.result.IntraEdges, IntraEdge{Edge: &schema.Edge{
 			Source: ex.fileID, Target: id, Kind: "contains", Provenance: "ast",
@@ -888,10 +926,10 @@ func (ex *extractor) recordCall(fromID string, call *tree_sitter.Node) {
 		if field == nil {
 			return
 		}
-		pkgAlias, receiverType := ex.receiver(ex.env, operand)
+		pkgAlias, receiverType, path := ex.callReceiver(ex.env, operand)
 		ex.result.Unresolved = append(ex.result.Unresolved, UnresolvedRef{
 			FromID: fromID, Name: field.Utf8Text(ex.src), PkgAlias: pkgAlias, Kind: RefKindCalls, Line: line, Col: col, EndLine: EndLine(call), EndCol: EndCol(call),
-			ReceiverType: receiverType, ArgCount: args.Count(), HasSpread: args.Spread, ArgTypes: args.Types,
+			ReceiverType: receiverType, ReceiverPath: path, ArgCount: args.Count(), HasSpread: args.Spread, ArgTypes: args.Types,
 		})
 	}
 }

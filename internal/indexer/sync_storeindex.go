@@ -25,12 +25,13 @@ type storeIndex struct {
 	// data are the stored data symbols.
 	data []dataNode
 	// types maps a name to the ids of the types of that name in the
-	// languages whose classes inherit members.
+	// languages of resolve.TracksOwners.
 	types map[string][]string
 	// binding are the stored binding edges.
 	binding []*schema.Edge
 	// readers maps a data symbol id to the paths of the files that refer
-	// to it, one entry per references edge.
+	// to it, one entry per references edge. It also maps the id of a type
+	// to the files that read it as an embedded struct of a receiver.
 	readers map[string][]string
 	// supers maps a type id to the targets of its embeds, extends and
 	// implements edges. An implements edge that the sync synthesizes from
@@ -39,8 +40,12 @@ type storeIndex struct {
 	supers map[string][]string
 	// subs is the reverse of supers.
 	subs map[string][]string
-	// members maps a type id to the ids of the fields it contains.
+	// members maps the id of a type, or of a Go field whose type is a
+	// struct with no name, to the ids of the fields it contains.
 	members map[string][]string
+	// typed maps the name of a type to the ids of the data symbols whose
+	// recorded type names it.
+	typed map[string][]string
 	// fieldName maps a field id to the name of the field.
 	fieldName map[string]string
 	// modules maps a path to its module key.
@@ -100,6 +105,7 @@ func (x *storeIndex) load() error {
 	x.supers = make(map[string][]string)
 	x.subs = make(map[string][]string)
 	x.members = make(map[string][]string)
+	x.typed = make(map[string][]string)
 	x.fieldName = make(map[string]string)
 	x.includers = make(map[string][]string)
 	x.modules = make(map[string]string)
@@ -138,9 +144,12 @@ func (x *storeIndex) load() error {
 			if n.Kind == goextract.KindField {
 				x.fieldName[n.Id] = n.Name
 			}
+			if name := resolve.RecordedTypeName(n.DeclaredType); name != "" {
+				x.typed[name] = append(x.typed[name], n.Id)
+			}
 		case symbols.IsTypeKind(n.Kind):
 			x.className[n.Id] = n.Name
-			if resolve.InheritsMembers(n.Language) {
+			if resolve.TracksOwners(n.Language) {
 				x.types[n.Name] = append(x.types[n.Name], n.Id)
 			}
 		case n.Kind == goextract.KindMethod, n.Kind == goextract.KindOverloadSet:
@@ -199,7 +208,7 @@ func (x *storeIndex) load() error {
 			if resolve.IsBindingEdge(e) {
 				x.binding = append(x.binding, e)
 			}
-			if isDataID(e.Target) {
+			if isDataID(e.Target) || readsEmbedded(e) {
 				x.readers[e.Target] = append(x.readers[e.Target], x.pathOf[e.Source])
 			}
 		}
@@ -230,4 +239,10 @@ func (x *storeIndex) load() error {
 	}
 	x.loaded = true
 	return nil
+}
+
+// readsEmbedded reports whether the references edge e is the read of a
+// type that a step of a receiver names as an embedded struct.
+func readsEmbedded(e *schema.Edge) bool {
+	return e.GetMetadata()[goextract.MetaAccess] == goextract.AccessRead && symbols.IsTypeKind(nodeid.KindOf(e.Target))
 }

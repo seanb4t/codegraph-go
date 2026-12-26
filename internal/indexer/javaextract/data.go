@@ -33,8 +33,7 @@ func (ex *extractor) emitFields(typeID, typeName string, body *tree_sitter.Node,
 			id := ex.emitField(typeID, typeName, nameNode.Utf8Text(ex.src), vis, fd, nameNode)
 			ex.emitNamedTypeRef(id, fd.ChildByFieldName("type"), goextract.RefKindTypeOf)
 			if value := d.ChildByFieldName("value"); value != nil {
-				ex.env = goextract.NewTypeEnv(fields)
-				ex.env.Declare("this", typeName)
+				ex.env = ex.initializerEnv(fields, typeName, value)
 				ex.fields, ex.owner = fields, typeName
 				ex.captureInitializer(id, value)
 				ex.env, ex.fields, ex.owner = nil, nil, ""
@@ -48,6 +47,7 @@ func (ex *extractor) emitFields(typeID, typeName string, body *tree_sitter.Node,
 func (ex *extractor) emitField(typeID, typeName, name, vis string, fd, nameNode *tree_sitter.Node) string {
 	qualifiedName := typeName + "." + name
 	id := ex.alloc.Declare(goextract.KindField, qualifiedName, "", nameNode.StartByte())
+	declaredType, declaredModule := ex.declaredType(fd.ChildByFieldName("type"))
 	start, end := fd.StartPosition(), fd.EndPosition()
 	ex.result.Nodes = append(ex.result.Nodes, goextract.ExtractedNode{Node: &schema.Node{
 		Id:            id,
@@ -62,6 +62,9 @@ func (ex *extractor) emitField(typeID, typeName, name, vis string, fd, nameNode 
 		EndCol:        int32(end.Column),
 		Visibility:    vis,
 		IsExported:    vis == "public",
+
+		DeclaredType:       declaredType,
+		DeclaredTypeModule: declaredModule,
 	}})
 	ex.result.IntraEdges = append(ex.result.IntraEdges, goextract.IntraEdge{Edge: &schema.Edge{
 		Source: typeID, Target: id, Kind: goextract.RefKindContains, Provenance: "ast",

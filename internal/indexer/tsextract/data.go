@@ -81,6 +81,12 @@ func (ex *extractor) emitDataNode(kind string, decl, d, nameNode *tree_sitter.No
 	}
 	id := ex.alloc.Declare(kind, name, "", at)
 	exported := ex.exported(decl, name)
+	// A name that a destructuring pattern binds takes one part of the
+	// value, so the type of the declarator is not its type.
+	declaredType, declaredModule := "", ""
+	if n := d.ChildByFieldName("name"); n != nil && n.Kind() == "identifier" {
+		declaredType, declaredModule = ex.declaredType(d)
+	}
 	start, end := d.StartPosition(), d.EndPosition()
 	ex.result.Nodes = append(ex.result.Nodes, goextract.ExtractedNode{Node: &schema.Node{
 		Id:            id,
@@ -95,6 +101,9 @@ func (ex *extractor) emitDataNode(kind string, decl, d, nameNode *tree_sitter.No
 		EndCol:        int32(end.Column),
 		Visibility:    visibilityFor(exported),
 		IsExported:    exported,
+
+		DeclaredType:       declaredType,
+		DeclaredTypeModule: declaredModule,
 	}})
 	ex.result.IntraEdges = append(ex.result.IntraEdges, goextract.IntraEdge{Edge: &schema.Edge{
 		Source: ex.fileID, Target: id, Kind: "contains", Provenance: "ast",
@@ -155,6 +164,7 @@ func (ex *extractor) emitField(typeID, typeName string, fields *goextract.TypeEn
 	if nameNode.Kind() == "private_property_identifier" {
 		vis = "private"
 	}
+	declaredType, declaredModule := ex.declaredType(fd)
 	start, end := fd.StartPosition(), fd.EndPosition()
 	ex.result.Nodes = append(ex.result.Nodes, goextract.ExtractedNode{Node: &schema.Node{
 		Id:            id,
@@ -169,6 +179,9 @@ func (ex *extractor) emitField(typeID, typeName string, fields *goextract.TypeEn
 		EndCol:        int32(end.Column),
 		Visibility:    vis,
 		IsExported:    vis == "public",
+
+		DeclaredType:       declaredType,
+		DeclaredTypeModule: declaredModule,
 	}})
 	ex.result.IntraEdges = append(ex.result.IntraEdges, goextract.IntraEdge{Edge: &schema.Edge{
 		Source: typeID, Target: id, Kind: goextract.RefKindContains, Provenance: "ast",
@@ -177,7 +190,7 @@ func (ex *extractor) emitField(typeID, typeName string, fields *goextract.TypeEn
 		ex.emitNamedTypeRef(id, t, goextract.RefKindTypeOf)
 	}
 	if value := fd.ChildByFieldName("value"); value != nil {
-		ex.env = ex.bodyEnv(fields, typeName, fd, nil)
+		ex.env = ex.bodyEnv(fields, typeName, fd, value)
 		ex.captureInitializer(id, value, true)
 		ex.env = nil
 	}

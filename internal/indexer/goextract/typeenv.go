@@ -2,6 +2,8 @@ package goextract
 
 import (
 	"fmt"
+	"strconv"
+	"strings"
 
 	tree_sitter "github.com/tree-sitter/go-tree-sitter"
 )
@@ -16,6 +18,10 @@ import (
 type TypeEnv struct {
 	parent *TypeEnv
 	names  map[string][]binding
+	// members marks the environment of the members of a type in a
+	// language where a bare name never names a member. A lookup from a
+	// scope below passes over it, and LookupAbove reads it.
+	members bool
 }
 
 // binding is one declaration of a name: its type, the byte where the
@@ -34,6 +40,14 @@ const WholeBody = ^uint32(0)
 // parent. parent can be nil.
 func NewTypeEnv(parent *TypeEnv) *TypeEnv {
 	return &TypeEnv{parent: parent, names: make(map[string][]binding)}
+}
+
+// NewMemberEnv returns an empty environment for the members of a type
+// that code reaches only through the receiver word, as `this.f` in
+// TypeScript. Lookup and LookupAt from a scope below do not see its
+// names.
+func NewMemberEnv() *TypeEnv {
+	return &TypeEnv{names: make(map[string][]binding), members: true}
 }
 
 // Declare records name with its type as written, or "" for none, visible
@@ -68,7 +82,7 @@ func (e *TypeEnv) DeclareIn(name, typ string, at, end uint32) {
 func (e *TypeEnv) Lookup(name string) (string, bool) {
 	for env := e; env != nil; env = env.parent {
 		bs, ok := env.names[name]
-		if !ok {
+		if !ok || (env.members && env != e) {
 			continue
 		}
 		typ := bs[0].typ
@@ -82,12 +96,27 @@ func (e *TypeEnv) Lookup(name string) (string, bool) {
 	return "", false
 }
 
+// LookupAbove is Lookup from the scope around the nearest scope that
+// declares anchor. With the anchor `this`, it finds a field of the class
+// and no parameter or local of a method body.
+func (e *TypeEnv) LookupAbove(anchor, name string) (string, bool) {
+	for env := e; env != nil; env = env.parent {
+		if _, ok := env.names[anchor]; ok {
+			return env.parent.Lookup(name)
+		}
+	}
+	return "", false
+}
+
 // LookupAt returns the type of the declaration of name that the position
 // pos can see: the latest one whose scope holds pos. A local declared
 // after pos, or in another block, is not visible, so an import alias
 // that a later local shadows still names the import there.
 func (e *TypeEnv) LookupAt(name string, pos uint32) (string, bool) {
 	for env := e; env != nil; env = env.parent {
+		if env.members && env != e {
+			continue
+		}
 		var best *binding
 		for i := range env.names[name] {
 			b := &env.names[name][i]
@@ -120,6 +149,113 @@ func (e *TypeEnv) DeclaredAt(name string, pos uint32) bool {
 // it from the return type of the call at n's position (D17).
 func DeferredType(n *tree_sitter.Node) string {
 	return fmt.Sprintf("%s%d:%d", DeferredTypePrefix, EndLine(n), EndCol(n))
+}
+
+// The prefixes of the deferred types that name a declaration. No Go and
+// no TypeScript type as written starts with one. A Java type can start
+// with an annotation of such a name, and the fill of pass 2 then finds no
+// declaration for it.
+const (
+	deferredMemberPrefix = "@member "
+	deferredVarPrefix    = "@var "
+)
+
+// The limits of the deferred forms of one receiver. A receiver with more
+// steps, or with a longer form, gets no member form and no variable form:
+// its type is the type that the tables of the file give, and it has no
+// path. So the forms of a file stay in proportion to its size.
+const (
+	MaxReceiverSteps   = 32
+	MaxReceiverFormLen = 512
+)
+
+// MaxRecordedTypeLen is the limit of the type text that a data node
+// records. A node whose type is longer records no type, so the recorded
+// types of a file stay in proportion to its size.
+const MaxRecordedTypeLen = 512
+
+// ReceiverFormFits reports whether a receiver type and a receiver path
+// are within MaxReceiverFormLen.
+func ReceiverFormFits(typ, path string) bool {
+	return len(typ) <= MaxReceiverFormLen && len(path) <= MaxReceiverFormLen
+}
+
+// DeferredMember is the type of the field name of the type owner: pass 2
+// fills it from the type that the field node records. owner is a type as
+// written or a deferred type of any form.
+func DeferredMember(owner, name string) string {
+	return deferredMemberPrefix + name + " " + owner
+}
+
+// DeferredVar is the type that name gives in the module that alias names
+// in the file, or in the module of the file for an empty alias: pass 2
+// reads the name as a type first and as a variable second.
+func DeferredVar(alias, name string) string {
+	return deferredVarPrefix + alias + ":" + name
+}
+
+// DeferredKind tells the forms of a deferred type apart.
+type DeferredKind uint8
+
+const (
+	// DeferredCallForm is the return type of a call (DeferredType).
+	DeferredCallForm DeferredKind = iota + 1
+	// DeferredMemberForm is the type of a field of a type (DeferredMember).
+	DeferredMemberForm
+	// DeferredVarForm is the type that a name gives (DeferredVar).
+	DeferredVarForm
+)
+
+// Deferred is a deferred type read back to its parts. A call form has
+// Line and Col, where the call ends. A member form has Owner and Name. A
+// variable form has Alias and Name.
+type Deferred struct {
+	Kind        DeferredKind
+	Line, Col   int32
+	Owner, Name string
+	Alias       string
+}
+
+// IsDeferred reports whether typ is a deferred type of any form.
+func IsDeferred(typ string) bool {
+	return strings.HasPrefix(typ, DeferredTypePrefix) ||
+		strings.HasPrefix(typ, deferredMemberPrefix) || strings.HasPrefix(typ, deferredVarPrefix)
+}
+
+// ReadDeferred reads a deferred type back to its parts. It returns false
+// for a type that is no deferred form, and for text that DeferredType,
+// DeferredMember and DeferredVar do not write, such as a position with a
+// sign or a leading zero.
+func ReadDeferred(typ string) (Deferred, bool) {
+	if rest, ok := strings.CutPrefix(typ, deferredMemberPrefix); ok {
+		name, owner, ok := strings.Cut(rest, " ")
+		if !ok || name == "" || owner == "" {
+			return Deferred{}, false
+		}
+		return Deferred{Kind: DeferredMemberForm, Owner: owner, Name: name}, true
+	}
+	if rest, ok := strings.CutPrefix(typ, deferredVarPrefix); ok {
+		alias, name, ok := strings.Cut(rest, ":")
+		if !ok || name == "" {
+			return Deferred{}, false
+		}
+		return Deferred{Kind: DeferredVarForm, Alias: alias, Name: name}, true
+	}
+	pos, ok := strings.CutPrefix(typ, DeferredTypePrefix)
+	if !ok {
+		return Deferred{}, false
+	}
+	lineText, colText, ok := strings.Cut(pos, ":")
+	if !ok {
+		return Deferred{}, false
+	}
+	line, lineErr := strconv.ParseInt(lineText, 10, 32)
+	col, colErr := strconv.ParseInt(colText, 10, 32)
+	if lineErr != nil || colErr != nil || line < 0 || col < 0 ||
+		strconv.FormatInt(line, 10) != lineText || strconv.FormatInt(col, 10) != colText {
+		return Deferred{}, false
+	}
+	return Deferred{Kind: DeferredCallForm, Line: int32(line), Col: int32(col)}, true
 }
 
 // EndLine is the 1-based line where n ends.
