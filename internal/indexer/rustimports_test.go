@@ -186,6 +186,10 @@ func TestRustPathCalls(t *testing.T) {
 			"src/type.rs": utilHelper,
 			"src/lib.rs":  "mod r#type;\nfn run() { r#type::helper(); }\nfn other() { crate::r#type::helper(); }\n",
 		}), map[string][]string{"src/lib.rs:run": {"src/type.rs:helper"}, "src/lib.rs:other": {"src/type.rs:helper"}}},
+		{"a type with a raw name", inLib(map[string]string{
+			"src/text.rs": "pub struct r#type;\nimpl r#type { pub fn make() {} }\n",
+			"src/lib.rs":  "use crate::text::r#type;\nfn run() { r#type::make(); }\nfn other() { crate::text::r#type::make(); }\n",
+		}), map[string][]string{"src/lib.rs:run": {"src/text.rs:r#type.make"}, "src/lib.rs:other": {"src/text.rs:r#type.make"}}},
 		{"a type with the name of the crate", inLib(map[string]string{
 			"src/lib.rs": "struct mylib;\nimpl mylib { fn new() {} }\nfn run() { crate::new(); }\nfn other() { mylib::new(); }\n",
 		}), map[string][]string{"src/lib.rs:other": {"src/lib.rs:mylib.new"}}},
@@ -220,6 +224,7 @@ func TestRustImportedTypes(t *testing.T) {
 			"src/page.rs":  "use crate::other::Other;\nuse crate::text::Line;\npub struct Page { line: Line }\nimpl Page { pub fn show(&self, line: &Other) { self.line.width(); } }\n",
 		}), map[string][]string{"src/page.rs:Page.show": {"src/text.rs:Line.width"}}},
 		{"a field of a parameter", withText("use crate::text::Line;\npub struct Page { line: Line }\nfn show(p: &Page) { p.line.width(); }\n"), showWidth},
+		{"a field of a value of the type Self", withText("use crate::text::Line;\npub struct Page { line: Line }\nimpl Page { fn show(&self, other: &Self) { other.line.width(); } }\n"), map[string][]string{"src/lib.rs:Page.show": {"src/text.rs:Line.width"}}},
 		{"a parameter of a nested function", withText("use crate::text::Line;\nfn show() { fn inner(l: &Line) { l.width(); } }\n"), showWidth},
 		{"a parameter with a named lifetime", withText("use crate::text::Line;\nfn show<'a>(l: &'a Line) { l.width(); }\nfn edit<'a>(l: &'a mut Line) { l.width(); }\n"),
 			map[string][]string{"src/lib.rs:show": {"src/text.rs:Line.width"}, "src/lib.rs:edit": {"src/text.rs:Line.width"}}},
@@ -233,6 +238,9 @@ func TestRustImportedTypes(t *testing.T) {
 			"src/shape.rs":  "pub trait Area {}\n",
 			"src/square.rs": "use crate::shape::Area;\npub struct Square;\nimpl Area for Square {}\n",
 		}), map[string][]string{"src/square.rs:Square": {"src/shape.rs:Area"}}},
+		{"an impl block for a type outside the repository", inLib(map[string]string{
+			"src/lib.rs": "trait Report {}\npub struct Error;\npub struct Fault;\nimpl Report for std::io::Error {}\nimpl Report for Fault {}\n",
+		}), map[string][]string{"src/lib.rs:Fault": {"src/lib.rs:Report"}}},
 	})
 }
 
@@ -327,6 +335,11 @@ func TestRustImportsNotFollowed(t *testing.T) {
 		}), map[string][]string{"src/lib.rs:other": {"src/util.rs:helper"}, "src/lib.rs:third": {"src/lib.rs:helper"}}},
 		{"a body import with the name of a crate", core("fn run() { use crate::fake::printer; printer::trim(); }\n"), coreOther},
 		{"an inline module with the name of a crate", core("mod printer { pub fn trim() {} }\nfn run() { printer::trim(); }\n"), coreOther},
+		{"a module of an inline module with the name of a crate", core("mod inner { pub mod printer { pub fn trim() {} } }\nuse inner::printer;\nfn run() { printer::trim(); }\n"), coreOther},
+		{"a crate of a function body with the name of a crate", core("fn run() { extern crate outside as printer; printer::trim(); }\n"), coreOther},
+		{"a method of a type outside the repository", inLib(map[string]string{
+			"src/lib.rs": "pub struct Error;\nimpl Error { pub fn kind(&self) {} }\nfn kind() {}\ntrait Report { fn report(&self); }\nimpl Report for std::io::Error { fn report(&self) { self.kind(); } }\nfn other(e: &Error) { e.kind(); e.report(); }\n",
+		}), map[string][]string{"src/lib.rs:other": {"src/lib.rs:Error.kind"}}},
 		{"a return type from outside the repository", inLib(map[string]string{
 			"src/a.rs": "use std::io::Error;\npub fn make() -> Error { todo!() }\n",
 			"src/b.rs": "use crate::a::make;\npub struct Error;\nimpl Error { pub fn code(&self) {} }\nfn show() { make().code(); }\nfn other(e: &Error) { e.code(); }\n",

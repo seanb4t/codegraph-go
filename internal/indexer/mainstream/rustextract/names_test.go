@@ -1,6 +1,7 @@
 package rustextract
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
@@ -42,7 +43,8 @@ func TestRustNames(t *testing.T) {
 		{"extern crate", "k::m", "extern crate a;", slots{"a": "a"}, slots{}},
 		{"extern crate with as", "k::m", "extern crate a as b; use b::c;", slots{"b": "a"}, slots{"c": "a::c"}},
 		{"a child module", "k::m", "mod x;", slots{"x": "k::m::x"}, slots{}},
-		{"an inline module", "k::m", "mod x { pub fn f() {} } use x::f; use a::b;", slots{"x": ""}, slots{"b": "a::b"}},
+		{"an inline module", "k::m", "mod x { pub fn f() {} } use x::f; use a::b;", slots{"x": "", "f": ""}, slots{"b": "a::b"}},
+		{"a module through an inline one", "k::m", "mod x { pub mod a { } } use x::a; use a::b;", slots{"x": "", "a": "", "b": ""}, slots{}},
 		{"a module and its function", "k::m", "use a::parse::{self, parse};", slots{"parse": "a::parse"}, slots{"parse": "a::parse::parse"}},
 		{"a child module and its function", "k", "mod walk; pub use walk::walk;", slots{"walk": "k::walk"}, slots{"walk": "k::walk::walk"}},
 		{"a child module after the use", "k", "use walk::go; mod walk;", slots{"walk": "k::walk"}, slots{"go": "k::walk::go"}},
@@ -51,7 +53,7 @@ func TestRustNames(t *testing.T) {
 		{"self", "k::m", "use self::a::b;", slots{}, slots{"b": "k::m::a::b"}},
 		{"super", "k::m::n", "use super::a;", slots{}, slots{"a": "k::m::a"}},
 		{"super twice", "k::m::n", "use super::super::a;", slots{}, slots{"a": "k::a"}},
-		{"super in a root file", "k", "use super::a; use super::b::{self}; use a::c;", slots{}, slots{"c": "a::c"}},
+		{"super in a root file", "k", "use super::a; use super::b::{self}; use d::c;", slots{"a": "", "b": ""}, slots{"c": "d::c"}},
 		{"a path from the crate list", "k::m", "mod a; use ::a::b;", slots{"a": "k::m::a"}, slots{"b": "a::b"}},
 		{"a first name of another use", "k::m", "use crate::a; use a::b;", slots{}, slots{"a": "k::a", "b": "a::b"}},
 	} {
@@ -146,8 +148,11 @@ func TestRustReferencePaths(t *testing.T) {
 		{"more super than names", "fn f() { super::super::target(); }", ref{unknown("scoped_identifier"), "", "target"}},
 		{"the name of a crate", "fn f() { a::b::target(); }", ref{"a::b", "a::b", "target"}},
 		{"a crate in place of a module of that name", "mod a; fn f() { ::a::target(); }", ref{"a", "a", "target"}},
-		{"a raw module", "mod r#type; fn f() { r#type::target(); }", ref{"k::m::type", "k::m::type", "target"}},
+		{"a raw module", "mod r#type; fn f() { r#type::target(); }", ref{"k::m::type", "k::m::r#type", "target"}},
 		{"a raw module in a path", "fn f() { crate::r#type::B::target(); }", ref{"k::type::B", "k::type::B", "target"}},
+		{"a raw type of a module", "use a::r#type; fn f() { r#type::target(); }", ref{"a::type", "a::r#type", "target"}},
+		{"a crate of the body", "fn f() { extern crate a as b; b::target(); }", ref{unknown("identifier"), "", "target"}},
+		{"a module through an inline one", "mod x { pub mod a { } } use x::a; fn f() { a::target(); }", ref{unknown("identifier"), "", "target"}},
 		{"another name for the crate of the file", "extern crate self as c; fn f() { c::b::target(); }", ref{"k::b", "k::b", "target"}},
 		{"a variable with the name of the module", "mod b; fn f() { let b = b::target(); }", ref{"k::m::b", "k::m::b", "target"}},
 		{"a module of a body import", "fn f() { use a::b; b::target(); }", ref{unknown("identifier"), "", "target"}},
@@ -178,6 +183,11 @@ func TestRustReferencePaths(t *testing.T) {
 		{"a bound name with the name of a field", "use a::Line; struct P { l: Line } impl P { fn f(&self) { if let Some(l) = g { l.target(); } } }", ref{local("l"), "", "target"}},
 		{"a field of a parameter", "use a::Line; struct P { l: Line } fn f(p: &P) { p.l.target(); }", ref{"", "a::Line", "target"}},
 		{"a field of a field", "use a::Line; struct P { l: Line } struct Q<T> { p: P } impl Q<u8> { fn f(&self) { self.p.l.target(); } }", ref{"", "a::Line", "target"}},
+		{"a field of a value of the type Self", "use a::Line; struct P { l: Line } impl P { fn f(&self, p: &Self) { p.l.target(); } }", ref{"", "a::Line", "target"}},
+		{"a field of a type with the path of the file", "use a::Line; struct P { l: Line } fn f(p: &self::P) { p.l.target(); }", ref{"", "a::Line", "target"}},
+		{"a field of a type of another module", "use a::Line; struct P { l: Line } fn f(p: &b::P) { p.l.target(); }", ref{unknown("field_expression"), "", "target"}},
+		{"self of a type of another module", "struct P; impl T for b::P { fn f(&self) { self.target(); } }", ref{local("self"), "", "target"}},
+		{"self of a type with the path of the file", "struct P; impl self::P { fn f(&self) { self.target(); } }", ref{"", "P", "target"}},
 		{"a field of a struct of the body", "use a::Line; struct P { l: Line } fn f() { struct P { l: u8 } let p = P { l: 1 }; p.l.target(); }", ref{unknown("field_expression"), "", "target"}},
 		{"a parameter of a nested function", "use a::Line; fn f(l: u8) { fn g(l: &Line) { l.target(); } }", ref{"", "a::Line", "target"}},
 		{"a method of a type of the body", "struct P { l: Line } fn f() { struct P { l: u8 } impl P { fn g(&self) { self.l.target(); } } }", ref{unknown("field_expression"), "", "target"}},
@@ -191,6 +201,7 @@ func TestRustReferencePaths(t *testing.T) {
 		// The trait of an impl block.
 		{"an imported trait", "use a::target; struct S; impl target for S {}", ref{"a", "", "target"}},
 		{"a renamed trait", "use a::target as T; struct S; impl T<u8> for S {}", ref{"a", "", "target"}},
+		{"a trait with a raw name", "use a::b::r#target as T; struct S; impl T for S {}", ref{"a::b", "", "r#target"}},
 		{"a trait with a path", "use a::b; struct S; impl b::target for S {}", ref{"a::b", "", "target"}},
 		{"a trait of the file", "struct S; impl target for S {}", ref{"", "", "target"}},
 		{"a trait of an inline module", "mod b { } struct S; impl b::target for S {}", ref{unknown("scoped_type_identifier"), "", "target"}},
@@ -205,7 +216,7 @@ func TestRustReferencePaths(t *testing.T) {
 			}
 			var got []ref
 			for _, r := range result.Unresolved {
-				if (r.Kind == goextract.RefKindCalls || r.Kind == goextract.RefKindEmbeds) && r.Name == "target" {
+				if (r.Kind == goextract.RefKindCalls || r.Kind == goextract.RefKindEmbeds) && strings.TrimPrefix(r.Name, "r#") == "target" {
 					got = append(got, ref{r.PkgAlias, r.ReceiverType, r.Name})
 				}
 			}

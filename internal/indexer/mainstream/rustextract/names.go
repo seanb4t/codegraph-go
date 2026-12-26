@@ -160,6 +160,8 @@ type nameTable struct {
 // first declaration that fills a slot keeps it. A use path can start with
 // a name that a mod or an extern crate declaration gives, wherever that
 // is in the file, so those go first. No glob and no `as _` gives a name.
+// A leaf whose path has no full form, as one through an inline module,
+// blocks its name, so that no crate of that name takes its place.
 func newNameTable(key string, root *tree_sitter.Node, src []byte, leaves []useLeaf) nameTable {
 	t := nameTable{key: key, modules: make(map[string]string), leaves: make(map[string]string)}
 	fill := func(slots map[string]string, name, path string) {
@@ -202,6 +204,7 @@ func newNameTable(key string, root *tree_sitter.Node, src []byte, leaves []useLe
 			path, ok := t.full(l.path, false)
 			switch {
 			case !ok:
+				fill(t.modules, l.local, "")
 			case self:
 				fill(t.modules, l.local, path)
 			default:
@@ -301,6 +304,14 @@ func bodyNamesOf(decl *tree_sitter.Node, src []byte) bodyNames {
 			if name := n.ChildByFieldName("name"); name != nil {
 				b.items[name.Utf8Text(src)] = true
 			}
+		case "extern_crate_declaration":
+			local := n.ChildByFieldName("alias")
+			if local == nil {
+				local = n.ChildByFieldName("name")
+			}
+			if local != nil {
+				b.items[local.Utf8Text(src)] = true
+			}
 		case "use_declaration":
 			for _, l := range leavesOf(n, src) {
 				if l.local != "" {
@@ -352,25 +363,42 @@ func (ex *extractor) pathIn(n *tree_sitter.Node) (path string, onlyModule, ok bo
 	onlyModule = !slices.ContainsFunc(names, func(name string) bool {
 		return name != "crate" && name != "self" && name != "super"
 	})
-	return plainPath(path), onlyModule, ok
+	return itemPath(path), onlyModule, ok
 }
 
-// plainPath returns path with no `r#` before a name, as in
-// `crate::r#type::Line`: the name of a file has none, so no module key has
-// one. A path of one name stays as it is, because it is the name of a
-// declaration of the file.
-func plainPath(path string) string {
-	if !strings.Contains(path, "::") {
+// modulePath returns path, the path of a module, with no `r#` before a
+// name: the name of a file has none, so no module key has one.
+func modulePath(path string) string {
+	return strings.ReplaceAll(path, "r#", "")
+}
+
+// itemPath returns path with its module as modulePath gives it. The last
+// name stays as written, because it can name a declaration, and the node
+// of `struct r#type` has the name `r#type`.
+func itemPath(path string) string {
+	module, item, ok := strings.CutLast(path, "::")
+	if !ok {
 		return path
 	}
-	return strings.ReplaceAll(path, "r#", "")
+	return modulePath(module) + "::" + item
+}
+
+// ownTypeName returns the name of the type that path, a full path or one
+// name, names in the file under extraction, and false when path names a
+// type of another module.
+func (ex *extractor) ownTypeName(path string) (string, bool) {
+	module, name, ok := strings.CutLast(path, "::")
+	if !ok {
+		return path, true
+	}
+	return name, module == ex.names.key
 }
 
 // moduleAlias makes module, a full path, an entry of the imports of the
 // file with itself as its value, and returns it. So a reference can use
 // the path as its alias.
 func (ex *extractor) moduleAlias(module string) string {
-	module = plainPath(module)
+	module = modulePath(module)
 	ex.result.Imports[module] = module
 	return module
 }

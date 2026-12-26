@@ -195,7 +195,7 @@ WHEN the path of a Rust call starts with `crate`, `self`, `super` or the name of
 
 ### Requirement: An imported Rust type resolves where a type is written
 
-WHEN a parameter, a `let` declaration, a struct expression or a field of a struct of the file names a type through a name that a top-level declaration of the file gives, or through a path, a method call on that value SHALL get a call edge to the method of that type. A lifetime in the type SHALL NOT change this. WHEN an `impl` block names its trait in that way, its type SHALL get its edge to the trait.
+WHEN a parameter, a `let` declaration, a struct expression or a field of a struct of the file names a type through a name that a top-level declaration of the file gives, or through a path, a method call on that value SHALL get a call edge to the method of that type. A lifetime in the type SHALL NOT change this. Exceptions are a field of a call result, and a name that a function declares with two types. WHEN an `impl` block names its trait in that way, its type SHALL get its edge to the trait.
 
 #### Scenario: A parameter of an imported type
 

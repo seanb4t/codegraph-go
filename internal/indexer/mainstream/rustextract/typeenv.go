@@ -11,14 +11,17 @@ import (
 )
 
 // enclosingImplType returns the type an impl block implements, for a
-// function item inside it, or "". It is "" too for an impl block in a
-// function body whose type that body declares, because no type of the file
-// has the methods.
+// function item inside it, or "". It is "" too for an impl block of a type
+// that the file does not declare at its top level, because no type of the
+// file has the methods: a type with a path to another module, and a type
+// that a function body declares.
 func (ex *extractor) enclosingImplType(decl *tree_sitter.Node) string {
 	for p := decl.Parent(); p != nil; p = p.Parent() {
 		if p.Kind() == "impl_item" {
 			if t := p.ChildByFieldName("type"); t != nil {
-				if name, ok := rustTypeName(t, ex.src); ok && (p.Parent().Kind() == "source_file" || !ex.body.items[name]) {
+				name, ok := rustTypeName(t, ex.src)
+				topLevel := p.Parent().Kind() == "source_file"
+				if ok && ex.implOfOwnType(t) && (topLevel || !ex.body.items[name]) {
 					return name
 				}
 			}
@@ -179,7 +182,8 @@ func (ex *extractor) exprType(env *goextract.TypeEnv, n *tree_sitter.Node) strin
 
 // fieldType returns the type of the field expression n: the type of the
 // field in the struct of the file that is the type of its value. A chain
-// of fields nests to the left, so the walk needs no recursion for it.
+// of fields nests to the left, so the walk needs no recursion for it. Self
+// is the type of the enclosing impl block.
 func (ex *extractor) fieldType(env *goextract.TypeEnv, n *tree_sitter.Node) string {
 	// fields is in reverse order.
 	var fields []string
@@ -194,6 +198,13 @@ func (ex *extractor) fieldType(env *goextract.TypeEnv, n *tree_sitter.Node) stri
 	typ := ex.exprType(env, n)
 	for _, field := range slices.Backward(fields) {
 		owner, _, _ := strings.Cut(typ, "<")
+		if owner == "Self" {
+			owner, _ = env.Lookup("self")
+		}
+		owner, own := ex.ownTypeName(owner)
+		if !own {
+			return ""
+		}
 		typ, _ = ex.fields[owner].Lookup(field)
 	}
 	return typ
@@ -236,6 +247,9 @@ func (ex *extractor) receiver(env *goextract.TypeEnv, value *tree_sitter.Node) (
 		return "", typ
 	case "self":
 		typ, _ := env.Lookup("self")
+		if typ == "" {
+			return goextract.LocalAlias("self"), ""
+		}
 		return "", typ
 	}
 	if typ := ex.exprType(env, value); typ != "" {

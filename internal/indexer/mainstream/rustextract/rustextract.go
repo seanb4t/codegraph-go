@@ -223,9 +223,15 @@ func (ex *extractor) emitImpl(impl *tree_sitter.Node) {
 		return
 	}
 
+	// implID is "" for a type that the file does not declare.
+	implID := ""
+	if ex.implOfOwnType(typeNode) {
+		implID = ex.typeNodesByName[implType]
+	}
+
 	if traitNode := impl.ChildByFieldName("trait"); traitNode != nil {
 		if alias, traitName, ok := ex.traitRef(traitNode); ok {
-			if implID, found := ex.typeNodesByName[implType]; found {
+			if implID != "" {
 				pos := traitNode.StartPosition()
 				ex.result.Unresolved = append(ex.result.Unresolved, goextract.UnresolvedRef{
 					FromID: implID, Name: traitName, PkgAlias: alias, Kind: goextract.RefKindEmbeds,
@@ -242,9 +248,28 @@ func (ex *extractor) emitImpl(impl *tree_sitter.Node) {
 	for i := uint(0); i < body.NamedChildCount(); i++ {
 		fn := body.NamedChild(i)
 		if fn.Kind() == "function_item" {
-			ex.emitMethod(implType, fn)
+			ex.emitMethod(implType, implID, fn)
 		}
 	}
+}
+
+// implOfOwnType reports whether n, the type of an impl block at the top
+// level, names a type of the file. A type of one name does. A type with a
+// path does only when the path is one of this module: `std::io::Error` is
+// no type of a file that declares its own `Error`.
+func (ex *extractor) implOfOwnType(n *tree_sitter.Node) bool {
+	if n.Kind() == "generic_type" {
+		n = n.ChildByFieldName("type")
+	}
+	if n == nil || n.Kind() == "type_identifier" {
+		return n != nil
+	}
+	path, ok := ex.names.full(pathNames(n, ex.src), true)
+	if !ok {
+		return false
+	}
+	_, own := ex.ownTypeName(itemPath(path))
+	return own
 }
 
 // traitRef returns the name of the trait of an impl block and the module
@@ -292,7 +317,9 @@ func rustTypeName(n *tree_sitter.Node, src []byte) (string, bool) {
 	}
 }
 
-func (ex *extractor) emitMethod(implType string, decl *tree_sitter.Node) {
+// emitMethod emits the method decl of the type implType. implID is the
+// node of the type, or "" when the file does not declare it.
+func (ex *extractor) emitMethod(implType, implID string, decl *tree_sitter.Node) {
 	nameNode := decl.ChildByFieldName("name")
 	if nameNode == nil {
 		return
@@ -305,7 +332,7 @@ func (ex *extractor) emitMethod(implType string, decl *tree_sitter.Node) {
 
 	// A method of a type that the file does not declare has no contains
 	// edge. The bare name of its type names nothing in another file.
-	if implID, found := ex.typeNodesByName[implType]; found {
+	if implID != "" {
 		ex.result.IntraEdges = append(ex.result.IntraEdges, goextract.IntraEdge{Edge: &schema.Edge{
 			Source: implID, Target: id, Kind: "contains", Provenance: "ast",
 		}})
