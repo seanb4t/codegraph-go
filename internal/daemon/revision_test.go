@@ -86,6 +86,17 @@ func TestDaemonStopsOnANewerStore(t *testing.T) {
 	}
 }
 
+// moveFixtureFileIn puts the complete file name into root with one rename,
+// so that no sync reads a part of it.
+func moveFixtureFileIn(t *testing.T, root, name, content string) {
+	t.Helper()
+	staging := t.TempDir()
+	writeFixtureFile(t, staging, name, content)
+	if err := os.Rename(filepath.Join(staging, name), filepath.Join(root, name)); err != nil {
+		t.Fatalf("move %s into the repository: %v", name, err)
+	}
+}
+
 // TestSessionTakesOverAfterANewerStoreRefusal runs an older session that
 // holds the lock and a newer session that waits for it. The older session
 // refuses the store on its first sync after a file change. The newer one
@@ -115,8 +126,12 @@ func TestSessionTakesOverAfterANewerStoreRefusal(t *testing.T) {
 	if err != nil {
 		t.Fatalf("New (newer session): %v", err)
 	}
-	newerSynced := make(chan error, 16)
-	newer.onSync = func(_ indexer.Stats, err error) { newerSynced <- err }
+	type syncResult struct {
+		stats indexer.Stats
+		err   error
+	}
+	newerSynced := make(chan syncResult, 16)
+	newer.onSync = func(stats indexer.Stats, err error) { newerSynced <- syncResult{stats, err} }
 	newerOpened := watcherOpened(newer)
 
 	olderCtx, stopOlder := context.WithCancel(t.Context())
@@ -146,22 +161,28 @@ func TestSessionTakesOverAfterANewerStoreRefusal(t *testing.T) {
 	receive(t, deferred, "the newer session to defer to the older one")
 
 	upgraded.Store(true)
-	writeFixtureFile(t, root, "during.go", "package main\n\nfunc During() {}\n")
+	moveFixtureFileIn(t, root, "during.go", "package main\n\nfunc During() {}\n")
 
 	if err := receive(t, olderErr, "the older session to stop"); !errors.Is(err, indexer.ErrStoreNewer) {
 		t.Fatalf("the older session ended with %v, want indexer.ErrStoreNewer", err)
 	}
 	waitWatcherOpened(t, newerOpened)
-	if err := waitCatchUpSync(t, newerSynced); err != nil {
-		t.Fatalf("the catch-up sync of the newer session: %v", err)
+	if got := waitCatchUpSync(t, newerSynced); got.err != nil {
+		t.Fatalf("the catch-up sync of the newer session: %v", got.err)
 	}
 	if info, held, err := readLock(codegraphDir); err != nil || !held {
 		t.Fatalf("the lock after the takeover: held = %v by %+v, err = %v, want the newer session to hold it", held, info, err)
 	}
 
-	writeFixtureFile(t, root, "after.go", "package main\n\nfunc After() {}\n")
-	if err := receive(t, newerSynced, "the newer session to sync the edit"); err != nil {
-		t.Fatalf("the sync of the edit: %v", err)
+	moveFixtureFileIn(t, root, "after.go", "package main\n\nfunc After() {}\n")
+	for {
+		got := receive(t, newerSynced, "the newer session to sync the edit")
+		if got.err != nil {
+			t.Fatalf("the sync of the edit: %v", got.err)
+		}
+		if got.stats.FilesReparsed > 0 {
+			break
+		}
 	}
 
 	stopRun(t, stopNewer, newerErr)
