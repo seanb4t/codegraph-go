@@ -83,6 +83,8 @@ func TestJavaReceiverThroughDeclarations(t *testing.T) {
 			"class Sub extends Base { void pattern(Object o) { while (!(o instanceof Other c)) { c.bump(1); } } }\n", "Sub.pattern", "Counter.bump"},
 		{"a variable from a field through this after an anonymous class with a parameter of its name", counters + base,
 			"class Sub extends Base { Counter own; void local() { Object o = new Object() { void accept(Other own) {} };\n var x = this.own;\n x.bump(1); } }\n", "Sub.local", "Counter.bump"},
+		{"an inherited field through this in one of two member classes of one name", counters + base + "\nclass Wide { protected Other c; }\n",
+			"class A { static class Node extends Wide {} }\nclass B { static class Node extends Base { void run() { this.c.bump(1); } } }\n", "Node.run", "Counter.bump"},
 		{"a constant of an enum inside a method", counters + base,
 			"class Sub extends Base { void local() { enum In { c; void bump(int n) {} void go() { c.bump(1); } } } }\n", "Sub.local", ""},
 		{"a variable of a record pattern", counters + base + "\nrecord Pair(int x, Other y) {}\n",

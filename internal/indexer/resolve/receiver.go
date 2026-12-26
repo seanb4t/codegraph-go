@@ -216,7 +216,29 @@ func (rs *resolver) fillOwner(r goextract.FileResult, ref goextract.UnresolvedRe
 		return c.ID, f.module, baseTypeName(f.typ), ok
 	}
 	c, module, ok := rs.findType(r, "", f.typ, f.module, ref.Line, ref.Col)
+	if ok && f.module == "" {
+		if own := rs.callerType(r, ref, c); own != "" {
+			return own, module, baseTypeName(f.typ), true
+		}
+	}
 	return c.ID, module, baseTypeName(f.typ), ok
+}
+
+// callerType returns the type that contains the caller of ref when that
+// type and found are two types of one name in the file r, and "" in each
+// other case. The file writes the name inside the type of the caller, so
+// the name is that type and not another type of the file with its name,
+// such as a member class of another class.
+func (rs *resolver) callerType(r goextract.FileResult, ref goextract.UnresolvedRef, found symbols.Candidate) string {
+	own, ok := rs.h.OwnerOf(ref.FromID)
+	if !ok || own == found.ID {
+		return ""
+	}
+	a, b := rs.view.Node(own), rs.view.Node(found.ID)
+	if a == nil || b == nil || a.Name != b.Name || a.FilePath != r.RelPath || b.FilePath != r.RelPath {
+		return ""
+	}
+	return own
 }
 
 // recordedType finds the type name that a node of file recorded in
