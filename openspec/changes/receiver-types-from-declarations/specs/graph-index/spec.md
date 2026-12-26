@@ -98,7 +98,7 @@ In Go, TypeScript, JavaScript and Java, the indexer SHALL use the recorded type 
 
 ### Requirement: A variable of another module counts through its import
 
-For the receiver of a call, a variable of another module SHALL count in Go, TypeScript and JavaScript when the file imports the module in one of these forms: a Go import with an alias, a Go import whose path ends in the name of the package, and a named import or a namespace import in TypeScript and JavaScript.
+For the receiver of a call, a variable of another module SHALL count in Go, TypeScript and JavaScript when the file imports the module in one of these forms: a Go import with an alias, a Go import whose path ends in the name of the package, and and, in TypeScript and JavaScript, a namespace import or a named import of the name that the module gives the variable.
 
 #### Scenario: A Go variable of another package
 
@@ -210,7 +210,7 @@ For the receiver of a call, the recorded type of a field or a variable SHALL res
 
 ### Requirement: A field that a supertype supplies counts for a receiver
 
-For the receiver of a call, a field that an embedded Go struct promotes SHALL count as a field of the outer struct. This holds when the outer struct has a name and writes the embedded struct as a name with no tag and no type argument. In TypeScript, JavaScript and Java, a field that a superclass declares and that the subclass can reach SHALL count as a field of the subclass, when the subclass writes the superclass as a simple name that is no Java import of a class inside a class.
+For the receiver of a call, a field that an embedded Go struct promotes SHALL count as a field of the outer struct. This holds when the outer struct has a name and writes the embedded struct as a name with no tag and no type argument. In TypeScript, JavaScript and Java, a field that a superclass declares and that the subclass can reach SHALL count as a field of the subclass, when the index holds the extends edge from the subclass to the superclass.
 
 #### Scenario: A field that an embedded Go struct promotes
 

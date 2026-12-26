@@ -140,9 +140,11 @@ A Java pattern declares its names in one walk from the `instanceof` expression o
 
 Pass 1 reads through parentheses around a receiver, and in TypeScript through a non-null assertion.
 
-A Java pattern variable of `instanceof` in the condition of an `if` statement has the scope of that statement. Under a `!` in the condition, Java keeps it in scope after the statement only when the body cannot complete. The indexer reads that from the last statement of the body: with a `return`, a `throw`, a `break`, a `continue` or a `yield` there, the variable has the scope around the `if` statement. Outside a condition, the variable has the scope of the statement, the declaration or the lambda that holds the expression. A parameter of a Java lambda has the scope of the lambda.
+A Java pattern variable of `instanceof` in the condition of an `if` statement is in scope in the rest of the condition and in the body, and not in the `else` branch. Under a `!` in the condition, it is in scope in the rest of the condition and in the `else` branch, and not in the body. Java then keeps it in scope after the statement only when the body cannot complete. The indexer reads that from the last statement of the body: with a `return`, a `throw`, a `break`, a `continue` or a `yield` there, the variable is in scope from the end of the body to the end of the scope around the `if` statement. In the condition of a loop, the variable is in scope in the rest of the loop. Under a `!` there, it is in scope in the rest of the condition, and after a loop with no `break`. So one variable can have more than one scope. Outside a condition, the variable has the scope of the statement, the declaration or the lambda that holds the expression. A parameter of a Java lambda has the scope of the lambda.
 
-The receiver word `this` has the type of the class of the method. Inside a class that the body declares, also one with no name, `this` has no known type in Java. In TypeScript and JavaScript, the same holds inside a class of the body and inside each function of the body that is no arrow function, such as a method of an object. A reference through such a `this` has an unknown receiver.
+The receiver word `this` has the type of the class of the method. Inside a class that the body declares, also one with no name, `this` has no known type in Java. In TypeScript and JavaScript, the same holds inside a class of the body and inside each function of the body that is no arrow function, such as a method of an object. A reference through such a `this` has an unknown receiver. The initializer of a TypeScript or JavaScript field gets the same environment as a body, so the rule holds there too. A field through `this` that is a value, such as the argument `this.c`, takes its type from the fields of the class and from no parameter of a class inside the method.
+
+A type that the calling file writes inside a type of the same name is that type. With two types of one name in a file, such as two Java member classes, the receiver takes the type that contains the caller.
 
 ### D5: The fill in pass 2
 
@@ -334,3 +336,15 @@ A rollback is a revert of the pull request. The revert raises the revision again
 - A struct with no name that is the type of a Go variable. Its fields get no node.
 - A call through `this` inside a class that a Java method body declares, and inside a class or a function that is no arrow function of a TypeScript or JavaScript body. Such a `this` has no known type (D4), so the call stays unresolved.
 - A Java pattern variable whose scope depends on more than the last statement of the body of its `if` statement, such as a body that ends with an `if` statement whose two branches return. The indexer ends the scope at the `if` statement, so a field of that name can answer for the variable after it.
+- A Java pattern variable beside `||` or `&&` in a condition, and in a conditional expression. The indexer reads no operator, so the variable has the scope that the paragraph of D4 gives.
+- A Java class that a file takes from a wildcard import. A static field through it stays unresolved, and a field of such a superclass does not count, because the class gets no extends edge.
+- A TypeScript or JavaScript superclass that the file imports through a re-export of another module. The class gets no extends edge, so its fields do not count.
+- A TypeScript or JavaScript variable that its module exports under another name, such as `export { typed as shared }`. The call stays unresolved.
+- A TypeScript variable beside an interface or a type alias of its name. The name gives the type, and the call stays unresolved, as today.
+- A field of the class that makes the call. Pass 1 gives its type from the text of the file, as today, so `this.stacks.push(1)` with `stacks: Stack[]` gets an edge to `Stack.push`.
+- A value whose type is an alias of another type, such as `type Alias = DB` in Go. The alias holds no field, so the call stays unresolved.
+- A Java static field that a file imports with `import static`. The call stays unresolved.
+- A receiver that wraps a chain in a cast, a type assertion or an `await`. The field under it gets no read.
+- A sync after one of two member classes of one name in a Java file changes its superclass. The owner facts of the file key a type by its simple name, so the file with the call can keep its edges.
+- A sync that adds a method to a struct that a receiver names as an embedded struct, when the retry of the global pass resolved the call before. The file with the call keeps the edge of the retry.
+- A sync that adds the outer class of a nested class that a Java file imports, and a sync that changes only the package of a Java file. The file with the call can keep its edges.
