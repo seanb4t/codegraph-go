@@ -97,6 +97,9 @@ func TestRunClearsAnOldPendingMark(t *testing.T) {
 			if !strings.Contains(out, "Index is up to date.") {
 				t.Errorf("status after a successful %s = %q, want an index that is up to date", tc.name, out)
 			}
+			if text := callTool(t, dir, "codegraph_status", nil); !strings.Contains(text, "Index is up to date.") {
+				t.Errorf("codegraph_status after a successful %s = %q, want an index that is up to date", tc.name, text)
+			}
 		})
 	}
 }

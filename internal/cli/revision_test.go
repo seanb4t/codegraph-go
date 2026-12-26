@@ -2,10 +2,11 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -147,26 +148,9 @@ func TestServeReconcileRebuildsAnOlderStore(t *testing.T) {
 	}
 }
 
-// awaitRefusedSyncs waits until the standard logger holds n lines of a sync
-// that the watcher's daemon ran and that refused the store.
-func awaitRefusedSyncs(t *testing.T, logged *syncWriter, n int) {
-	t.Helper()
-	timeout := time.After(30 * time.Second)
-	for {
-		if strings.Count(logged.String(), "daemon: sync: "+newerStoreRefusal) >= n {
-			return
-		}
-		select {
-		case <-logged.wrote:
-		case <-timeout:
-			t.Fatalf("the daemon logged fewer than %d refused syncs within 30s; log:\n%s", n, logged.String())
-		}
-	}
-}
-
-// callersOfHelper asks the codegraph_callers tool of a server on dir for the
-// callers of helper, and returns the text of the answer.
-func callersOfHelper(t *testing.T, dir string) string {
+// callTool calls one tool of a server on dir and returns the text of the
+// answer.
+func callTool(t *testing.T, dir, name string, args map[string]any) string {
 	t.Helper()
 	companions, _ := mcp.ResolveCompanions("", false)
 	server := mcp.BuildServer(true, companions, dir, dir)
@@ -181,75 +165,83 @@ func callersOfHelper(t *testing.T, dir string) string {
 	}
 	defer session.Close()
 
-	result, err := session.CallTool(ctx, &sdk.CallToolParams{
-		Name:      "codegraph_callers",
-		Arguments: map[string]any{"symbol": "helper"},
-	})
+	result, err := session.CallTool(ctx, &sdk.CallToolParams{Name: name, Arguments: args})
 	if err != nil {
-		t.Fatalf("codegraph_callers: %v", err)
+		t.Fatalf("%s: %v", name, err)
 	}
 	if result.IsError || len(result.Content) == 0 {
-		t.Fatalf("codegraph_callers returned an error or no content: %+v", result)
+		t.Fatalf("%s returned an error or no content: %+v", name, result)
 	}
 	text, ok := result.Content[0].(*sdk.TextContent)
 	if !ok {
-		t.Fatalf("codegraph_callers returned content that is not text: %+v", result.Content[0])
+		t.Fatalf("%s returned content that is not text: %+v", name, result.Content[0])
 	}
 	return text.Text
 }
 
-// TestServeAnswersFromANewerStoreAfterAnEdit starts the watcher of the
-// server on a store from a newer indexer. The sync that follows a file
-// change refuses the store. The server then still answers from the store as
-// it is, and the watcher still runs.
-func TestServeAnswersFromANewerStoreAfterAnEdit(t *testing.T) {
+// TestServeAnswersFromANewerStoreAfterItsWatcherStops starts the watcher of
+// the server on a store from a newer indexer. The first sync refuses the
+// store, so the watcher stops, releases the lock and says so on stderr. The
+// server still answers from the store as it is, also after an edit.
+func TestServeAnswersFromANewerStoreAfterItsWatcherStops(t *testing.T) {
 	t.Setenv("CODEGRAPH_DEBOUNCE_MS", "20")
-	dir, storeDir, _ := newerStoreFixture(t)
+	dir, storeDir, newer := newerStoreFixture(t)
 	before := storetest.ExportNormalized(t, storeDir, false)
-
-	logged := newSyncWriter()
-	previous := log.Writer()
-	log.SetOutput(logged)
-	t.Cleanup(func() { log.SetOutput(previous) })
 
 	stderr := newSyncWriter()
 	cancel, done := serveWatchStart(dir, true, nil, false, true, indexer.Options{Quiet: true}, stderr, nil)
-	stopped := false
-	stop := func() {
-		if stopped {
-			return
-		}
-		stopped = true
+	t.Cleanup(func() {
 		cancel()
-		select {
-		case <-done:
-		case <-time.After(5 * time.Second):
-			t.Error("the watcher goroutine did not end within 5s of cancel()")
-		}
+		<-done
+	})
+	select {
+	case <-done:
+	case <-time.After(30 * time.Second):
+		t.Fatalf("the watcher still runs 30s after its start on a newer store; stderr:\n%s", stderr.String())
 	}
-	t.Cleanup(stop)
-	awaitDaemonLock(t, dir, stderr)
 
-	// The first refusal is the catch-up sync of the watcher start. The
-	// second one follows the file change.
-	awaitRefusedSyncs(t, logged, 1)
+	if _, err := os.Lstat(filepath.Join(dir, codegraphDirName, "daemon.lock")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("Lstat(daemon.lock) = %v, want the lock released", err)
+	}
+	out := stderr.String()
+	if strings.Count(out, "\n") != 1 || !strings.HasPrefix(out, "codegraph serve: watcher stopped, and auto-sync stays off until this server restarts — ") {
+		t.Errorf("stderr = %q, want one line that says that auto-sync stays off until the server restarts", out)
+	}
+	requireNewerStoreText(t, out, newer)
+
 	addCallerOfHelper(t, dir)
-	awaitRefusedSyncs(t, logged, 2)
-
-	answer := callersOfHelper(t, dir)
+	answer := callTool(t, dir, "codegraph_callers", map[string]any{"symbol": "helper"})
 	if !strings.Contains(answer, "Alpha") || strings.Contains(answer, "Fresh") {
 		t.Errorf("codegraph_callers = %q, want the caller Alpha that the store holds, and not Fresh", answer)
 	}
-
-	select {
-	case <-done:
-		t.Fatalf("the watcher stopped after a refused sync; stderr:\n%s", stderr.String())
-	default:
-	}
-	awaitDaemonLock(t, dir, stderr)
-
-	stop()
 	if after := storetest.ExportNormalized(t, storeDir, false); !bytes.Equal(before, after) {
-		t.Error("the refused syncs changed the store")
+		t.Error("the refused sync changed the store")
 	}
+}
+
+func TestDaemonStartFailsOnANewerStore(t *testing.T) {
+	t.Setenv("CODEGRAPH_DEBOUNCE_MS", "20")
+	t.Setenv("CODEGRAPH_FORCE_WATCH", "1")
+	dir, _, newer := newerStoreFixture(t)
+
+	root := newRootCmd()
+	root.SetOut(io.Discard)
+	root.SetErr(io.Discard)
+	root.SetArgs([]string{"daemon", "start", "--quiet", "-p", dir})
+	ctx, cancel := context.WithCancel(t.Context())
+	ended := make(chan error, 1)
+	go func() { ended <- root.ExecuteContext(ctx) }()
+
+	var err error
+	select {
+	case err = <-ended:
+		cancel()
+	case <-time.After(30 * time.Second):
+		cancel()
+		t.Fatalf("daemon start still ran 30s after its start on a newer store, and returned %v after a cancel", <-ended)
+	}
+	if !errors.Is(err, indexer.ErrStoreNewer) {
+		t.Fatalf("daemon start = %v, want indexer.ErrStoreNewer", err)
+	}
+	requireNewerStoreText(t, err.Error(), newer)
 }

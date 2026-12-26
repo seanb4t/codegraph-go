@@ -256,6 +256,11 @@ func New(repoRoot string, opts indexer.Options, options ...Option) (*Daemon, err
 // returns the error of checkIndex: an indexdir.ErrIndexRefused refusal, an
 // *IndexChangedError, or the resolve error.
 //
+// When a sync refuses the store because a newer indexer wrote it, Run
+// stops through the same join path and returns the error of the sync, which
+// matches indexer.ErrStoreNewer. The index stays marked stale, and another
+// session can take the lock.
+//
 // Before any of the above, Run enforces watch.WatchDisabledReason as its
 // FIRST action (WATCH-03/D-11): a policy-disabled Daemon returns a
 // watch.ErrWatchDisabled-wrapped error and never calls acquire(), so a
@@ -311,9 +316,9 @@ func (d *Daemon) Run(ctx context.Context) error {
 	// starts.
 	//
 	// The cancel carries a cause, and the first cause wins: a changed
-	// index (checkIndex in the flush callback) and a watch loop that closed
-	// on its own each stop Run through stopWith, and Run returns that
-	// cause.
+	// index (checkIndex in the flush callback), a sync that refused a newer
+	// store and a watch loop that closed on its own each stop Run through
+	// stopWith, and Run returns that cause.
 	ctx, cancel := context.WithCancelCause(ctx)
 	stopWith := func(err error) { cancel(&runStop{err}) }
 	ppid := d.getppid
@@ -370,6 +375,10 @@ func (d *Daemon) Run(ctx context.Context) error {
 		switch {
 		case err == nil:
 			atomic.StoreInt32(&lockRequeues, 0)
+		case errors.Is(err, indexer.ErrStoreNewer):
+			// Each later sync of this binary is refused too, so the lock
+			// goes to a session that can sync.
+			stopWith(err)
 		case errors.Is(err, graphstore.ErrStoreLocked) && ctx.Err() == nil:
 			if n := atomic.AddInt32(&lockRequeues, 1); n <= maxFlushLockRequeues {
 				deb.Add(flushSentinelPath)

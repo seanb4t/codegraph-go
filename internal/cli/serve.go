@@ -291,6 +291,10 @@ func serveWatchStart(
 			fmt.Fprintf(stderr, "[CodeGraph MCP] File watcher disabled — %s. "+
 				"The graph will not auto-update; run `codegraph sync` "+
 				"(or install the git sync hooks via `codegraph init`) to refresh.\n", de.Reason)
+		case errors.Is(runErr, indexer.ErrStoreNewer):
+			// Terminal, like the disabled watcher: a retry would take the
+			// lock from a newer session for each sync that it refuses.
+			fmt.Fprintf(stderr, "codegraph serve: watcher stopped, and auto-sync stays off until this server restarts — %v\n", runErr)
 		default:
 			fmt.Fprintf(stderr, "codegraph serve: watcher: %v\n", runErr)
 		}
