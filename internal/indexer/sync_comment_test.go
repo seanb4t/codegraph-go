@@ -8,8 +8,8 @@ import (
 )
 
 // TestCommentOnlyEditSyncEquivalence appends a comment to one file and
-// syncs (#559). The edit changes no declaration, so the store must equal a
-// fresh index, and each check names an edge that a fresh index has. In
+// syncs. The edit changes no declaration, so the store must equal a fresh
+// index, and each check names an edge that a fresh index has. In
 // each case the sync reads from the store a declaration that a fresh index
 // reads from a file, and the two must give the same members and types.
 func TestCommentOnlyEditSyncEquivalence(t *testing.T) {
