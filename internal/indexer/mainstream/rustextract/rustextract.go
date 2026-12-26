@@ -386,17 +386,34 @@ func (ex *extractor) buildFuncNode(kind, id, name, qualifiedName string, decl *t
 func (ex *extractor) collectBody(fromID string, decl, body *tree_sitter.Node) {
 	ex.body = bodyNamesOf(decl, ex.src)
 	ex.env = ex.bodyEnv(decl)
-	ex.collectCalls(fromID, body)
+	nested := ex.collectCalls(fromID, body)
+	// A nested function has no node, so its calls belong to decl. It sees
+	// no variable of the function around it.
+	for len(nested) > 0 {
+		inner := nested[0]
+		nested = nested[1:]
+		if b := inner.ChildByFieldName("body"); b != nil {
+			ex.env = ex.bodyEnv(inner)
+			nested = append(nested, ex.collectCalls(fromID, b)...)
+		}
+	}
 	ex.env, ex.body = nil, bodyNames{}
 }
 
-func (ex *extractor) collectCalls(fromID string, body *tree_sitter.Node) {
+// collectCalls records the calls in body, and returns the functions
+// nested in it, whose calls it leaves out.
+func (ex *extractor) collectCalls(fromID string, body *tree_sitter.Node) (nested []*tree_sitter.Node) {
 	walkDescendants(body, func(n *tree_sitter.Node) bool {
-		if n.Kind() == "call_expression" {
+		switch n.Kind() {
+		case "function_item":
+			nested = append(nested, n)
+			return false
+		case "call_expression":
 			ex.recordCall(fromID, n)
 		}
 		return true
 	})
+	return nested
 }
 
 func (ex *extractor) recordCall(fromID string, call *tree_sitter.Node) {

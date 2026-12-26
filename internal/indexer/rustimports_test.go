@@ -182,6 +182,10 @@ func TestRustPathCalls(t *testing.T) {
 			"src/util.rs": "pub struct T;\nimpl T { pub fn helper() {} }\n",
 			"src/lib.rs":  "fn run() { crate::util::helper(); }\nfn other() { crate::util::T::helper(); }\n",
 		}), map[string][]string{"src/lib.rs:other": {"src/util.rs:T.helper"}}},
+		{"a module with a raw name", inLib(map[string]string{
+			"src/type.rs": utilHelper,
+			"src/lib.rs":  "mod r#type;\nfn run() { r#type::helper(); }\nfn other() { crate::r#type::helper(); }\n",
+		}), map[string][]string{"src/lib.rs:run": {"src/type.rs:helper"}, "src/lib.rs:other": {"src/type.rs:helper"}}},
 		{"a type with the name of the crate", inLib(map[string]string{
 			"src/lib.rs": "struct mylib;\nimpl mylib { fn new() {} }\nfn run() { crate::new(); }\nfn other() { mylib::new(); }\n",
 		}), map[string][]string{"src/lib.rs:other": {"src/lib.rs:mylib.new"}}},
@@ -206,6 +210,17 @@ func TestRustImportedTypes(t *testing.T) {
 			"src/text.rs": textLine,
 			"src/page.rs": "use crate::text::Line;\npub struct Page { line: Line }\nimpl Page { pub fn show(&self) { self.line.width(); } }\n",
 		}), map[string][]string{"src/page.rs:Page.show": {"src/text.rs:Line.width"}}},
+		{"a field of a tuple struct", inLib(map[string]string{
+			"src/text.rs": textLine,
+			"src/page.rs": "use crate::text::Line;\npub struct Page(Line);\nimpl Page { pub fn show(&self) { self.0.width(); } }\n",
+		}), map[string][]string{"src/page.rs:Page.show": {"src/text.rs:Line.width"}}},
+		{"a field with the name of a parameter of another type", inLib(map[string]string{
+			"src/text.rs":  textLine,
+			"src/other.rs": "pub struct Other;\nimpl Other { pub fn width(&self) {} }\n",
+			"src/page.rs":  "use crate::other::Other;\nuse crate::text::Line;\npub struct Page { line: Line }\nimpl Page { pub fn show(&self, line: &Other) { self.line.width(); } }\n",
+		}), map[string][]string{"src/page.rs:Page.show": {"src/text.rs:Line.width"}}},
+		{"a field of a parameter", withText("use crate::text::Line;\npub struct Page { line: Line }\nfn show(p: &Page) { p.line.width(); }\n"), showWidth},
+		{"a parameter of a nested function", withText("use crate::text::Line;\nfn show() { fn inner(l: &Line) { l.width(); } }\n"), showWidth},
 		{"a parameter with a named lifetime", withText("use crate::text::Line;\nfn show<'a>(l: &'a Line) { l.width(); }\nfn edit<'a>(l: &'a mut Line) { l.width(); }\n"),
 			map[string][]string{"src/lib.rs:show": {"src/text.rs:Line.width"}, "src/lib.rs:edit": {"src/text.rs:Line.width"}}},
 		{"two types with one name", inLib(map[string]string{

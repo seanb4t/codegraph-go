@@ -131,6 +131,8 @@ func TestRustReferencePaths(t *testing.T) {
 		{"the type in a pattern binds no name", "use a::target; fn f() { if let target(x) = target() {} }", ref{"a", "", "target"}},
 		{"the guard of an arm binds no name", "use a::target; fn f() { match g { _ if target() => {} } }", ref{"a", "", "target"}},
 
+		{"a raw name below a raw module", "use a::r#type::target; fn f() { target(); }", ref{"a::type", "", "target"}},
+
 		// A path call.
 		{"an imported module", "use a::b; fn f() { b::target(); }", ref{"a::b", "a::b", "target"}},
 		{"a module below an imported one", "use a::b; fn f() { b::c::target(); }", ref{"a::b::c", "a::b::c", "target"}},
@@ -144,6 +146,9 @@ func TestRustReferencePaths(t *testing.T) {
 		{"more super than names", "fn f() { super::super::target(); }", ref{unknown("scoped_identifier"), "", "target"}},
 		{"the name of a crate", "fn f() { a::b::target(); }", ref{"a::b", "a::b", "target"}},
 		{"a crate in place of a module of that name", "mod a; fn f() { ::a::target(); }", ref{"a", "a", "target"}},
+		{"a raw module", "mod r#type; fn f() { r#type::target(); }", ref{"k::m::type", "k::m::type", "target"}},
+		{"a raw module in a path", "fn f() { crate::r#type::B::target(); }", ref{"k::type::B", "k::type::B", "target"}},
+		{"another name for the crate of the file", "extern crate self as c; fn f() { c::b::target(); }", ref{"k::b", "k::b", "target"}},
 		{"a variable with the name of the module", "mod b; fn f() { let b = b::target(); }", ref{"k::m::b", "k::m::b", "target"}},
 		{"a module of a body import", "fn f() { use a::b; b::target(); }", ref{unknown("identifier"), "", "target"}},
 		{"a type of the body", "use a::B; fn f() { struct B; B::target(); }", ref{unknown("identifier"), "", "target"}},
@@ -168,6 +173,14 @@ func TestRustReferencePaths(t *testing.T) {
 		{"a struct expression", "use a::Line; fn f() { let l = Line { n: 1 }; l.target(); }", ref{"", "a::Line", "target"}},
 		{"a struct expression with a path", "fn f() { let l = crate::b::Line { n: 1 }; l.target(); }", ref{"", "k::b::Line", "target"}},
 		{"a struct field", "use a::Line; struct P { l: Line } impl P { fn f(&self) { self.l.target(); } }", ref{"", "a::Line", "target"}},
+		{"a field of a tuple struct", "use a::Line; struct P(u8, pub Line); impl P { fn f(&self) { self.1.target(); } }", ref{"", "a::Line", "target"}},
+		{"a struct field and a parameter with one name", "use a::Line; struct P { l: Line } impl P { fn f(&self, l: &Other) { self.l.target(); } }", ref{"", "a::Line", "target"}},
+		{"a bound name with the name of a field", "use a::Line; struct P { l: Line } impl P { fn f(&self) { if let Some(l) = g { l.target(); } } }", ref{local("l"), "", "target"}},
+		{"a field of a parameter", "use a::Line; struct P { l: Line } fn f(p: &P) { p.l.target(); }", ref{"", "a::Line", "target"}},
+		{"a field of a field", "use a::Line; struct P { l: Line } struct Q<T> { p: P } impl Q<u8> { fn f(&self) { self.p.l.target(); } }", ref{"", "a::Line", "target"}},
+		{"a field of a struct of the body", "use a::Line; struct P { l: Line } fn f() { struct P { l: u8 } let p = P { l: 1 }; p.l.target(); }", ref{unknown("field_expression"), "", "target"}},
+		{"a parameter of a nested function", "use a::Line; fn f(l: u8) { fn g(l: &Line) { l.target(); } }", ref{"", "a::Line", "target"}},
+		{"a method of a type of the body", "struct P { l: Line } fn f() { struct P { l: u8 } impl P { fn g(&self) { self.l.target(); } } }", ref{unknown("field_expression"), "", "target"}},
 		{"a type of the body import", "use a::Line; fn f() { use b::Line; let l: Line = g(); l.target(); }", ref{local("l"), "", "target"}},
 		{"a type of one name that the file does not import", "fn f(l: &Line) { l.target(); }", ref{"", "Line", "target"}},
 

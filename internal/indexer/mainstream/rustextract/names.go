@@ -186,6 +186,9 @@ func newNameTable(key string, root *tree_sitter.Node, src []byte, leaves []useLe
 			if alias := decl.ChildByFieldName("alias"); alias != nil {
 				local = alias.Utf8Text(src)
 			}
+			if text == "self" {
+				text, _, _ = strings.Cut(key, "::")
+			}
 			if local != "_" {
 				fill(t.modules, local, text)
 			}
@@ -349,13 +352,25 @@ func (ex *extractor) pathIn(n *tree_sitter.Node) (path string, onlyModule, ok bo
 	onlyModule = !slices.ContainsFunc(names, func(name string) bool {
 		return name != "crate" && name != "self" && name != "super"
 	})
-	return path, onlyModule, ok
+	return plainPath(path), onlyModule, ok
+}
+
+// plainPath returns path with no `r#` before a name, as in
+// `crate::r#type::Line`: the name of a file has none, so no module key has
+// one. A path of one name stays as it is, because it is the name of a
+// declaration of the file.
+func plainPath(path string) string {
+	if !strings.Contains(path, "::") {
+		return path
+	}
+	return strings.ReplaceAll(path, "r#", "")
 }
 
 // moduleAlias makes module, a full path, an entry of the imports of the
 // file with itself as its value, and returns it. So a reference can use
 // the path as its alias.
 func (ex *extractor) moduleAlias(module string) string {
+	module = plainPath(module)
 	ex.result.Imports[module] = module
 	return module
 }

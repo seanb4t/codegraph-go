@@ -1,18 +1,24 @@
 package rustextract
 
 import (
+	"slices"
+	"strconv"
+	"strings"
+
 	tree_sitter "github.com/tree-sitter/go-tree-sitter"
 
 	"github.com/seanb4t/codegraph-go/internal/indexer/goextract"
 )
 
 // enclosingImplType returns the type an impl block implements, for a
-// function item inside it, or "".
+// function item inside it, or "". It is "" too for an impl block in a
+// function body whose type that body declares, because no type of the file
+// has the methods.
 func (ex *extractor) enclosingImplType(decl *tree_sitter.Node) string {
 	for p := decl.Parent(); p != nil; p = p.Parent() {
 		if p.Kind() == "impl_item" {
 			if t := p.ChildByFieldName("type"); t != nil {
-				if name, ok := rustTypeName(t, ex.src); ok {
+				if name, ok := rustTypeName(t, ex.src); ok && (p.Parent().Kind() == "source_file" || !ex.body.items[name]) {
 					return name
 				}
 			}
@@ -25,11 +31,22 @@ func (ex *extractor) enclosingImplType(decl *tree_sitter.Node) string {
 	return ""
 }
 
-// structFieldsOf returns the environment of a struct item's fields.
+// structFieldsOf returns the environment of a struct item's fields. A
+// field of a tuple struct has its index as its name.
 func (ex *extractor) structFieldsOf(structItem *tree_sitter.Node) *goextract.TypeEnv {
 	env := goextract.NewTypeEnv(nil)
 	body := structItem.ChildByFieldName("body")
 	if body == nil {
+		return env
+	}
+	if body.Kind() == "ordered_field_declaration_list" {
+		index := 0
+		goextract.ForEachChild(body, func(c *tree_sitter.Node, field string) {
+			if field == "type" {
+				env.Declare(strconv.Itoa(index), ex.typeText(c))
+				index++
+			}
+		})
 		return env
 	}
 	for i := uint(0); i < body.NamedChildCount(); i++ {
@@ -46,10 +63,11 @@ func (ex *extractor) structFieldsOf(structItem *tree_sitter.Node) *goextract.Typ
 }
 
 // bodyEnv returns the environment of one function body: self, the
-// parameters, and every let binding.
+// parameters, and every let binding. A field of the type is not in it,
+// because Rust code names a field only through a value (fieldType).
 func (ex *extractor) bodyEnv(decl *tree_sitter.Node) *goextract.TypeEnv {
 	implType := ex.enclosingImplType(decl)
-	env := goextract.NewTypeEnv(ex.fields[implType])
+	env := goextract.NewTypeEnv(nil)
 	env.Declare("self", implType)
 	if params := decl.ChildByFieldName("parameters"); params != nil {
 		for i := uint(0); i < params.NamedChildCount(); i++ {
@@ -150,17 +168,35 @@ func (ex *extractor) exprType(env *goextract.TypeEnv, n *tree_sitter.Node) strin
 	case "type_cast_expression":
 		return ex.typeText(n.ChildByFieldName("type"))
 	case "field_expression":
-		value, field := n.ChildByFieldName("value"), n.ChildByFieldName("field")
-		if value != nil && field != nil && value.Kind() == "self" {
-			typ, _ := env.Lookup(field.Utf8Text(ex.src))
-			return typ
-		}
+		return ex.fieldType(env, n)
 	case "parenthesized_expression":
 		if n.NamedChildCount() > 0 {
 			return ex.exprType(env, n.NamedChild(0))
 		}
 	}
 	return ""
+}
+
+// fieldType returns the type of the field expression n: the type of the
+// field in the struct of the file that is the type of its value. A chain
+// of fields nests to the left, so the walk needs no recursion for it.
+func (ex *extractor) fieldType(env *goextract.TypeEnv, n *tree_sitter.Node) string {
+	// fields is in reverse order.
+	var fields []string
+	for n.Kind() == "field_expression" {
+		value, field := n.ChildByFieldName("value"), n.ChildByFieldName("field")
+		if value == nil || field == nil {
+			return ""
+		}
+		fields = append(fields, field.Utf8Text(ex.src))
+		n = value
+	}
+	typ := ex.exprType(env, n)
+	for _, field := range slices.Backward(fields) {
+		owner, _, _ := strings.Cut(typ, "<")
+		typ, _ = ex.fields[owner].Lookup(field)
+	}
+	return typ
 }
 
 // callArgs reads an arguments node.
