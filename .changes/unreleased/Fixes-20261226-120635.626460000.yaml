@@ -1,3 +1,0 @@
-kind: Fixes
-body: A call on the result of an ambiguous call, such as `Splitter.on(x).split(y)`, resolves when every overload returns the same type.
-time: 2026-12-26T12:06:35.62646-05:00

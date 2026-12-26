@@ -1,3 +1,0 @@
-kind: Fixes
-body: After you add or restore a class in the middle of an inheritance chain, `codegraph sync` links the files that read an inherited field to that field again, as a fresh index does.
-time: 2026-12-23T21:35:48.733585-05:00
