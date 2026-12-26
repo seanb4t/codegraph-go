@@ -391,6 +391,11 @@ func TestTSReceiverOfWrittenForms(t *testing.T) {
 				"src/use.js": "class Counter { bump(n) {} }\nconst typed = new Counter()\nfunction outer(o) {\n  using typed = o\n  function inner() { typed.bump(1) }\n  inner()\n}\n",
 			},
 			caller: "src/use.js inner"},
+		{scenario: "a static field of a class that the module declares with declare",
+			files: map[string]string{
+				"src/use.ts": "class Counter { bump(n: number) {} }\ndeclare class Holder { static typed: Counter }\nfunction viaStatic() { Holder.typed.bump(1) }\n",
+			},
+			caller: "src/use.ts viaStatic", want: "src/use.ts Counter.bump"},
 		{scenario: "a class that a function around the call declares",
 			files: map[string]string{
 				"src/use.ts": "function outer() {\n  class Local { static bump(n: number) {} }\n  function inner() { Local.bump(1) }\n  inner()\n}\n",

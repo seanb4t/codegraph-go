@@ -96,7 +96,7 @@ func (ex *extractor) collectLocals(root *tree_sitter.Node) {
 		n, in := it.n, it.in
 		at, end := uint32(n.StartByte()), uint32(n.EndByte())
 		inner := in
-		inner.module = in.module && (n.Kind() == "program" || n.Kind() == "export_statement")
+		inner.module = in.module && (n.Kind() == "program" || n.Kind() == "export_statement" || n.Kind() == "ambient_declaration")
 
 		switch n.Kind() {
 		case "function_declaration", "generator_function_declaration", "class_declaration", "abstract_class_declaration", "enum_declaration":
