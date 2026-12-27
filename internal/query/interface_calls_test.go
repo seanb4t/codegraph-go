@@ -77,7 +77,7 @@ func TestCallersListOnlyStoredCalls(t *testing.T) {
 }
 
 // TestImpactFollowsOnlyStoredCalls checks the first step of the walk and
-// a later step that reaches a method of an interface.
+// a later step that reaches a method that implements an interface.
 func TestImpactFollowsOnlyStoredCalls(t *testing.T) {
 	e := closerModule(t, nil)
 
@@ -104,7 +104,8 @@ func TestImpactFollowsOnlyStoredCalls(t *testing.T) {
 
 // TestAffectedFollowsOnlyStoredCalls checks that a change of one type
 // lists no test of another type that shares an interface, and no test
-// that reaches the type only through an interface value.
+// that reaches the type only through an interface value. The walk from
+// flush.go reaches a method at a later step.
 func TestAffectedFollowsOnlyStoredCalls(t *testing.T) {
 	e := closerModule(t, map[string]string{
 		"file_test.go":   "package main\n\nimport \"testing\"\n\nfunc TestFile(t *testing.T) { closeFile() }\n",
@@ -114,6 +115,7 @@ func TestAffectedFollowsOnlyStoredCalls(t *testing.T) {
 
 	for file, want := range map[string][]string{
 		"file.go":   {"TestFile"},
+		"flush.go":  {"TestFile"},
 		"socket.go": {"TestSocket"},
 	} {
 		got, err := e.Affected([]string{file}, 0)
@@ -162,10 +164,11 @@ func TestInterfaceCallIsNoCallerOfAnImplementation(t *testing.T) {
 // interfaceGraph is a drawn graph of types that each declare the methods
 // Close and Reset in a file of their own, and of interfaces that a drawn
 // part of the types implement. Each caller calls drawn methods, and an
-// outer function calls each caller. Close of each type calls leaf, so a
-// walk from leaf reaches a method at a later step.
+// outer function calls each caller. Close of a drawn part of the types
+// calls leaf, so a walk from leaf reaches a method at a later step.
 type interfaceGraph struct {
 	implements [][]int // for each type, the interfaces it implements
+	callsLeaf  []bool  // for each type, whether its Close calls leaf
 	callers    []drawnCaller
 }
 
@@ -184,6 +187,7 @@ func drawInterfaceGraph(t *rapid.T) interfaceGraph {
 	var g interfaceGraph
 	for range types {
 		g.implements = append(g.implements, rapid.SliceOfNDistinct(rapid.IntRange(0, 1), 0, 2, rapid.ID[int]).Draw(t, "implements"))
+		g.callsLeaf = append(g.callsLeaf, rapid.Bool().Draw(t, "callsLeaf"))
 	}
 	files := rapid.SampledFrom([]string{"use.go", "use_test.go"})
 	for range rapid.IntRange(1, 5).Draw(t, "callers") {
@@ -214,7 +218,9 @@ func (d interfaceGraph) engine(withImplements bool) *Engine {
 			g.node(id, goextract.KindMethod, name, typeFile(i), int32(m+2))
 			edge(typ, id, goextract.RefKindContains)
 		}
-		g.call(fmt.Sprintf("method%d", 2*i), "leaf")
+		if d.callsLeaf[i] {
+			g.call(fmt.Sprintf("method%d", 2*i), "leaf")
+		}
 		if withImplements {
 			for _, iface := range ifaces {
 				edge(typ, fmt.Sprintf("iface%d", iface), goextract.EdgeKindImplements)
@@ -272,7 +278,11 @@ func TestAnswersDoNotDependOnImplementsEdges(t *testing.T) {
 		},
 		"affected": func(e *Engine, typ int, _ string) (answer, error) {
 			r, err := e.Affected([]string{typeFile(typ)}, 0)
-			return answer{r, r.AffectedTests}, err
+			if err != nil {
+				return answer{}, err
+			}
+			fromLeaf, err := e.Affected([]string{"leaf.go"}, 0)
+			return answer{[]AffectedResult{r, fromLeaf}, r.AffectedTests}, err
 		},
 	}
 	for name, query := range queries {

@@ -379,9 +379,10 @@ func BuildImplementsIndex(r graphstore.Reader) (map[string][]*schema.Edge, error
 	return idx, nil
 }
 
-// buildContainsIndex maps each member of a type to the id of the type
-// that contains it, from one full IterateEdges("") scan, with
-// BuildReverseAdjacency's fresh-per-call discipline.
+// buildContainsIndex maps each contained node to the id of the node that
+// contains it: a member to its type, and a top-level symbol to its file.
+// It makes one full IterateEdges("") scan, with BuildReverseAdjacency's
+// fresh-per-call discipline.
 func buildContainsIndex(r graphstore.Reader) (map[string]string, error) {
 	it, err := r.IterateEdges("")
 	if err != nil {

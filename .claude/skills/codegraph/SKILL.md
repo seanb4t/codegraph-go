@@ -37,7 +37,7 @@ Full root cause, timeline, and evidence: [`.planning/debug/resolved/mcp-server-o
 
 ### Cross-file symbol lookup across dynamic dispatch
 
-"Where is X defined?" or "how does Y work?" sometimes has an answer that sits behind an interface implementation or a dynamic-dispatch hop — the call site names an interface method, and the implementation that actually runs lives in a different file entirely. A text search matches the call site's spelling, not the types that implement the interface. `codegraph_explore` (MCP), or `codegraph explore "<query>"` as the CLI fallback, can show the interface and the types that implement it, with their source. It shows no call path between them, because the index stores no call from the call site to an implementation. Read the implementations to find the one that runs.
+"Where is X defined?" or "how does Y work?" sometimes has an answer that sits behind an interface implementation or a dynamic-dispatch hop — the call site names an interface method, and the implementation that actually runs lives in a different file entirely. A text search matches the call site's spelling, not the types that implement the interface. `codegraph_explore` (MCP), or `codegraph explore "<query>"` as the CLI fallback, can show the interface and types that implement it. When three or more types implement the interface, it can show signatures without bodies, and it can leave some of the types out. It shows no call path between the call site and an implementation, because the index stores no such call. Read the files of the implementations to find the one that runs.
 
 ## Full reference
 

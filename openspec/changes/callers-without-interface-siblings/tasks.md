@@ -20,7 +20,7 @@ Each task that changes behavior starts with its tests. Run them, see them fail f
 
 - [x] 3.1 Check that the indexer revision did not change. Verify with `git diff --exit-code origin/main -- internal/schema/extractor_revision_gen.go && mise exec -- go run ./tools/indexrev -check`. Covers: none
 - [ ] 3.2 Run the whole suite and the linters. Verify with `mise exec -- task test lint`. Covers: none
-- [ ] 3.3 Add a changelog fragment that says what the three commands no longer list, and that `affected` lists fewer tests: `mise exec -- task changie -- new --interactive=false -k Fixes -b "<one sentence>"`. Verify with `git diff --name-only --diff-filter=A origin/main -- .changes/unreleased | rg -q Fixes`. Covers: none
+- [x] 3.3 Add a changelog fragment that says what the three commands no longer list, and that `affected` lists fewer tests: `mise exec -- task changie -- new --interactive=false -k Fixes -b "<one sentence>"`. Verify with `git diff --name-only --diff-filter=A origin/main -- .changes/unreleased | rg -q Fixes`. Covers: none
 
 ## Workflow follow-up
 

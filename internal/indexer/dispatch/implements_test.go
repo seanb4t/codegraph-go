@@ -108,7 +108,7 @@ func TestSynthesizeImplements_EmbeddedInterfaceComposed(t *testing.T) {
 // with zero method specs (even after composing embeds) is never a
 // synthesis target — Go's interface{} is trivially satisfied by
 // everything, and synthesizing that edge for every struct would be pure
-// noise for a dispatch-traversal consumer.
+// noise for a reader of the implements edges.
 func TestSynthesizeImplements_EmptyInterfaceNeverMatches(t *testing.T) {
 	structMethods := TypeMethods{
 		"struct:Widget": {{Name: "Read", Arity: 1}},
