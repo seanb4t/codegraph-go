@@ -135,7 +135,7 @@ WHEN macro arguments that the indexer reads declare a function, the indexer SHAL
 
 ### Requirement: A name that macro arguments declare is a local
 
-WHEN macro arguments that the indexer reads declare a name as a closure parameter, a `let` binding or a `for` pattern, and the pattern is one name, with or without `mut`, a written type or a typed initializer SHALL give the receiver its type for the calls in those arguments. A name with no known type SHALL NOT resolve as a type or a module of that name. This SHALL hold in a nested function too. The declaration SHALL NOT change the type of a name outside those arguments.
+WHEN a closure parameter, a `let` binding or a `for` pattern in macro arguments that the indexer reads declares one name, its written type or typed initializer SHALL type the receiver for the calls in those arguments. IF the code around the invocation gives the name another type, THEN the name SHALL have no known type there. A name with no known type SHALL NOT resolve as a type or a module of that name. The declaration SHALL NOT change the type of a name outside those arguments.
 
 #### Scenario: A closure parameter with a written type
 
@@ -164,8 +164,13 @@ WHEN macro arguments that the indexer reads declare a name as a closure paramete
 
 #### Scenario: A closure parameter with the name of a typed parameter
 
-- **WHEN** a file declares `Line` with the method `width`, and a function `shadowed` with the parameter `line: &Line` holds `line.width();` and `run!(|line| line.trim());`
+- **WHEN** a file declares `Line` with the method `width`, and a function `shadowed` with the parameter `line: &Line` holds `run!(|line| line.trim());` and, on the next line, `line.width();`
 - **THEN** `codegraph callers width` lists `shadowed`
+
+#### Scenario: A call before a closure parameter with the same name and another type
+
+- **WHEN** a file declares `Line` and `Page`, each with a method `width`, a function `first` with the parameter `l: &Line` holds `run!(l.width(), |l: &Page| 1);`, and a function `plain` with the parameter `l: &Line` holds `l.width();`
+- **THEN** `codegraph callers width` lists `plain` for `Line.width`, and no call edge from `first` targets `Page.width`
 
 #### Scenario: Two invocations declare one name with two types
 

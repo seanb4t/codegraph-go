@@ -68,7 +68,7 @@ The extractor asks the parser for this interface. With a parser that lacks it, t
 
 Alternatives:
 
-- A third method of `Parser`. Each of the fifteen test stubs of the interface needs it, and each other language has no use for it.
+- A third method of `Parser`. Each test stub of the interface needs it, and each other language has no use for it.
 - A tree-sitter parser of its own in the Rust extractor. It goes around the parser seam and its size limit.
 
 ### D3: Which invocations the extractor reads
@@ -108,6 +108,8 @@ A name that the arguments declare needs a scope in both structures. With `TypeEn
 **The names.** `bodyNames` gets a parent and a constructor, `newBodyNames(parent)`, as `goextract.TypeEnv` has. The constructor always makes both maps. A lookup of a value or of an item asks the child and then each parent, and the four readers use it. The walk of `bodyNamesOf` becomes a method that adds the names below a node to a `bodyNames`. `collectBody` calls it for the function item, and the macro case calls it for the root of the parsed tree. The walk adds each name that a pattern of any form binds, each function that the arguments declare, and each `use`, type and module in them.
 
 **The types.** The declaration walk of `bodyEnv` in `typeenv.go` moves into one method that takes an environment and a node. It declares each closure parameter, `let` binding and `for` pattern whose pattern is one name. `bodyEnv` calls it on the body of the function. The macro case calls it on the root of the parsed tree, with a child from `goextract.NewTypeEnv`.
+
+The child covers the whole invocation, and a declaration has no start position. So in `run!(l.width(), |l: &Page| 1)` with the parameter `l: &Line`, the first `l` would get the type `Page` and a wrong edge. To prevent this, the macro case also declares each such name in the child with the type that the scopes around the invocation give it. `TypeEnv` gives no type for a name with two types that disagree, so the call gets no edge. One scope with both declarations gives the same result outside a macro. In the prototype, this rule changes no edge of ripgrep or serde_json.
 
 The grammar reads `mut cmd: TestCommand` as a parameter with the pattern `cmd` and `mut` beside it. So it counts as one name, and `cmd` gets its type. The closures of `rgtest!` in ripgrep have this form. With no type, `|mut item|` is a pattern of another form: `TypeEnv` does not get the name, but `bodyNames` does, so a call on `item` reaches no type of that name.
 
@@ -172,6 +174,8 @@ Nothing blocks the implementation: the indexer revision (#492) and the imports (
 - The weekly fuzz run: `.github/workflows/fuzz.yml` and the task `test:fuzz`.
 - The code of D1, D3 and D6 goes into `internal/indexer/mainstream/rustextract/macroargs.go` (new).
 - A table of Rust trees with each edge that the graph must have: `rustCase`, `runRustCases` and `inLib` in `internal/indexer/rustimports_test.go`. A case names every call edge, so an edge that it does not expect fails it.
+- The random edits of Rust files that compare a sync with a fresh index: `propRustDecls` and `TestSyncEqualsFreshIndex` in `internal/indexer/sync_property_test.go`.
+- The recorded counts of the locked corpora: `corpora/observations.json`, which `task corpora:measure` writes.
 - A sync test that compares with a fresh index: `runSyncCases` in `internal/indexer/sync_cinclude_test.go`, as `TestRustImportSyncEquivalence` in `internal/indexer/rustimports_test.go` uses it.
 - A native fuzz target with a seed corpus: `internal/graphstore/keyenc_fuzz_test.go`.
 - The matrix entry and its mirror: `internal/indexer/capability/matrix.go`, `docs/LANGUAGE-CAPABILITY-MATRIX.md`.
@@ -182,7 +186,7 @@ Nothing blocks the implementation: the indexer revision (#492) and the imports (
 - I2: Reading macro arguments only adds references. Each reference that the extractor gives with a parser that lacks `RangeParser`, it gives with the CGo parser too, and each added reference lies inside the token tree of a macro invocation. Enforced: `internal/indexer/mainstream/rustextract/macroargs.go`. Test: `FuzzMacroArguments`.
 - I3: After a range parse, the parser parses whole sources again. Enforced: `internal/parser/cgo/parser_cgo.go`. Test: `TestCGoParseRange`.
 - I4: A range parse never gives a source over the size limit to the C parser. Enforced: `internal/parser/cgo/parser_cgo.go`. Test: `TestCGoParseRange`.
-- I5: A sync leaves the same nodes and edges as a fresh index of the same tree, also for a call edge whose source is a file node. Enforced: `internal/indexer/sync.go`. Test: `TestRustMacroCallSyncEquivalence`.
+- I5: A sync leaves the same nodes and edges as a fresh index of the same tree, also for a call edge whose source is a file node. Enforced: `internal/indexer/sync.go`. Test: `TestRustMacroCallSyncEquivalence` and `TestSyncEqualsFreshIndex`.
 - I6: The extractor does not fail on any bytes. Arguments that do not parse add no reference. Enforced: `internal/indexer/mainstream/rustextract/macroargs.go`. Test: `FuzzMacroArguments`.
 
 ## Not covered
@@ -193,7 +197,9 @@ Nothing blocks the implementation: the indexer revision (#492) and the imports (
 - The first argument of `matches!` and of the two assertion forms of it. It is an expression, and the extractor reads none of these invocations.
 - A macro in a `const` or `static` initializer, and a macro in an inline `mod` block. A plain call there gets no edge today.
 - The type of a name whose pattern is no single name, such as `|(i, item)|` or `|&item|`. The name hides an import and a type of its name, but a method call on it gets no edge, inside a macro as outside one.
-- A name of such a pattern that is also the name of a typed local around it, such as `run!(|(line, n)| line.trim())` in a function with the parameter `line: &Line`. The call resolves with the type of the outer name, inside a macro as outside one (#579).
+- A name of such a pattern, or of `|mut line|` with no written type, that is also the name of a typed local around it, such as `run!(|(line, n)| line.trim())` in a function with the parameter `line: &Line`. The call resolves with the type of the outer name, inside a macro as outside one (#579).
+- A call on a name before a declaration of that name with a type, where the name before it has no known type, such as `run!(l.width(), |l: &Page| 1)` in the body of `for (i, l) in rows()`. The call gets an edge to `Page.width`, inside a macro as outside one.
+- A call on a name with a known type, in arguments that declare the name again with another type or with none. It gets no edge, inside a macro as outside one.
 - A name that the arguments bind and that is also a function of the file, such as `run!(|free| free(1))` beside `fn free`. The call gets an edge to the function of the file, inside a macro as outside one.
 - A call on the result of a function whose written return type is `Self`. Pass 2 finds no type of that name, inside a macro as outside one (#482).
 - An invocation that ends at the last byte of a file of exactly `MaxSourceBytes` bytes. The range parse refuses the longer copy, and that invocation gives no edge.

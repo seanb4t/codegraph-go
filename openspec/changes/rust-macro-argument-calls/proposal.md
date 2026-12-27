@@ -48,5 +48,6 @@ None.
 - `internal/indexer`: no change to pass 2 or to the sync. A call edge can have a file node as its source.
 - `internal/schema/extractor_revision_gen.go`: the indexer revision grows from the 19 of `main`, so each store is rebuilt one time.
 - `internal/indexer/capability/matrix.go`, `docs/LANGUAGE-CAPABILITY-MATRIX.md`: the Rust rows.
+- `corpora/observations.json`, `docs/CORPUS-MEASUREMENT.md`: the recorded counts of pydantic, the one locked corpus with Rust files.
 - A full index of a Rust repository takes longer, because each macro invocation costs one more parse of its arguments. The prototype uses 21% more CPU time on ripgrep and 16% more on serde_json.
 - No new dependency.
