@@ -167,8 +167,7 @@ func TestExtract_PackageOverridesModuleKey(t *testing.T) {
 }
 
 // TestExtract_Import proves import produces a RefKindImports unresolved ref
-// AND populates FileResult.Imports (unlike Rust's `use`, mirroring PHP's
-// `use` decision -- types.go).
+// AND populates FileResult.Imports, as PHP's `use` does (types.go).
 func TestExtract_Import(t *testing.T) {
 	src := "import kotlin.collections.List\n\nfun topLevel(): Int {\n    return 1\n}\n"
 	p := newTestParser(t)

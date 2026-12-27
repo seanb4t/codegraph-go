@@ -334,8 +334,7 @@ func TestExtract_ParenthesizedFunctionDeclarator(t *testing.T) {
 // TestExtract_OutOfLineMethodContainsEdge proves a C++ out-of-line method
 // definition (`RetType Type::method() {}`) produces a same-file
 // type->method contains IntraEdge when the qualifying type is declared in
-// the same file, mirroring rustextract's identical cross-file impl-block
-// pattern.
+// the same file.
 func TestExtract_OutOfLineMethodContainsEdge(t *testing.T) {
 	src := "class Circle {\npublic:\n    double area();\n};\n\ndouble Circle::area() {\n    return 1.0;\n}\n"
 	p := newCppTestParser(t)
@@ -407,8 +406,7 @@ func TestExtract_NoFieldNodes(t *testing.T) {
 
 // TestExtract_Includes proves preproc_include produces a RefKindImports
 // unresolved ref for both quoted and system-lib forms, and never populates
-// FileResult.Imports (types.go's documented gap, mirroring Rust's `use`
-// decision).
+// FileResult.Imports (types.go's documented gap).
 func TestExtract_Includes(t *testing.T) {
 	src := "#include \"foo.h\"\n#include <stdio.h>\n\nint main() {\n    return 0;\n}\n"
 	p := newCTestParser(t)

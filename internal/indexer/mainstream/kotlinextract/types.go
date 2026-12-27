@@ -49,8 +49,7 @@
 //     dotted qualified_identifier text). FileResult.Imports IS populated
 //     (alias = the qualified name's last dotted segment, mirroring PHP's
 //     `use` decision — a Kotlin import target is unambiguously a
-//     class/function/property's own simple name, not an ambiguous crate-
-//     relative path the way Rust's `use` is).
+//     class/function/property's own simple name).
 //   - delegation_specifier (a class_declaration's own superclass/interface
 //     conformance list, one per delegation_specifier -- either a plain
 //     `user_type` for interface conformance or a `constructor_invocation`

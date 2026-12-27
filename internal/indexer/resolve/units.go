@@ -435,8 +435,8 @@ func (g *Global) Assemble(t TypeOutput, c CallOutput) (Unit, error) {
 			targetID, ok := g.retry(p.ref)
 			if !ok {
 				u.Unresolved++
-				if p.wait != nil && t.file != nil {
-					t.file.UnresolvedNames = append(t.file.UnresolvedNames, p.wait)
+				if t.file != nil {
+					t.file.UnresolvedNames = append(t.file.UnresolvedNames, p.waits...)
 				}
 				continue
 			}

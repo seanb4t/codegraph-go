@@ -18,13 +18,44 @@ type syncStep struct {
 func edit(path, src string) syncStep { return syncStep{path: path, src: &src} }
 func drop(path string) syncStep      { return syncStep{path: path} }
 
+// syncCase is a tree, the edits of it that one sync takes, and a check of
+// the graph after that sync.
+type syncCase struct {
+	name  string
+	files map[string]string
+	steps []syncStep
+	check func(t *testing.T, g *overloadGraph)
+}
+
+// runSyncCases indexes the tree of each case, makes its edits and runs one
+// sync. The store must then be the store of a fresh index of the same
+// tree.
+func runSyncCases(t *testing.T, cases []syncCase) {
+	t.Helper()
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			root, storeDir := testtree.Write(t, tc.files), t.TempDir()
+			if _, err := Run(root, storeDir, Options{}); err != nil {
+				t.Fatalf("Run: %v", err)
+			}
+			for _, s := range tc.steps {
+				if s.src == nil {
+					removeAt(t, root, s.path)
+				} else {
+					writeFile(t, filepath.Join(root, s.path), *s.src)
+				}
+			}
+			if _, err := Sync(root, storeDir, Options{}); err != nil {
+				t.Fatalf("Sync: %v", err)
+			}
+			requireSyncEqualsRun(t, root, storeDir)
+			tc.check(t, readGraph(t, storeDir))
+		})
+	}
+}
+
 func TestCIncludeSyncEquivalence(t *testing.T) {
-	cases := []struct {
-		name  string
-		files map[string]string
-		steps []syncStep
-		check func(t *testing.T, g *overloadGraph)
-	}{
+	runSyncCases(t, []syncCase{
 		{
 			name:  "A definition appears after the call",
 			files: map[string]string{"add.h": headerPrototypeTree()["add.h"], "main.c": headerPrototypeTree()["main.c"]},
@@ -171,27 +202,7 @@ func TestCIncludeSyncEquivalence(t *testing.T) {
 			steps: []syncStep{edit("add2.c", "int add(int a, int b) { return b + a; }\n")},
 			check: calls("main.c", "run", "add.h function add prototype"),
 		},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			root, storeDir := testtree.Write(t, tc.files), t.TempDir()
-			if _, err := Run(root, storeDir, Options{}); err != nil {
-				t.Fatalf("Run: %v", err)
-			}
-			for _, s := range tc.steps {
-				if s.src == nil {
-					removeAt(t, root, s.path)
-				} else {
-					writeFile(t, filepath.Join(root, s.path), *s.src)
-				}
-			}
-			if _, err := Sync(root, storeDir, Options{}); err != nil {
-				t.Fatalf("Sync: %v", err)
-			}
-			requireSyncEqualsRun(t, root, storeDir)
-			tc.check(t, readGraph(t, storeDir))
-		})
-	}
+	})
 }
 
 // calls checks the targets of the calls from the function name in file.

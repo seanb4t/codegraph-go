@@ -53,9 +53,9 @@
 //     directly rather than descending further). FileResult.Imports is
 //     NEVER populated: a Swift `import Foundation` names a whole external
 //     module, not a moduleKey-shaped identifier this tier could match
-//     against a same-repo file's own computed ModuleKey (mirrors Rust's
-//     identical `use` decision — no local per-symbol import table exists in
-//     Swift's own import syntax to key off of in the first place).
+//     against a same-repo file's own computed ModuleKey (no local
+//     per-symbol import table exists in Swift's own import syntax to key
+//     off of in the first place).
 //   - inheritance_specifier (a class/struct/actor/protocol_declaration's own
 //     direct, unfielded child — ONE per conformance/superclass, verified via
 //     a live parse-tree dump with a multi-conformance `class Foo: A, B`) ->

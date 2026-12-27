@@ -33,11 +33,11 @@ type CallOutput struct {
 }
 
 // pendingRef is a call that did not resolve, kept for the conformance
-// retry of Link, with the name its file waits on when the retry fails
-// too, or nil.
+// retry of Link, with the names its file waits on when the retry fails
+// too.
 type pendingRef struct {
-	ref  goextract.UnresolvedRef
-	wait *schema.UnresolvedName
+	ref   goextract.UnresolvedRef
+	waits []*schema.UnresolvedName
 }
 
 // Calls resolves the calls of r against view and h, against candidate
@@ -87,11 +87,14 @@ func Calls(view symbols.View, h symbols.Hierarchy, r goextract.FileResult) CallO
 		default:
 			// Not counted as unresolved yet (Pitfall 3): the call may still
 			// resolve through the conformance retry.
-			var w *schema.UnresolvedName
+			p := pendingRef{ref: ref}
 			if o.waitName != "" {
-				w = &schema.UnresolvedName{ModuleKey: o.waitModule, Name: o.waitName}
+				p.waits = append(p.waits, &schema.UnresolvedName{ModuleKey: o.waitModule, Name: o.waitName})
+				if o.waitTypeModule != "" {
+					p.waits = append(p.waits, &schema.UnresolvedName{ModuleKey: o.waitTypeModule, Name: o.waitName})
+				}
 			}
-			*pending = append(*pending, pendingRef{ref: ref, wait: w})
+			*pending = append(*pending, p)
 		}
 	}
 	for _, ref := range r.Unresolved {

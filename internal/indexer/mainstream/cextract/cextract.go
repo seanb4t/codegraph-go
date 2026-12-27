@@ -520,8 +520,7 @@ func (ex *extractor) emitOutOfLineMethod(decl *tree_sitter.Node, scope, name str
 	} else {
 		// The qualifying type is declared in a different file (typically
 		// the paired header) — Pass 2 resolves this once it has a global,
-		// cross-file symbol index (mirrors rustextract's identical
-		// cross-file impl-block handling).
+		// cross-file symbol index.
 		pos := decl.StartPosition()
 		ex.result.Unresolved = append(ex.result.Unresolved, goextract.UnresolvedRef{
 			FromID: id, Name: scope, Kind: goextract.RefKindContains,

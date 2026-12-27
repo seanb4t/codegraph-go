@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"maps"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -16,12 +17,13 @@ const (
 	testSrc = "package indexer\n\nfunc F() int {\n\tx := 1\n\treturn x\n}\n"
 )
 
-// baseTree is a tree with one source file, one tree-sitter module and the
-// package that holds the record.
+// baseTree is a tree with one source file in each directory of the
+// indexer, one tree-sitter module and the package that holds the record.
 func baseTree() map[string]string {
 	return map[string]string{
 		"go.mod":                  testMod,
 		"internal/indexer/a.go":   testSrc,
+		"internal/tomlline/t.go":  "package tomlline\n",
 		"internal/schema/meta.go": "package schema\n",
 	}
 }
@@ -80,6 +82,7 @@ func TestHashInputs(t *testing.T) {
 		{"a file under testdata", map[string]string{"internal/indexer/testdata/fixture/b.go": "package fixture\n\nfunc G() {}\n"}, true},
 		{"a second source file", map[string]string{"internal/indexer/resolve/b.go": "package resolve\n\nfunc G() {}\n"}, false},
 		{"a renamed file", map[string]string{"internal/indexer/a.go": "", "internal/indexer/b.go": testSrc}, false},
+		{"a statement of the manifest reader", map[string]string{"internal/tomlline/t.go": "package tomlline\n\nfunc G() {}\n"}, false},
 		{"a file outside the indexer", map[string]string{"internal/query/q.go": "package query\n\nfunc Q() {}\n"}, true},
 		{"a tree-sitter module version", map[string]string{"go.mod": strings.Replace(testMod, "go-tree-sitter v0.25.0", "go-tree-sitter v0.26.0", 1)}, false},
 		{"the version of another module", map[string]string{"go.mod": strings.Replace(testMod, "x/mod v0.44.0", "x/mod v0.45.0", 1)}, true},
@@ -234,13 +237,15 @@ func TestGenerateKeepsOrRaisesByOne(t *testing.T) {
 			t.Errorf("the check after the run: exit %d\n%s", code, out)
 		}
 	})
-	t.Run("a tree with no source file is an error that writes no record", func(t *testing.T) {
-		root := writeTree(t, with(baseTree(), map[string]string{"internal/indexer/a.go": ""}))
-		if code, out := indexrev(t, root); code == 0 || !strings.Contains(out, "needs at least one of each") {
-			t.Errorf("exit %d, want a failure for the count of the source files\n%s", code, out)
-		}
-		if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(recordPath))); !errors.Is(err, fs.ErrNotExist) {
-			t.Errorf("the run wrote a record: Stat = %v", err)
+	t.Run("a source directory with no source file is an error that writes no record", func(t *testing.T) {
+		for _, file := range []string{"internal/indexer/a.go", "internal/tomlline/t.go"} {
+			root := writeTree(t, with(baseTree(), map[string]string{file: ""}))
+			if code, out := indexrev(t, root); code == 0 || !strings.Contains(out, "found no source file under "+path.Dir(file)) {
+				t.Errorf("without %s: exit %d, want a failure that names its directory\n%s", file, code, out)
+			}
+			if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(recordPath))); !errors.Is(err, fs.ErrNotExist) {
+				t.Errorf("without %s: the run wrote a record: Stat = %v", file, err)
+			}
 		}
 	})
 	t.Run("an argument that is no flag is an error that writes nothing", func(t *testing.T) {
@@ -277,7 +282,7 @@ func TestCheck(t *testing.T) {
 	t.Run("a current record passes and reports its inputs", func(t *testing.T) {
 		root, _ := generated(t)
 		code, out := indexrev(t, root, "-check")
-		if code != 0 || !strings.Contains(out, "indexrev: hashed 1 source files and 1 modules") {
+		if code != 0 || !strings.Contains(out, "indexrev: hashed 2 source files and 1 modules") {
 			t.Errorf("exit %d, want 0 and the count line\n%s", code, out)
 		}
 	})
@@ -301,14 +306,14 @@ func TestCheck(t *testing.T) {
 	})
 	// The record of each of the next two cases holds the hash of the
 	// inputs that are left, so only the count of the inputs fails it.
-	t.Run("a tree with no source file fails", func(t *testing.T) {
+	t.Run("a source directory with no source file fails", func(t *testing.T) {
 		root, _ := generated(t)
 		if err := os.Remove(filepath.Join(root, "internal", "indexer", "a.go")); err != nil {
 			t.Fatal(err)
 		}
 		writeCurrentRecord(t, root)
-		if code, out := indexrev(t, root, "-check"); code == 0 || !strings.Contains(out, "hashed 0 source files") || !strings.Contains(out, "needs at least one of each") {
-			t.Errorf("exit %d, want a failure for the count of the source files\n%s", code, out)
+		if code, out := indexrev(t, root, "-check"); code == 0 || !strings.Contains(out, "found no source file under internal/indexer") {
+			t.Errorf("exit %d, want a failure that names the directory\n%s", code, out)
 		}
 	})
 	t.Run("a go.mod with no tree-sitter module fails", func(t *testing.T) {
@@ -318,7 +323,7 @@ func TestCheck(t *testing.T) {
 			t.Fatal(err)
 		}
 		writeCurrentRecord(t, root)
-		if code, out := indexrev(t, root, "-check"); code == 0 || !strings.Contains(out, "and 0 modules") || !strings.Contains(out, "needs at least one of each") {
+		if code, out := indexrev(t, root, "-check"); code == 0 || !strings.Contains(out, "and 0 modules") || !strings.Contains(out, "found no tree-sitter module") {
 			t.Errorf("exit %d, want a failure for the count of the modules\n%s", code, out)
 		}
 	})

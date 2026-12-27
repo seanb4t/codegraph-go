@@ -50,7 +50,7 @@ type Declarations struct {
 }
 
 // OutsideMember is a method that a file declares for a type of another
-// file, as Go and Rust allow. TypeName names the type in the module of the
+// file, as Go allows. TypeName names the type in the module of the
 // file.
 type OutsideMember struct{ ID, TypeName string }
 

@@ -5,8 +5,8 @@
 // copy of that vocabulary.
 //
 // This is a MAINSTREAM-tier extractor (LANG-06, D-04): full structural
-// extraction, but only best-effort SAME-FILE/SAME-MODULE cross-reference
-// resolution — not the priority-4 full-import-resolution bar. Every
+// extraction, but best-effort cross-reference resolution — not the
+// priority-4 full-import-resolution bar. Every
 // resolution gap named below is a deliberate, documented tier boundary, not
 // a bug.
 //
@@ -25,28 +25,26 @@
 //     top-level-only scope) — items nested inside a `mod foo { ... }` inline
 //     module block are NOT descended into; a documented, accepted gap for
 //     this tier.
-//   - Rust has no field_declaration-equivalent node this extractor visits at
-//     all — a struct's own fields are never walked, matching the ratified "no
-//     field node" skip every other extractor in this project already applies.
+//   - A struct's own fields give no node, as in every other extractor of
+//     this project. The extractor reads their types, for the type of a field
+//     expression.
 //   - use_declaration -> goextract.RefKindImports, one ref per leaf path
-//     (handling the plain/aliased/grouped-brace/wildcard shapes). This
-//     extractor deliberately NEVER populates FileResult.Imports from a `use`
-//     statement: resolving `use crate::foo::Bar` into a moduleKey that
-//     actually matches the target file's own computed moduleKey
-//     (languages_rust.go's crate-name + module-path scheme) requires knowing
-//     the enclosing crate's name at Extract time, which this function's
-//     shared cross-language signature does not provide (the same
-//     architectural constraint tsextract's Config/SetConfig side-channel
-//     pattern solves for TS/JS's tsconfig paths — out of scope for this
-//     mainstream-tier plan). Consequently cross-file `use`-qualified call/
-//     trait-impl resolution is NOT implemented; only same-file (and,
-//     incidentally, any other file sharing the exact same computed
-//     rustModulePath) resolution via an empty PkgAlias works.
+//     (handling the plain/aliased/grouped-brace/wildcard shapes). The
+//     top-level use, extern crate and mod declarations also fill the name
+//     table of names.go. A path that starts with a name of the table, or
+//     with crate, self, super or the name of a crate, stands for its full
+//     module path. A call and the trait of an impl block get that path as
+//     their alias, and FileResult.Imports maps it to itself. The type of a
+//     value gets it in its own text, with no alias. A declaration of the
+//     file comes before an import of its name. A glob import, a re-export and a use declaration in a
+//     function body are not followed. The module path of a file comes from
+//     its Cargo.toml (extract/rustmanifest.go). The gaps of the Rust entry
+//     in capability/matrix.go name each limit.
 //   - impl_item: the "type" field's struct/enum gets each of the impl
 //     block's own function_item children extracted as KindMethod nodes,
 //     attached via a same-file contains IntraEdge when the impl'd type is
-//     declared in this same file, or a RefKindContains unresolved ref
-//     otherwise (mirrors goextract's cross-file receiver-type handling).
+//     declared in this same file. Otherwise the method has no owner: the
+//     bare name of its type names nothing in another file.
 //     When the impl_item ALSO carries a "trait" field (`impl Trait for
 //     Type`), one RefKindEmbeds unresolved ref (Type -> Trait) is emitted,
 //     undistinguished from a "some other embed" shape at parse time (Pattern
@@ -54,18 +52,20 @@
 //     to an interface node, exactly like Java/C#/TS/Python's own extends/
 //     implements-shaped refs.
 //   - call_expression -> goextract.RefKindCalls. A bare identifier callee is
-//     an unqualified call (empty PkgAlias). A field_expression callee
-//     (`recv.method()`) classifies its receiver through receiver() and
-//     goextract.Receiver, never by its case (D18): a name the body's
-//     TypeEnv declares gives its type, or a LocalAlias when the type is
-//     unknown; `self` takes its type from the environment; an imported
-//     name gives its import alias; any other identifier is a candidate
-//     type for pass 2; another expression gives its exprType, or
-//     UnknownAlias(kind). A scoped_identifier callee (`Type::method()` /
-//     `Self::method()` / `crate::method()`) gives `Self` the type of the
-//     enclosing impl block, sends any other identifier path segment
-//     through Receiver, gives self, crate and super an empty alias, and
-//     UnknownAlias to anything else.
+//     an unqualified call (empty PkgAlias), unless the table of names.go
+//     holds it: its alias is then the module of the import and its name the
+//     last name of the path. A name that the function body binds or
+//     declares hides the import. A field_expression callee
+//     (`recv.method()`) classifies its receiver through receiver(), never
+//     by its case (D18): a name the body's TypeEnv declares gives its type,
+//     or a LocalAlias when the type is unknown; `self` takes its type from
+//     the environment; any other identifier is a candidate type for pass 2;
+//     another expression gives its exprType, or UnknownAlias(kind). A
+//     scoped_identifier callee (`Type::method()`, `Self::method()`,
+//     `crate::util::helper()`) gives `Self` the type of the enclosing impl
+//     block. Any other path gets its full form as its alias, and as its
+//     receiver type when it can name a type, so pass 2 reads it as a type
+//     and as a module. UnknownAlias goes to anything else.
 //
 // Explicitly out of scope for this mainstream tier (named for the D-11
 // capability matrix, not silently missing):

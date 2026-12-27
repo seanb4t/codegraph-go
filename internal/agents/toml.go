@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+
+	"github.com/seanb4t/codegraph-go/internal/tomlline"
 )
 
 // spliceTOMLTable and stripTOMLTable are a hand-rolled, ~100-line TOML
@@ -87,7 +89,7 @@ func stripTOMLTable(content, tableName string) string {
 	// every caller (today, only codexTarget.Uninstall) keys its
 	// keep-clean removal off of, instead of every caller having to
 	// separately special-case a BOM-only residual.
-	beforeIsEmptyOrBOMOnly := before == "" || before == tomlBOM
+	beforeIsEmptyOrBOMOnly := before == "" || before == tomlline.BOM
 
 	switch {
 	case beforeIsEmptyOrBOMOnly && after == "":
@@ -122,19 +124,19 @@ func stripTOMLTable(content, tableName string) string {
 func findTOMLTableRange(content, tableName string) (start, end int, found bool) {
 	header := "[" + tableName + "]"
 	subtablePrefix := tableName + "."
-	lines := splitTOMLLines(content)
+	lines := tomlline.Split(content)
 
-	var state tomlLineState
+	var state tomlline.State
 	headerIdx := -1
 	for i, ln := range lines {
-		isHeader := state.neutral() && isTOMLHeaderLine(ln.text)
-		if isHeader && strings.TrimSpace(stripTOMLTrailingComment(ln.text)) == header {
+		isHeader := state.Neutral() && tomlline.IsHeader(ln.Text)
+		if isHeader && strings.TrimSpace(tomlline.StripComment(ln.Text)) == header {
 			headerIdx = i
-			start = ln.offset
-			state.scan(ln.text)
+			start = ln.Offset
+			state.Scan(ln.Text)
 			break
 		}
-		state.scan(ln.text)
+		state.Scan(ln.Text)
 	}
 	if headerIdx == -1 {
 		return 0, 0, false
@@ -143,95 +145,32 @@ func findTOMLTableRange(content, tableName string) (start, end int, found bool) 
 	endIdx := -1
 	for i := headerIdx + 1; i < len(lines); i++ {
 		ln := lines[i]
-		isHeader := state.neutral() && isTOMLHeaderLine(ln.text)
+		isHeader := state.Neutral() && tomlline.IsHeader(ln.Text)
 		if isHeader {
-			path := tomlHeaderPath(ln.text)
+			path := tomlHeaderPath(ln.Text)
 			if path != tableName && !strings.HasPrefix(path, subtablePrefix) {
 				endIdx = i
 				break
 			}
 		}
-		state.scan(ln.text)
+		state.Scan(ln.Text)
 	}
 
 	var endOffset int
 	if endIdx == -1 {
 		endOffset = len(content)
 	} else {
-		endOffset = lines[endIdx].offset
+		endOffset = lines[endIdx].Offset
 	}
 	backoff := endIdx
 	if backoff == -1 {
 		backoff = len(lines)
 	}
-	for backoff-1 > headerIdx && isTOMLBlankOrCommentLine(lines[backoff-1].text) {
+	for backoff-1 > headerIdx && isTOMLBlankOrCommentLine(lines[backoff-1].Text) {
 		backoff--
-		endOffset = lines[backoff].offset
+		endOffset = lines[backoff].Offset
 	}
 	return start, endOffset, true
-}
-
-// tomlLine is one line of a TOML file's text (excluding its terminating
-// "\n", but including any trailing "\r" so a CRLF file's carriage return
-// never splits from its line) together with its byte offset in the
-// original content.
-type tomlLine struct {
-	text   string
-	offset int
-}
-
-// tomlBOM is the UTF-8 byte-order mark (U+FEFF, EF BB BF). A Windows-
-// authored config.toml commonly opens with one (CR-01, 07-REVIEW.md).
-const tomlBOM = "\xef\xbb\xbf"
-
-// splitTOMLLines splits content into lines by "\n" only, recording each
-// line's starting byte offset. Unlike strings.Split, a trailing "\n" at
-// EOF produces no phantom empty final line — the empty element after a
-// final newline is not a line (D-07 interfaces note) — so back-off
-// scanning from EOF never mistakes "nothing after the last newline" for
-// an extra blank line.
-//
-// When content's absolute first three bytes are a UTF-8 BOM, that BOM is
-// emitted as its own synthetic zero-th "line" (offset 0, the 3 BOM bytes,
-// no trailing newline) rather than folded into whatever real line follows
-// it (CR-01, 07-REVIEW.md). This is the single point of entry
-// findTOMLTableRange, tomlTableConflict and tomlBoolSetting all funnel
-// through, so a BOM never defeats isTOMLHeaderLine's recognition of a
-// header that immediately follows it — the common shape for a project-
-// local Codex config.toml holding only the [mcp_servers.*] tables. The
-// BOM pseudo-line is never itself eligible to be a header (isTOMLHeaderLine
-// requires a "[" prefix) or to be spliced over, and every other line's
-// offset is unaffected, so content[start:end] byte-slicing elsewhere in
-// this file stays correct. Only content's true, absolute leading BOM is
-// special-cased this way — a BOM byte sequence appearing on any later
-// line is ordinary line content, never treated as leading whitespace to
-// strip before recognizing a header.
-func splitTOMLLines(content string) []tomlLine {
-	var lines []tomlLine
-	offset := 0
-	if strings.HasPrefix(content, tomlBOM) {
-		lines = append(lines, tomlLine{text: tomlBOM, offset: 0})
-		offset = len(tomlBOM)
-	}
-	for {
-		idx := strings.IndexByte(content[offset:], '\n')
-		if idx == -1 {
-			if offset < len(content) {
-				lines = append(lines, tomlLine{text: content[offset:], offset: offset})
-			}
-			return lines
-		}
-		lines = append(lines, tomlLine{text: content[offset : offset+idx], offset: offset})
-		offset += idx + 1
-	}
-}
-
-// isTOMLHeaderLine reports whether line, after stripping only leading
-// spaces/tabs, begins with "[" — the one predicate that recognizes a
-// "[x]" or "[[x]]" table header at any indentation (D-07). This function
-// is the file's only caller of the leading-whitespace trim it uses here.
-func isTOMLHeaderLine(line string) bool {
-	return strings.HasPrefix(strings.TrimLeft(line, " \t"), "[")
 }
 
 // isTOMLBlankOrCommentLine reports whether line, trimmed of surrounding
@@ -243,69 +182,13 @@ func isTOMLBlankOrCommentLine(line string) bool {
 	return trimmed == "" || strings.HasPrefix(trimmed, "#")
 }
 
-// stripTOMLTrailingComment returns line with any trailing "# comment"
-// removed, honoring single-line basic ("...") and literal ('...') string
-// boundaries so a '#' inside a quoted string is never mistaken for a
-// comment start. Only single-quote forms are handled — a header line
-// never carries a multi-line triple-quoted (basic or literal) string.
-func stripTOMLTrailingComment(line string) string {
-	i := 0
-	for i < len(line) {
-		switch line[i] {
-		case '#':
-			return line[:i]
-		case '"':
-			i = skipTOMLBasicString(line, i)
-		case '\'':
-			i = skipTOMLLiteralString(line, i)
-		default:
-			i++
-		}
-	}
-	return line
-}
-
-// skipTOMLBasicString returns the index just past the closing '"' of the
-// single-line basic string starting at line[start] (line[start] == '"'),
-// honoring backslash escapes. If no closing quote is found, it returns
-// len(line).
-func skipTOMLBasicString(line string, start int) int {
-	i := start + 1
-	for i < len(line) {
-		if line[i] == '\\' && i+1 < len(line) {
-			i += 2
-			continue
-		}
-		if line[i] == '"' {
-			return i + 1
-		}
-		i++
-	}
-	return i
-}
-
-// skipTOMLLiteralString returns the index just past the closing quote of
-// the single-line literal string starting at line[start] (line[start] is
-// a literal-string quote); literal strings have no escapes. If no
-// closing quote is found, it returns len(line).
-func skipTOMLLiteralString(line string, start int) int {
-	i := start + 1
-	for i < len(line) && line[i] != '\'' {
-		i++
-	}
-	if i < len(line) {
-		return i + 1
-	}
-	return i
-}
-
 // tomlHeaderPath returns the dotted table path named by a header line
-// (line must satisfy isTOMLHeaderLine): any trailing "# comment" and
+// (line must satisfy tomlline.IsHeader): any trailing "# comment" and
 // surrounding whitespace are removed, then one layer of "[" "]" is
 // unwrapped for a plain header and two layers for an array-of-tables
 // "[[...]]" header, so both forms compare on the same dotted text.
 func tomlHeaderPath(line string) string {
-	trimmed := strings.TrimSpace(stripTOMLTrailingComment(line))
+	trimmed := strings.TrimSpace(tomlline.StripComment(line))
 	trimmed = strings.TrimPrefix(trimmed, "[")
 	trimmed = strings.TrimSuffix(trimmed, "]")
 	trimmed = strings.TrimPrefix(trimmed, "[")
@@ -341,27 +224,27 @@ var errTOMLTableConflict = errors.New("codegraph's TOML table conflicts with an 
 func tomlTableConflict(content, tableName string) error {
 	subtablePrefix := tableName + "."
 	exactHeader := "[" + tableName + "]"
-	lines := splitTOMLLines(content)
+	lines := tomlline.Split(content)
 
 	rangeStart, rangeEnd, rangeFound := 0, 0, false
 	if s, e, found := findTOMLTableRange(content, tableName); found {
 		rangeStart, rangeEnd, rangeFound = s, e, true
 	}
 
-	var state tomlLineState
+	var state tomlline.State
 	currentTablePath := ""
 	exactHeaderCount := 0
 
 	for _, ln := range lines {
-		if !state.neutral() {
-			state.scan(ln.text)
+		if !state.Neutral() {
+			state.Scan(ln.Text)
 			continue
 		}
 
-		if isTOMLHeaderLine(ln.text) {
-			raw := strings.TrimSpace(stripTOMLTrailingComment(ln.text))
+		if tomlline.IsHeader(ln.Text) {
+			raw := strings.TrimSpace(tomlline.StripComment(ln.Text))
 			isArrayHeader := strings.HasPrefix(raw, "[[") && strings.HasSuffix(raw, "]]")
-			path := tomlNormalizedHeaderPath(ln.text)
+			path := tomlline.HeaderPath(ln.Text)
 
 			switch {
 			case isArrayHeader:
@@ -374,17 +257,17 @@ func tomlTableConflict(content, tableName string) error {
 					return tomlConflictError(lines, ln)
 				}
 			case strings.HasPrefix(path, subtablePrefix):
-				inOwnRange := rangeFound && ln.offset >= rangeStart && ln.offset < rangeEnd
+				inOwnRange := rangeFound && ln.Offset >= rangeStart && ln.Offset < rangeEnd
 				if !inOwnRange {
 					return tomlConflictError(lines, ln)
 				}
 			}
 			currentTablePath = path
-			state.scan(ln.text)
+			state.Scan(ln.Text)
 			continue
 		}
 
-		if keyPath, ok := tomlKeyTablePath(ln.text); ok {
+		if keyPath, _, ok := tomlline.KeyValue(ln.Text); ok {
 			effective := keyPath
 			if currentTablePath != "" {
 				effective = currentTablePath + "." + keyPath
@@ -394,142 +277,22 @@ func tomlTableConflict(content, tableName string) error {
 				return tomlConflictError(lines, ln)
 			}
 		}
-		state.scan(ln.text)
+		state.Scan(ln.Text)
 	}
 	return nil
 }
 
 // tomlConflictError builds the errTOMLTableConflict-wrapping error for
 // the conflicting line ln, naming its 1-based line number.
-func tomlConflictError(lines []tomlLine, ln tomlLine) error {
+func tomlConflictError(lines []tomlline.Line, ln tomlline.Line) error {
 	lineNo := 0
 	for i, l := range lines {
-		if l.offset == ln.offset {
+		if l.Offset == ln.Offset {
 			lineNo = i + 1
 			break
 		}
 	}
-	return fmt.Errorf("%w: line %d: %q", errTOMLTableConflict, lineNo, strings.TrimRight(ln.text, "\r"))
-}
-
-// tomlNormalizedHeaderPath returns the dotted table path named by a
-// header line, like tomlHeaderPath, but additionally splits on "."
-// outside quotes and unquotes/trims each segment (tomlSplitDottedPath),
-// so a quoted (`["a"."b"]`) or spaced (`[a . b]`) header normalizes to
-// the same path as its bare form `[a.b]` for conflict comparison.
-func tomlNormalizedHeaderPath(line string) string {
-	trimmed := strings.TrimSpace(stripTOMLTrailingComment(line))
-	trimmed = strings.TrimPrefix(trimmed, "[")
-	trimmed = strings.TrimSuffix(trimmed, "]")
-	trimmed = strings.TrimPrefix(trimmed, "[")
-	trimmed = strings.TrimSuffix(trimmed, "]")
-	return strings.Join(tomlSplitDottedPath(strings.TrimSpace(trimmed)), ".")
-}
-
-// tomlKeyTablePath reports the normalized dotted path named by the key
-// side of a "key = value" line (the text before the first "=" outside
-// any quoted segment), or ok=false if line carries no such unquoted "="
-// (e.g. a blank/comment line or an array-continuation line).
-func tomlKeyTablePath(line string) (path string, ok bool) {
-	trimmed := strings.TrimSpace(stripTOMLTrailingComment(line))
-	i := 0
-	for i < len(trimmed) {
-		switch trimmed[i] {
-		case '=':
-			keyText := strings.TrimSpace(trimmed[:i])
-			if keyText == "" {
-				return "", false
-			}
-			return strings.Join(tomlSplitDottedPath(keyText), "."), true
-		case '"':
-			i = skipTOMLBasicString(trimmed, i)
-		case '\'':
-			i = skipTOMLLiteralString(trimmed, i)
-		default:
-			i++
-		}
-	}
-	return "", false
-}
-
-// tomlSplitDottedPath splits a dotted TOML key/table path on "." that
-// occurs outside a quoted segment, trimming surrounding spaces and
-// unquoting each segment (basic "…" or literal '…'), so a quoted or
-// spaced variant of a path normalizes to the same segment list as its
-// bare form.
-func tomlSplitDottedPath(raw string) []string {
-	var segments []string
-	var cur strings.Builder
-	i := 0
-	n := len(raw)
-	for i < n {
-		switch raw[i] {
-		case '.':
-			segments = append(segments, strings.TrimSpace(cur.String()))
-			cur.Reset()
-			i++
-		case '"':
-			j := skipTOMLBasicString(raw, i)
-			cur.WriteString(tomlUnquoteBasic(raw[i:j]))
-			i = j
-		case '\'':
-			j := skipTOMLLiteralString(raw, i)
-			cur.WriteString(tomlUnquoteLiteral(raw[i:j]))
-			i = j
-		default:
-			cur.WriteByte(raw[i])
-			i++
-		}
-	}
-	segments = append(segments, strings.TrimSpace(cur.String()))
-	return segments
-}
-
-// tomlUnquoteBasic strips the surrounding quotes from a single-line
-// basic-string token (as returned by skipTOMLBasicString) and unescapes
-// \" and \\, the two escapes tomlString ever produces.
-func tomlUnquoteBasic(s string) string {
-	s = strings.TrimPrefix(s, `"`)
-	s = strings.TrimSuffix(s, `"`)
-	s = strings.ReplaceAll(s, `\"`, `"`)
-	s = strings.ReplaceAll(s, `\\`, `\`)
-	return s
-}
-
-// tomlUnquoteLiteral strips the surrounding quotes from a single-line
-// literal-string token (as returned by skipTOMLLiteralString); literal
-// strings have no escapes to undo.
-func tomlUnquoteLiteral(s string) string {
-	s = strings.TrimPrefix(s, `'`)
-	return strings.TrimSuffix(s, `'`)
-}
-
-// tomlKeyValue splits a "key = value" line (after stripping a trailing
-// comment) into its normalized dotted key path and raw value text — the
-// same key-side parse tomlKeyTablePath performs, but also returning the
-// value side, which tomlBoolSetting needs. ok is false under the same
-// conditions tomlKeyTablePath reports false for (no unquoted "=", or an
-// empty key).
-func tomlKeyValue(line string) (keyPath, value string, ok bool) {
-	trimmed := strings.TrimSpace(stripTOMLTrailingComment(line))
-	i := 0
-	for i < len(trimmed) {
-		switch trimmed[i] {
-		case '=':
-			keyText := strings.TrimSpace(trimmed[:i])
-			if keyText == "" {
-				return "", "", false
-			}
-			return strings.Join(tomlSplitDottedPath(keyText), "."), strings.TrimSpace(trimmed[i+1:]), true
-		case '"':
-			i = skipTOMLBasicString(trimmed, i)
-		case '\'':
-			i = skipTOMLLiteralString(trimmed, i)
-		default:
-			i++
-		}
-	}
-	return "", "", false
+	return fmt.Errorf("%w: line %d: %q", errTOMLTableConflict, lineNo, strings.TrimRight(ln.Text, "\r"))
 }
 
 // tomlBoolLiteral reports whether s (already trimmed of surrounding
@@ -564,11 +327,11 @@ func splitTOMLInlineTableEntries(s string) []string {
 			cur.Reset()
 			i++
 		case '"':
-			j := skipTOMLBasicString(s, i)
+			j := tomlline.SkipBasic(s, i)
 			cur.WriteString(s[i:j])
 			i = j
 		case '\'':
-			j := skipTOMLLiteralString(s, i)
+			j := tomlline.SkipLiteral(s, i)
 			cur.WriteString(s[i:j])
 			i = j
 		default:
@@ -591,7 +354,7 @@ func tomlInlineTableBoolValue(raw, key string) (value, ok bool) {
 	}
 	inner := trimmed[1 : len(trimmed)-1]
 	for _, part := range splitTOMLInlineTableEntries(inner) {
-		kp, v, kvOK := tomlKeyValue(part)
+		kp, v, kvOK := tomlline.KeyValue(part)
 		if !kvOK || kp != key {
 			continue
 		}
@@ -613,29 +376,29 @@ func tomlInlineTableBoolValue(raw, key string) (value, ok bool) {
 //   - a single-line inline `table = { ... key = true|false ... }` value.
 //
 // Any other shape — a non-boolean literal, the key inside an unrelated
-// table, or text inside a multi-line string/array (tomlLineState) — is
+// table, or text inside a multi-line string/array (tomlline.State) — is
 // reported unset (value=false, set=false), never guessed. The last matching
 // occurrence in content wins, mirroring TOML's own "last key assignment
 // wins" semantics for a file that (invalidly, but not this function's job to
 // reject) repeats a key.
 func tomlBoolSetting(content, table, key string) (value, set bool) {
-	lines := splitTOMLLines(content)
-	var state tomlLineState
+	lines := tomlline.Split(content)
+	var state tomlline.State
 	currentTablePath := ""
 
 	for _, ln := range lines {
-		if !state.neutral() {
-			state.scan(ln.text)
+		if !state.Neutral() {
+			state.Scan(ln.Text)
 			continue
 		}
 
-		if isTOMLHeaderLine(ln.text) {
-			currentTablePath = tomlNormalizedHeaderPath(ln.text)
-			state.scan(ln.text)
+		if tomlline.IsHeader(ln.Text) {
+			currentTablePath = tomlline.HeaderPath(ln.Text)
+			state.Scan(ln.Text)
 			continue
 		}
 
-		keyPath, kv, ok := tomlKeyValue(ln.text)
+		keyPath, kv, ok := tomlline.KeyValue(ln.Text)
 		if ok {
 			switch {
 			case currentTablePath == table && keyPath == key:
@@ -653,88 +416,9 @@ func tomlBoolSetting(content, table, key string) (value, set bool) {
 			}
 		}
 
-		state.scan(ln.text)
+		state.Scan(ln.Text)
 	}
 	return value, set
-}
-
-// tomlLineState tracks, across a run of lines, whether the scanner is
-// inside a multi-line basic (triple-double-quoted) or literal
-// (triple-single-quoted) string, and the current nesting depth of
-// unfinished "[" "{" values (a multi-line array or inline table spanning
-// several lines). A line may only be treated as a header when the state
-// is neutral on entry to that line (D-07): a "[" or "]" inside either
-// construct is never a header.
-type tomlLineState struct {
-	inBasicML    bool
-	inLiteralML  bool
-	bracketDepth int
-}
-
-// neutral reports whether state carries no open multi-line string and no
-// unfinished array/inline-table nesting.
-func (s tomlLineState) neutral() bool {
-	return !s.inBasicML && !s.inLiteralML && s.bracketDepth == 0
-}
-
-// scan advances state past line's characters, honoring single- and
-// multi-line basic/literal string boundaries and counting "[" "{" / "]"
-// "}" outside any string and before a "#" comment. It is called exactly
-// once per line, in order, so multi-line string/array state carries
-// correctly from one line to the next.
-func (s *tomlLineState) scan(line string) {
-	i := 0
-	n := len(line)
-	for i < n {
-		if s.inBasicML {
-			if idx := strings.Index(line[i:], `"""`); idx >= 0 {
-				i += idx + 3
-				s.inBasicML = false
-				continue
-			}
-			return
-		}
-		if s.inLiteralML {
-			if idx := strings.Index(line[i:], `'''`); idx >= 0 {
-				i += idx + 3
-				s.inLiteralML = false
-				continue
-			}
-			return
-		}
-		switch {
-		case line[i] == '#':
-			return
-		case strings.HasPrefix(line[i:], `"""`):
-			if idx := strings.Index(line[i+3:], `"""`); idx >= 0 {
-				i += 3 + idx + 3
-				continue
-			}
-			s.inBasicML = true
-			return
-		case strings.HasPrefix(line[i:], `'''`):
-			if idx := strings.Index(line[i+3:], `'''`); idx >= 0 {
-				i += 3 + idx + 3
-				continue
-			}
-			s.inLiteralML = true
-			return
-		case line[i] == '"':
-			i = skipTOMLBasicString(line, i)
-		case line[i] == '\'':
-			i = skipTOMLLiteralString(line, i)
-		case line[i] == '[' || line[i] == '{':
-			s.bracketDepth++
-			i++
-		case line[i] == ']' || line[i] == '}':
-			if s.bracketDepth > 0 {
-				s.bracketDepth--
-			}
-			i++
-		default:
-			i++
-		}
-	}
 }
 
 // tomlString renders s as a TOML basic string, escaping backslashes and

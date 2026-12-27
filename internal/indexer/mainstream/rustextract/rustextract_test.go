@@ -186,10 +186,8 @@ func TestExtract_NoFieldNodes(t *testing.T) {
 
 // TestExtract_Uses proves a use_declaration (plain path, aliased, and
 // grouped/braced form) produces a RefKindImports unresolved ref per leaf
-// path — Rust's `use` resolution needs the enclosing crate name at Extract
-// time to compute a matching moduleKey (not available via this signature,
-// see types.go), so this extractor deliberately never populates Imports
-// from a `use` statement (a documented, accepted gap).
+// path, and that a `use` that no reference goes through adds no entry to
+// Imports.
 func TestExtract_Uses(t *testing.T) {
 	src := "use std::fmt::Display;\nuse std::collections::{HashMap, HashSet};\nuse serde::Serialize as Ser;\n\npub struct Widget;\n"
 	p := newTestParser(t)
@@ -204,7 +202,7 @@ func TestExtract_Uses(t *testing.T) {
 		}
 	}
 	if len(result.Imports) != 0 {
-		t.Errorf("expected no Imports entries from `use` (documented gap), got %+v", result.Imports)
+		t.Errorf("no reference uses a `use` declaration, but Imports = %+v", result.Imports)
 	}
 }
 
@@ -226,8 +224,7 @@ func TestExtract_ImplTraitEmbeds(t *testing.T) {
 
 // TestExtract_Calls proves call_expression produces RefKindCalls unresolved
 // refs, distinguishing a bare function call, a same-module PascalCase
-// associated-function call (Type::new(), no import needed — naming
-// heuristic mirroring pyextract/javaextract), a method call on a local
+// associated-function call (Type::new(), no import needed), a method call on a local
 // variable (never mis-resolved as same-module, mirroring goextract's WR-02
 // fix), and a same-module method call.
 func TestExtract_Calls(t *testing.T) {
@@ -256,8 +253,8 @@ fn helper() {}
 	if !hasUnresolved(result, goextract.RefKindCalls, "helper", "") {
 		t.Errorf("expected unqualified calls ref to helper, got %+v", result.Unresolved)
 	}
-	if !hasUnresolved(result, goextract.RefKindCalls, "new", "") {
-		t.Errorf("expected same-module associated-function calls ref to Widget::new with empty PkgAlias, got %+v", result.Unresolved)
+	if !hasUnresolved(result, goextract.RefKindCalls, "new", "Widget") {
+		t.Errorf("expected an associated-function calls ref to Widget::new with the path as its PkgAlias, got %+v", result.Unresolved)
 	}
 	if got := receiverTypeOfCall(result, "size"); !strings.HasPrefix(got, goextract.DeferredTypePrefix) {
 		t.Errorf("expected the call w.size to record a deferred receiver type, the return type of the local's initializer, got %q in %+v", got, result.Unresolved)

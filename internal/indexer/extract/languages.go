@@ -11,7 +11,8 @@ import (
 
 // ProjectDescriptor resolves a repo's per-language module/namespace
 // identity (go.mod, pom.xml, *.csproj, package.json+tsconfig.json,
-// pyproject.toml, ...), parsed once per repo root (D-03). Go's existing
+// pyproject.toml, Cargo.toml, ...), with one descriptor per repo root
+// (D-03). Go's existing
 // go.mod path resolution (languages_go.go) is the first implementation of
 // this hook; Wave 2 (discover.go's generalization) adds the remaining
 // per-language descriptor parsers behind this same interface.
@@ -57,7 +58,9 @@ type LanguageSpec struct {
 
 	// Descriptor parses this language's manifest (go.mod, pom.xml,
 	// *.csproj, pyproject.toml, package.json+tsconfig.json, ...) once per
-	// repo root to resolve module/namespace identity for the whole repo.
+	// repo root to resolve module/namespace identity for the whole repo. A
+	// language with a manifest per package, as Rust, returns a descriptor
+	// that reads each manifest when ModuleKey first needs it.
 	Descriptor func(root string) (ProjectDescriptor, error)
 
 	// DefaultVisibility is the visibility that the language gives a type

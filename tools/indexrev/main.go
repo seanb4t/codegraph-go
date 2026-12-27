@@ -1,7 +1,7 @@
 // Command indexrev keeps the record of the indexer revision,
 // internal/schema/extractor_revision_gen.go. It hashes the tokens of the
-// non-test Go sources under internal/indexer and the versions of the
-// tree-sitter modules of go.mod. A hash that differs from the recorded one
+// non-test Go sources of the indexer and the versions of the tree-sitter
+// modules of go.mod. A hash that differs from the recorded one
 // raises the recorded revision.
 //
 // Without -check it writes the record when the record does not pass the
@@ -36,9 +36,13 @@ import (
 
 const (
 	recordPath = "internal/schema/extractor_revision_gen.go"
-	sourcesDir = "internal/indexer"
 	taskHint   = "run `task indexer:revision` and commit " + recordPath
 )
+
+// sourceDirs are the directories of the indexer: its own, and the package
+// that reads the manifests that it takes module paths from. Each must have
+// a source file.
+var sourceDirs = []string{"internal/indexer", "internal/tomlline"}
 
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
@@ -73,8 +77,11 @@ func sync(root, basePath string, check bool, stdout io.Writer) error {
 		return err
 	}
 	fmt.Fprintf(stdout, "indexrev: hashed %d source files and %d modules\n", in.files, in.modules)
-	if in.files == 0 || in.modules == 0 {
-		return fmt.Errorf("found %d source files under %s and %d tree-sitter modules in go.mod, and needs at least one of each", in.files, sourcesDir, in.modules)
+	if in.emptyDir != "" {
+		return fmt.Errorf("found no source file under %s", in.emptyDir)
+	}
+	if in.modules == 0 {
+		return errors.New("found no tree-sitter module in go.mod")
 	}
 
 	path := filepath.Join(root, filepath.FromSlash(recordPath))
@@ -130,9 +137,12 @@ func stale(hash string, committed record, hasCommitted bool, base record, hasBas
 type inputs struct {
 	hash           string
 	files, modules int
+	// emptyDir is a directory of sourceDirs with no source file, or "".
+	emptyDir string
 }
 
-// hashInputs hashes the tokens of each non-test Go file under sourcesDir
+// hashInputs hashes the tokens of each non-test Go file under
+// sourceDirs
 // that is not under a testdata directory, with its slash path, and the
 // path and version of each tree-sitter module that go.mod requires. A
 // position is no part of the hash.
@@ -146,33 +156,31 @@ func hashInputs(root string) (inputs, error) {
 		h.Write([]byte(s))
 	}
 
-	dir := filepath.Join(root, filepath.FromSlash(sourcesDir))
 	var paths []string
-	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
-		if err != nil {
-			// A tree with no sources directory has no source files.
-			if p == dir && errors.Is(err, fs.ErrNotExist) {
+	for _, sources := range sourceDirs {
+		found := len(paths)
+		err := filepath.WalkDir(filepath.Join(root, filepath.FromSlash(sources)), func(p string, d fs.DirEntry, err error) error {
+			switch {
+			case err != nil:
+				return err
+			case d.IsDir() && d.Name() == "testdata":
+				return filepath.SkipDir
+			case d.IsDir() || !strings.HasSuffix(p, ".go") || strings.HasSuffix(p, "_test.go"):
 				return nil
 			}
-			return err
-		}
-		if d.IsDir() {
-			if d.Name() == "testdata" {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if strings.HasSuffix(p, ".go") && !strings.HasSuffix(p, "_test.go") {
 			rel, err := filepath.Rel(root, p)
 			if err != nil {
 				return err
 			}
 			paths = append(paths, filepath.ToSlash(rel))
+			return nil
+		})
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return in, err
 		}
-		return nil
-	})
-	if err != nil {
-		return in, err
+		if len(paths) == found {
+			in.emptyDir = sources
+		}
 	}
 	slices.Sort(paths)
 	for _, rel := range paths {

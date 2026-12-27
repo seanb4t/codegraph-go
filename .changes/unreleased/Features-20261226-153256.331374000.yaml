@@ -1,0 +1,3 @@
+kind: Features
+body: Rust calls and types now resolve through use, extern crate and mod declarations and through full paths such as crate::util::helper(), with module names read from each Cargo.toml. The first sync after the upgrade rebuilds the index.
+time: 2026-12-26T15:32:56.331374-05:00

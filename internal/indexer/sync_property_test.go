@@ -56,7 +56,46 @@ type propCall struct {
 type propModel struct {
 	files map[string][]propDecl
 	recv  propReceiver
+	// rust maps each Rust file to its declarations, each from
+	// propRustDecls.
+	rust map[string][]string
 }
+
+// propRustDir is the directory of the Rust package prop_rs, whose manifest
+// no operation changes. No operation on the other files of the model
+// reaches it.
+const propRustDir = "rs/"
+
+var (
+	// propRustPaths holds two pairs of files with one module key: the two
+	// root files, and the two places of the module a.
+	propRustPaths = []string{"src/lib.rs", "src/main.rs", "src/a.rs", "src/a/mod.rs", "src/b.rs", "tests/t.rs", "tests/a.rs"}
+	// propRustDecls declare a function, a type and a trait of one name
+	// each, import them, and reach them by a bare name, by a path and
+	// through a parameter.
+	propRustDecls = []string{
+		"pub fn alpha() {}",
+		"pub struct Line;",
+		"impl Line { pub fn run(&self) {} }",
+		"pub trait Area {}",
+		"use crate::a;",
+		"mod a;",
+		"use crate::a::alpha;",
+		"use crate::a::Line;",
+		"use crate::a::Area;",
+		"use crate::b::{alpha, Line, Area};",
+		"use prop_rs::{alpha, Line};",
+		"pub struct Square; impl Area for Square {}",
+		"fn bare() { alpha(); }",
+		"fn module() { a::alpha(); }",
+		"fn path() { crate::a::alpha(); }",
+		"fn root() { crate::alpha(); }",
+		"fn parent() { super::alpha(); }",
+		"fn method() { crate::b::Line::run(); }",
+		"fn typed() { Line::run(); }",
+		"fn param(l: &Line) { l.run(); }",
+	}
+)
 
 // propReceiver is the part of the model whose declarations type the
 // receiver of a call from another file. It is one Go package. Each caller
@@ -115,6 +154,10 @@ func (m *propModel) sources() map[string]string {
 	out := m.recv.sources()
 	for p := range m.files {
 		out[p] = m.render(p)
+	}
+	out[propRustDir+"Cargo.toml"] = "[package]\nname = \"prop-rs\"\n"
+	for p, decls := range m.rust {
+		out[propRustDir+p] = strings.Join(decls, "\n") + "\n"
 	}
 	return out
 }
@@ -543,6 +586,47 @@ var propRecvOps = []func(t *rapid.T, m *propModel) string{
 	},
 }
 
+// propRustOps are the operations on the Rust files of the model.
+var propRustOps = []func(t *rapid.T, m *propModel) string{
+	func(t *rapid.T, m *propModel) string { // add a declaration, and the file when there is none
+		p := rapid.SampledFrom(propRustPaths).Draw(t, "rust path")
+		d := rapid.SampledFrom(propRustDecls).Draw(t, "rust declaration")
+		if slices.Contains(m.rust[p], d) {
+			return ""
+		}
+		m.rust[p] = append(m.rust[p], d)
+		return "add " + d + " to " + p
+	},
+	func(t *rapid.T, m *propModel) string { // remove a declaration
+		p := rapid.SampledFrom(propRustPaths).Draw(t, "rust path")
+		if len(m.rust[p]) == 0 {
+			return ""
+		}
+		i := rapid.IntRange(0, len(m.rust[p])-1).Draw(t, "rust index")
+		d := m.rust[p][i]
+		m.rust[p] = slices.Concat(m.rust[p][:i], m.rust[p][i+1:])
+		return "remove " + d + " from " + p
+	},
+	func(t *rapid.T, m *propModel) string { // delete a file
+		p := rapid.SampledFrom(propRustPaths).Draw(t, "rust path")
+		if _, ok := m.rust[p]; !ok {
+			return ""
+		}
+		delete(m.rust, p)
+		return "delete " + p
+	},
+	func(t *rapid.T, m *propModel) string { // rename a file
+		from := rapid.SampledFrom(propRustPaths).Draw(t, "rust path")
+		to := rapid.SampledFrom(propRustPaths).Draw(t, "rust target")
+		if _, ok := m.rust[from]; !ok || from == to {
+			return ""
+		}
+		m.rust[to] = m.rust[from]
+		delete(m.rust, from)
+		return "rename " + from + " to " + to
+	},
+}
+
 // goPaths returns the model's Go files.
 func (m *propModel) goPaths() []string {
 	var out []string
@@ -667,6 +751,11 @@ func newPropRun(t *rapid.T, base string) (dir, root string, m *propModel) {
 			"x.ts": {{Name: "alpha"}},
 		},
 		recv: propReceiver{Field: "Set", Embeds: true, Roots: true, Var: true},
+		rust: map[string][]string{
+			"src/lib.rs": {"use crate::a::alpha;", "use crate::a::Line;", "fn bare() { alpha(); }", "fn typed() { Line::run(); }"},
+			"src/a.rs":   {"pub fn alpha() {}", "pub struct Line;", "impl Line { pub fn run(&self) {} }"},
+			"src/b.rs":   {"use crate::a::Area;", "pub struct Square; impl Area for Square {}", "fn param(l: &crate::a::Line) { l.run(); }"},
+		},
 	}
 }
 
@@ -710,17 +799,47 @@ func callsThroughField(t *rapid.T, r graphstore.Reader) bool {
 	return false
 }
 
+// callsAcrossRustFiles reports whether r has a call edge between two Rust
+// files.
+func callsAcrossRustFiles(t *rapid.T, r graphstore.Reader) bool {
+	it, err := r.IterateEdges("")
+	if err != nil {
+		t.Fatalf("IterateEdges: %v", err)
+	}
+	defer it.Close()
+	for it.Next() {
+		e := it.Edge()
+		if e.Kind != goextract.RefKindCalls {
+			continue
+		}
+		src, srcErr := r.GetNode(e.Source)
+		dst, dstErr := r.GetNode(e.Target)
+		if srcErr == nil && dstErr == nil && src.Language == "rust" && src.FilePath != dst.FilePath {
+			return true
+		}
+	}
+	if err := it.Err(); err != nil {
+		t.Fatalf("IterateEdges: %v", err)
+	}
+	return false
+}
+
 // TestSyncEqualsFreshIndex runs Sync after each step of a generated
 // sequence of file and declaration edits, checks the invariants after each
 // sync, and then checks that the store equals a fresh index of the final
-// tree. Half of the runs draw only the operations of
-// the receiver part. At least one run must edit a declaration of the
-// receiver part and end with a call edge through a field, so the
-// property reaches the receivers that a declaration types.
+// tree. A third of the runs draw only the operations of the receiver part,
+// and a third only those of the Rust files. At least one run must edit a
+// declaration of the receiver part and end with a call edge through a
+// field, and at least one must edit the Rust files and end with a call
+// edge between two of them, so the property reaches the receivers that a
+// declaration types and the imports of Rust.
 func TestSyncEqualsFreshIndex(t *testing.T) {
 	base := t.TempDir()
-	throughField := 0
+	throughField, acrossRust := 0, 0
 	defer func() {
+		if !t.Failed() && acrossRust == 0 {
+			t.Errorf("no run edited the Rust files and ended with a call edge between two of them")
+		}
 		if !t.Failed() && throughField == 0 {
 			t.Errorf("no run edited the receiver part and ended with a call edge through a field of it")
 		}
@@ -752,12 +871,15 @@ func TestSyncEqualsFreshIndex(t *testing.T) {
 		}
 		checkStore(t, storeDir, len(m.files))
 
-		ops := slices.Concat(propOps, propRecvOps)
-		firstRecvOp := len(propOps)
-		if rapid.Bool().Draw(t, "receiverEdits") {
-			ops, firstRecvOp = propRecvOps, 0
+		ops := slices.Concat(propOps, propRecvOps, propRustOps)
+		firstRecvOp, firstRustOp := len(propOps), len(propOps)+len(propRecvOps)
+		switch rapid.SampledFrom([]string{"all", "receiver", "rust"}).Draw(t, "edits") {
+		case "receiver":
+			ops, firstRecvOp, firstRustOp = propRecvOps, 0, len(propRecvOps)
+		case "rust":
+			ops, firstRecvOp, firstRustOp = propRustOps, 0, 0
 		}
-		recvEdited := false
+		recvEdited, rustEdited := false, false
 		steps := rapid.IntRange(1, 8).Draw(t, "steps")
 		for i := 0; i < steps; i++ {
 			op := rapid.IntRange(0, len(ops)-1).Draw(t, "op")
@@ -765,7 +887,8 @@ func TestSyncEqualsFreshIndex(t *testing.T) {
 			if desc == "" {
 				continue
 			}
-			recvEdited = recvEdited || op >= firstRecvOp
+			recvEdited = recvEdited || op >= firstRecvOp && op < firstRustOp
+			rustEdited = rustEdited || op >= firstRustOp
 			t.Logf("step %d: %s", i+1, desc)
 			writeModel(t, root, m, written)
 			if _, err := Sync(root, storeDir, Options{Workers: workers}); err != nil {
@@ -786,6 +909,9 @@ func TestSyncEqualsFreshIndex(t *testing.T) {
 		}
 		if recvEdited && callsThroughField(t, fresh) {
 			throughField++
+		}
+		if rustEdited && callsAcrossRustFiles(t, fresh) {
+			acrossRust++
 		}
 	})
 }

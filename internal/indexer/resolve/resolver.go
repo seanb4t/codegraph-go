@@ -59,6 +59,10 @@ type callOutcome struct {
 	// waitModule and waitName are the name the file waits on when the
 	// call does not resolve, or "" for none.
 	waitModule, waitName string
+	// waitTypeModule is a second module that can give waitName, or "". A
+	// path in Rust can name a module or a type, so the file waits on a
+	// function of waitModule and on a method of a type of waitTypeModule.
+	waitTypeModule string
 
 	// reads holds the ids of the field and variable nodes that the
 	// receiver of the call reads. The call reads them whatever it
@@ -238,13 +242,17 @@ func baseTypeName(typ string) string {
 // type that a call returns. An import that binds the simple name of a
 // type decides in the same way (importBindsType), and the Java import of
 // a nested class names a type of the package of its outer class
-// (nestedType). It returns the module the type belongs to, which is also
+// (nestedType). A Rust type has rules of its own (findPathType). It
+// returns the module the type belongs to, which is also
 // the module to wait on when the type is missing: the module where a
 // later file can declare it.
 func (rs *resolver) findType(r goextract.FileResult, alias, typ, writtenIn string, line, col int32) (symbols.Candidate, string, bool) {
 	base := baseTypeName(typ)
 	if base == "" {
 		return symbols.Candidate{}, "", false
+	}
+	if aliasIsPath(r.Language) {
+		return rs.findPathType(r, typ, writtenIn, line, col)
 	}
 	waitModule := r.ImportPath
 	qualifier := typeQualifier(typ)
@@ -326,6 +334,71 @@ func (rs *resolver) findType(r goextract.FileResult, alias, typ, writtenIn strin
 		}
 	}
 	return symbols.Candidate{}, waitModule, false
+}
+
+// findPathType is findType for a language whose aliases are full paths
+// (aliasIsPath). A type with a path is the type of that name in the module
+// of the path. A type of one name is the declaration of the file that is
+// in scope. A type that the result of a call gives is a type of the module
+// of the callee, writtenIn, and its path is one of that module, because
+// another file wrote it (returnModule). No other module is read, so a type
+// that the index does not hold gives a miss and never another type of its
+// name.
+func (rs *resolver) findPathType(r goextract.FileResult, typ, writtenIn string, line, col int32) (symbols.Candidate, string, bool) {
+	base, module := baseTypeName(typ), typeQualifier(typ)
+	switch {
+	case writtenIn != "" && module != "":
+		var ok bool
+		if module, ok = returnModule(module, writtenIn); !ok {
+			return symbols.Candidate{}, writtenIn, false
+		}
+	case writtenIn != "":
+		module = writtenIn
+	case module == "":
+		local := rs.sameFile(r, base, line, col, symbols.IsTypeKind)
+		if len(local) == 0 {
+			return symbols.Candidate{}, r.ImportPath, false
+		}
+		winner := symbols.Pick(local)
+		i := slices.IndexFunc(local, func(c symbols.Candidate) bool { return c.ID == winner })
+		return local[i], r.ImportPath, true
+	}
+	c, ok := rs.typeIn(r, module, base)
+	return c, module, ok
+}
+
+// returnModule returns the full path of the module path qualifier, which a
+// file of the module writtenIn wrote in a return type. It reads crate, self
+// and super. Any other first name needs the imports of that file, so it
+// gives false. So does `crate` below the root of a crate that is no
+// library: such a file can be a root of its own.
+func returnModule(qualifier, writtenIn string) (string, bool) {
+	names := strings.Split(strings.ReplaceAll(qualifier, "r#", ""), "::")
+	module := writtenIn
+	switch names[0] {
+	case "crate":
+		crate, _, nested := strings.Cut(writtenIn, "::")
+		if nested && strings.Contains(crate, "/") {
+			return "", false
+		}
+		module, names = crate, names[1:]
+	case "self":
+		names = names[1:]
+	case "super":
+	default:
+		return "", false
+	}
+	for len(names) > 0 && names[0] == "super" {
+		parent, _, ok := strings.CutLast(module, "::")
+		if !ok {
+			return "", false
+		}
+		module, names = parent, names[1:]
+	}
+	if len(names) > 0 {
+		module += "::" + strings.Join(names, "::")
+	}
+	return module, true
 }
 
 // qualifierNamesModule reports whether the qualifier of a type written in
@@ -490,10 +563,10 @@ func bareTargets(lang string, cands []symbols.Candidate) []symbols.Candidate {
 // resolveRef resolves a reference that is not a call: an embeds,
 // returns, type_of, instantiates, contains or references ref. A bare
 // name resolves in the file's lexical scope first (D15), then in the
-// module index. An alias names a module through the file's imports.
-// When typeOnly is set the reference means a type, so a type candidate
-// wins over a function or method of the same name, as a Go method's
-// receiver names its type and never a function.
+// module index, but not in Rust (aliasIsPath). An alias names a module
+// through the file's imports. When typeOnly is set the reference means a
+// type, so a type candidate wins over a function or method of the same
+// name, as a Go method's receiver names its type and never a function.
 func (rs *resolver) resolveRef(r goextract.FileResult, ref goextract.UnresolvedRef, typeOnly bool) (string, bool) {
 	want := func(kind string) bool { return kind != goextract.KindFile && kind != goextract.KindOverloadSet }
 	if typeOnly {
@@ -508,7 +581,7 @@ func (rs *resolver) resolveName(r goextract.FileResult, ref goextract.Unresolved
 	var cands []symbols.Candidate
 	if ref.PkgAlias == "" {
 		cands = rs.sameFile(r, ref.Name, ref.Line, ref.Col, want)
-		if len(cands) == 0 {
+		if len(cands) == 0 && !aliasIsPath(r.Language) {
 			cands = rs.view.CandidatesIn(r.ImportPath, ref.Name)
 		}
 	} else {
@@ -837,6 +910,42 @@ func implicitThis(lang string) bool {
 	return false
 }
 
+// aliasIsPath reports whether the alias of a reference in lang is the full
+// path of a module or a type, as `mylib::text::Line` in Rust. There each
+// name of another file comes through an import or a path, also between two
+// files with one module key, such as the library root and the binary root
+// of a package. So a bare name never leaves its file.
+func aliasIsPath(lang string) bool {
+	return lang == "rust"
+}
+
+// throughPath decides where ref goes, a call in a language whose aliases
+// are full paths (aliasIsPath). A path with a receiver type can be a type,
+// so a method of that type comes first. The path is else a module, and
+// the call reaches a declaration of it that is no method. No type and no
+// module have the same path, so at most one reading gives a target.
+func (rs *resolver) throughPath(r goextract.FileResult, ref goextract.UnresolvedRef, argTypes []string) callOutcome {
+	module, ok := r.Imports[ref.PkgAlias]
+	if !ok {
+		// A synthetic alias: a path or a name that the file cannot read.
+		return callOutcome{}
+	}
+	typeModule := ""
+	if ref.ReceiverType != "" {
+		if owner, _, ok := rs.findType(r, ref.PkgAlias, ref.ReceiverType, "", ref.Line, ref.Col); ok {
+			if cands := rs.membersOf(r.Language, owner.ID, ref.Name); len(cands) > 0 {
+				return rs.choose(r, ref, cands, argTypes, module)
+			}
+		}
+		typeModule = typeQualifier(ref.ReceiverType)
+	}
+	out := rs.choose(r, ref, bareTargets(r.Language, rs.view.CandidatesIn(module, ref.Name)), argTypes, module)
+	if out.waitName != "" {
+		out.waitTypeModule = typeModule
+	}
+	return out
+}
+
 // resolveCall decides where ref, a call in file r, goes, and reads its
 // receiver path. When allowDeferred is false, a call that needs the
 // target of another call comes back as deferred, to be resolved after the
@@ -896,6 +1005,8 @@ func (rs *resolver) callTarget(r goextract.FileResult, ref goextract.UnresolvedR
 	}
 
 	switch {
+	case ref.PkgAlias != "" && aliasIsPath(r.Language):
+		return rs.throughPath(r, ref, argTypes)
 	case recv != "":
 		owner, module, ok := rs.findType(r, ref.PkgAlias, recv, recvWrittenIn, ref.Line, ref.Col)
 		if ok {
@@ -959,6 +1070,9 @@ func (rs *resolver) callTarget(r goextract.FileResult, ref goextract.UnresolvedR
 		}
 		if symbols.LinksIncludes(r.Language) {
 			return rs.definitionOf(rs.throughIncludes(r, ref, argTypes))
+		}
+		if aliasIsPath(r.Language) {
+			return waitOn(r.ImportPath, ref.Name)
 		}
 		return rs.choose(r, ref, bareTargets(r.Language, rs.view.CandidatesIn(r.ImportPath, ref.Name)), argTypes, r.ImportPath)
 	}
