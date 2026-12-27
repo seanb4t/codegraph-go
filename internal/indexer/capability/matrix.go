@@ -66,10 +66,12 @@ func (c Coverage) valid() bool {
 //     shared codegraph vocabulary (nodes + intra-file edges)?
 //   - Resolution: does cross-file symbol resolution connect a reference
 //     (call/embeds) to its target declaration?
-//   - Dispatch: does interface->implementation dispatch synthesis (RES-02,
-//     05-09) apply to this language, and does it work within its declared
-//     scope? A language with no declared-interface construct is "none",
-//     not "full" — dispatch never fires, there is nothing to be full of.
+//   - Dispatch: does the synthesis of implements edges (RES-02, 05-09)
+//     apply to this language, and does it work within its declared scope?
+//     The document calls this axis "Implements edges". It says nothing
+//     about a call through an interface value, which no query follows to
+//     an implementation. A language with no declared-interface construct
+//     is "none", not "full" — there is nothing to be full of.
 //   - Routing: does a framework-aware route detector (LANG-07, 05-12)
 //     exist and fire for this language?
 //

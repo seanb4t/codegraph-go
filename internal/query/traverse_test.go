@@ -284,125 +284,6 @@ func TestImpactSkipsDanglingEdgeInsteadOfFailing(t *testing.T) {
 	}
 }
 
-// dispatchFixtureNodesEdges builds a small in-memory graph proving RES-02's
-// query-time dispatch traversal: structs A and B both implement interface
-// I and both declare a method named "Handle". A.Handle has NO direct
-// caller of its own. Only B.Handle is actually called (by Caller). A
-// query for "Handle" starts from both definitions. The dispatch-traversal
-// composition must also surface Caller as a caller of A.Handle, since a
-// call dispatched dynamically through interface I could have reached
-// either implementer.
-func dispatchFixtureNodesEdges() (map[string]*schema.Node, []*schema.Edge) {
-	nodes := map[string]*schema.Node{
-		"iface:I":         {Id: "iface:I", Kind: "interface", Name: "I", QualifiedName: "I"},
-		"struct:A":        {Id: "struct:A", Kind: "struct", Name: "A", QualifiedName: "A"},
-		"struct:B":        {Id: "struct:B", Kind: "struct", Name: "B", QualifiedName: "B"},
-		"method:a-handle": {Id: "method:a-handle", Kind: "method", Name: "Handle", QualifiedName: "A.Handle"},
-		"method:b-handle": {Id: "method:b-handle", Kind: "method", Name: "Handle", QualifiedName: "B.Handle"},
-		"func:caller":     {Id: "func:caller", Kind: "function", Name: "Caller", QualifiedName: "Caller"},
-	}
-	edges := []*schema.Edge{
-		{Source: "struct:A", Target: "iface:I", Kind: goextract.EdgeKindImplements, Provenance: "heuristic"},
-		{Source: "struct:B", Target: "iface:I", Kind: goextract.EdgeKindImplements, Provenance: "heuristic"},
-		{Source: "struct:A", Target: "method:a-handle", Kind: "contains", Provenance: "ast"},
-		{Source: "struct:B", Target: "method:b-handle", Kind: "contains", Provenance: "ast"},
-		{Source: "func:caller", Target: "method:b-handle", Kind: goextract.RefKindCalls, Provenance: "ast"},
-	}
-	return nodes, edges
-}
-
-// TestCallers_DispatchTraversal proves RES-02: Callers("Handle") lists
-// Caller for A.Handle too — the caller of SIBLING implementer B's
-// same-named Handle method — via the "implements" edge composition, even
-// though no edge points at A.Handle directly.
-func TestCallers_DispatchTraversal(t *testing.T) {
-	nodes, edges := dispatchFixtureNodesEdges()
-	e := New(&traverseFakeReader{nodes: nodes, edges: edges})
-
-	got, err := e.Callers("Handle", 0)
-	if err != nil {
-		t.Fatalf("Callers: unexpected error: %v", err)
-	}
-
-	// One row for each definition: B.Handle by its own edge, A.Handle
-	// only through the dispatch composition.
-	var defs []string
-	for _, loc := range got.Callers {
-		if loc.Name == "Caller" {
-			defs = append(defs, loc.Definition)
-		}
-	}
-	if len(defs) != 2 || defs[0] == defs[1] {
-		t.Fatalf("Callers(Handle) = %+v, want Caller once for A.Handle (dispatch traversal through interface I) and once for B.Handle", got.Callers)
-	}
-}
-
-// TestCallers_DispatchTraversal_NoImplementsEdgesUnaffected proves the
-// dispatch composition is a strict no-op when the graph has no
-// "implements" edges at all (the pre-Phase-5 common case) — regression
-// guard alongside TestCallersCallees's own real-fixture assertions.
-func TestCallers_DispatchTraversal_NoImplementsEdgesUnaffected(t *testing.T) {
-	nodes := map[string]*schema.Node{
-		"target": {Id: "target", Kind: "function", Name: "Target", QualifiedName: "Target"},
-		"live":   {Id: "live", Kind: "function", Name: "Live", QualifiedName: "Live"},
-	}
-	edges := []*schema.Edge{
-		{Source: "live", Target: "target", Kind: goextract.RefKindCalls},
-	}
-	e := New(&traverseFakeReader{nodes: nodes, edges: edges})
-
-	got, err := e.Callers("Target", 0)
-	if err != nil {
-		t.Fatalf("Callers: unexpected error: %v", err)
-	}
-	if len(got.Callers) != 1 || got.Callers[0].Name != "Live" {
-		t.Fatalf("Callers: got %+v, want exactly [Live] (no implements edges, no composition)", got.Callers)
-	}
-}
-
-// TestImpact_DispatchTraversal proves RES-02: Impact("Handle") at depth 1
-// includes Caller in Affected/NodeCount — dispatch traversal composed into
-// the BFS frontier expansion, not just Callers' single-hop case.
-func TestImpact_DispatchTraversal(t *testing.T) {
-	nodes, edges := dispatchFixtureNodesEdges()
-	e := New(&traverseFakeReader{nodes: nodes, edges: edges})
-
-	got, err := e.Impact("Handle", 1)
-	if err != nil {
-		t.Fatalf("Impact: unexpected error: %v", err)
-	}
-
-	var found bool
-	for _, loc := range got.Affected {
-		if loc.Name == "Caller" {
-			found = true
-		}
-	}
-	if !found {
-		t.Fatalf("Impact(Handle, depth=1).Affected = %+v, want Caller present (dispatch traversal through interface I)", got.Affected)
-	}
-	// Both definitions of Handle + Caller = 3 distinct visited nodes.
-	if got.NodeCount != 3 {
-		t.Errorf("NodeCount = %d, want 3 (A.Handle, B.Handle and Caller)", got.NodeCount)
-	}
-
-	// From A.Handle alone, only the dispatch composition reaches Caller:
-	// no edge points at A.Handle.
-	nodes["method:a-handle"].FilePath = "a.go"
-	nodes["method:b-handle"].FilePath = "b.go"
-	one, err := New(&traverseFakeReader{nodes: nodes, edges: edges}).ImpactSelected(Selector{Symbol: "Handle"}, "a.go", 1)
-	if err != nil {
-		t.Fatalf("ImpactSelected: unexpected error: %v", err)
-	}
-	var names []string
-	for _, loc := range one.Affected {
-		names = append(names, loc.Name)
-	}
-	if !slices.Contains(names, "Caller") || one.NodeCount != 2 {
-		t.Errorf("ImpactSelected(Handle, a.go, 1) = %v (NodeCount %d), want Handle and Caller", names, one.NodeCount)
-	}
-}
-
 // traverseFixtureTargetFile and traverseFixtureTargetTestFile are seeded
 // into the *copied* gofixture's pkga package before indexing (the
 // checked-in testdata tree has no _test.go file, and this plan's Wave-3
@@ -959,69 +840,6 @@ func TestAffectedSkipsDanglingEdgeInsteadOfFailing(t *testing.T) {
 	}
 }
 
-// TestAffected_DispatchTraversal proves WR-04 (08-REVIEW.md): a changed
-// file containing struct A's Handle method must surface a test that only
-// calls sibling implementer B's same-named Handle method — reachable
-// solely through the shared "implements" edge dispatch composition
-// Callers/Impact already apply (RES-02), which Affected's reverse BFS was
-// previously missing entirely.
-func TestAffected_DispatchTraversal(t *testing.T) {
-	nodes := map[string]*schema.Node{
-		"iface:I":         {Id: "iface:I", Kind: "interface", Name: "I", QualifiedName: "I", FilePath: "iface.go"},
-		"struct:A":        {Id: "struct:A", Kind: "struct", Name: "A", QualifiedName: "A", FilePath: "a.go"},
-		"struct:B":        {Id: "struct:B", Kind: "struct", Name: "B", QualifiedName: "B", FilePath: "b.go"},
-		"method:a-handle": {Id: "method:a-handle", Kind: "method", Name: "Handle", QualifiedName: "A.Handle", FilePath: "a.go"},
-		"method:b-handle": {Id: "method:b-handle", Kind: "method", Name: "Handle", QualifiedName: "B.Handle", FilePath: "b.go"},
-		"func:testcaller": {Id: "func:testcaller", Kind: "function", Name: "TestCallsBHandle", QualifiedName: "TestCallsBHandle", FilePath: "b_test.go"},
-	}
-	edges := []*schema.Edge{
-		{Source: "struct:A", Target: "iface:I", Kind: goextract.EdgeKindImplements, Provenance: "heuristic"},
-		{Source: "struct:B", Target: "iface:I", Kind: goextract.EdgeKindImplements, Provenance: "heuristic"},
-		{Source: "struct:A", Target: "method:a-handle", Kind: "contains", Provenance: "ast"},
-		{Source: "struct:B", Target: "method:b-handle", Kind: "contains", Provenance: "ast"},
-		{Source: "func:testcaller", Target: "method:b-handle", Kind: goextract.RefKindCalls, Provenance: "ast"},
-	}
-	e := New(&traverseFakeReader{nodes: nodes, edges: edges})
-
-	got, err := e.Affected([]string{"a.go"}, 1)
-	if err != nil {
-		t.Fatalf("Affected: unexpected error: %v", err)
-	}
-
-	var found bool
-	for _, loc := range got.AffectedTests {
-		if loc.Name == "TestCallsBHandle" {
-			found = true
-		}
-	}
-	if !found {
-		t.Fatalf("Affected([a.go]).AffectedTests = %+v, want TestCallsBHandle present (dispatch traversal through interface I)", got.AffectedTests)
-	}
-}
-
-// TestAffected_DispatchTraversal_NoImplementsEdgesUnaffected mirrors
-// TestCallers_DispatchTraversal_NoImplementsEdgesUnaffected for Affected:
-// the dispatch composition must be a strict no-op when the graph has no
-// "implements" edges at all.
-func TestAffected_DispatchTraversal_NoImplementsEdgesUnaffected(t *testing.T) {
-	nodes := map[string]*schema.Node{
-		"target":   {Id: "target", Kind: "function", Name: "Target", QualifiedName: "Target", FilePath: "changed.go"},
-		"testLive": {Id: "testLive", Kind: "function", Name: "TestLive", QualifiedName: "TestLive", FilePath: "other_test.go"},
-	}
-	edges := []*schema.Edge{
-		{Source: "testLive", Target: "target", Kind: goextract.RefKindCalls},
-	}
-	e := New(&traverseFakeReader{nodes: nodes, edges: edges})
-
-	got, err := e.Affected([]string{"changed.go"}, 2)
-	if err != nil {
-		t.Fatalf("Affected: unexpected error: %v", err)
-	}
-	if len(got.AffectedTests) != 1 || got.AffectedTests[0].Name != "TestLive" {
-		t.Fatalf("Affected: got %+v, want exactly [TestLive] (no implements edges, no composition)", got.AffectedTests)
-	}
-}
-
 // assertJSONArrayNotNull fails t if data's top-level object key marshaled
 // as JSON null — WR-01: a zero-match array field must marshal as [], not
 // null, so a JSON consumer that assumes an array field is always an array
@@ -1113,10 +931,9 @@ func TestZeroMatchJSONShapesAreEmptyArraysNotNull(t *testing.T) {
 	})
 }
 
-// TestBuildContainsIndexFoldsOverloadSets checks that a type whose
-// overloads sit under an overload_set node still lists each overload as
-// its member, and each overload names the type, not the set, as its
-// owner. Dispatch siblings and corroborated definitions read this index.
+// TestBuildContainsIndexFoldsOverloadSets checks that an overload
+// under an overload_set node names the type, not the set, as its owner.
+// Field owners and corroborated definitions read this index.
 func TestBuildContainsIndexFoldsOverloadSets(t *testing.T) {
 	set := goextract.KindOverloadSet + ":abc"
 	edges := []*schema.Edge{
@@ -1125,7 +942,7 @@ func TestBuildContainsIndexFoldsOverloadSets(t *testing.T) {
 		{Source: set, Target: "method:a-foo-2", Kind: "contains", Provenance: "ast"},
 		{Source: "struct:A", Target: "method:a-bar", Kind: "contains", Provenance: "ast"},
 	}
-	byType, owner, err := buildContainsIndex(&traverseFakeReader{nodes: map[string]*schema.Node{}, edges: edges})
+	owner, err := buildContainsIndex(&traverseFakeReader{nodes: map[string]*schema.Node{}, edges: edges})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1136,15 +953,5 @@ func TestBuildContainsIndexFoldsOverloadSets(t *testing.T) {
 	}
 	if _, ok := owner[set]; ok {
 		t.Errorf("the set %s has an owner entry, want none", set)
-	}
-	var members []string
-	for _, e := range byType["struct:A"] {
-		members = append(members, e.Target)
-	}
-	if len(members) != 3 {
-		t.Errorf("struct:A contains %v, want its three methods", members)
-	}
-	if _, ok := byType[set]; ok {
-		t.Errorf("the set %s lists members of its own, want none", set)
 	}
 }

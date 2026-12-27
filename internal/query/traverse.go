@@ -365,13 +365,9 @@ func (e *Engine) FileGraph() (FileGraphResult, error) {
 // BuildImplementsIndex builds an in-memory index of "implements" edges
 // keyed by edge.Target (the interface node), from one full
 // IterateEdges("") scan — mirrors BuildReverseAdjacency's shape exactly
-// (same fresh-per-call discipline, no package-level cache/sync.Once), but
-// is a SEPARATE, purpose-built index (RES-02/D-06): dispatch traversal is
-// name-joined (an interface method's callers must also reach every
-// concrete implementation's SAME-NAMED method), not identity-followed
-// like a "calls" edge, so BuildReverseAdjacency's goextract.RefKindCalls
-// -only filter is deliberately NOT widened to admit "implements" edges —
-// this is new, separate traversal code (per 05-PATTERNS.md).
+// (same fresh-per-call discipline, no package-level cache/sync.Once).
+// Explore reads it to shorten the source of types that share an
+// interface. No traversal of calls reads it.
 func BuildImplementsIndex(r graphstore.Reader) (map[string][]*schema.Edge, error) {
 	idx, err := reverseEdgeIndex(r, func(e *schema.Edge) bool { return e.Kind == goextract.EdgeKindImplements })
 	if err != nil {
@@ -383,56 +379,45 @@ func BuildImplementsIndex(r graphstore.Reader) (map[string][]*schema.Edge, error
 	return idx, nil
 }
 
-// buildContainsIndex builds two in-memory views of "contains" edges from
-// one full IterateEdges("") scan, mirroring BuildReverseAdjacency's/
-// BuildImplementsIndex's fresh-per-call discipline: byType (a type node
-// id -> the "contains" edges it owns, i.e. its methods) and methodOwner
-// (a method node id -> its OWN enclosing type's id, the reverse
-// direction). dispatchSiblingIDs uses both to find, for a queried method
-// node, which type declares it, and then which OTHER types' methods to
-// compose in.
-func buildContainsIndex(r graphstore.Reader) (byType map[string][]*schema.Edge, methodOwner map[string]string, err error) {
+// buildContainsIndex maps each member of a type to the id of the type
+// that contains it, from one full IterateEdges("") scan, with
+// BuildReverseAdjacency's fresh-per-call discipline.
+func buildContainsIndex(r graphstore.Reader) (map[string]string, error) {
 	it, err := r.IterateEdges("")
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	defer it.Close()
 
-	byType = make(map[string][]*schema.Edge)
-	methodOwner = make(map[string]string)
+	owners := make(map[string]string)
 	// An overload set sits between a type and its overloads: type
 	// contains set, set contains each overload. The index folds the set
-	// away, so a type lists its overloads and an overload names its type.
+	// away, so an overload names its type.
 	setOwner := make(map[string]string)
-	var viaSet []*schema.Edge
+	viaSet := make(map[string]string)
 	for it.Next() {
 		e := it.Edge()
-		if e.Kind != "contains" {
+		if e.Kind != goextract.RefKindContains {
 			continue
 		}
 		switch {
 		case isOverloadSetID(e.Target):
 			setOwner[e.Target] = e.Source
 		case isOverloadSetID(e.Source):
-			viaSet = append(viaSet, e)
+			viaSet[e.Target] = e.Source
 		default:
-			byType[e.Source] = append(byType[e.Source], e)
-			methodOwner[e.Target] = e.Source
+			owners[e.Target] = e.Source
 		}
 	}
 	if err := it.Err(); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	for _, e := range viaSet {
-		owner, ok := setOwner[e.Source]
-		if !ok {
-			continue
+	for member, set := range viaSet {
+		if owner, ok := setOwner[set]; ok {
+			owners[member] = owner
 		}
-		folded := &schema.Edge{Source: owner, Target: e.Target, Kind: e.Kind, Provenance: e.Provenance}
-		byType[owner] = append(byType[owner], folded)
-		methodOwner[e.Target] = owner
 	}
-	return byType, methodOwner, nil
+	return owners, nil
 }
 
 // isOverloadSetID reports whether id names an overload_set node: a node
@@ -480,9 +465,9 @@ func (e *Engine) setsOfMembers(members map[string]bool) ([]*schema.Node, error) 
 
 // implementedInterfaces inverts implementsIdx (Target/interface-keyed)
 // into a Source/struct-keyed view (typeID -> []interfaceID) — cheap,
-// built once per Callers/Impact call from the SAME already-materialized
-// implementsIdx (no second IterateEdges scan): the number of implements
-// edges is small relative to the whole graph.
+// built from the SAME already-materialized implementsIdx (no second
+// IterateEdges scan): the number of implements edges is small relative to
+// the whole graph.
 func implementedInterfaces(implementsIdx map[string][]*schema.Edge) map[string][]string {
 	out := make(map[string][]string)
 	ifaceIDs := make([]string, 0, len(implementsIdx))
@@ -496,55 +481,6 @@ func implementedInterfaces(implementsIdx map[string][]*schema.Edge) map[string][
 		}
 	}
 	return out
-}
-
-// dispatchSiblingIDs returns, for a resolved method node, every OTHER
-// concrete implementation's same-named method id reachable through a
-// shared "implements" edge (RES-02, D-06's name-joined traversal): node's
-// own enclosing type's implemented interfaces, every OTHER type also
-// implementing one of those interfaces, and — for each — its own method
-// sharing node.Name, if any. Deterministic (sorted) output. Built fresh
-// per call from indices that are themselves fresh-per-call
-// (Callers/Impact's existing no-cache discipline is preserved, not
-// relaxed, by this composition).
-func dispatchSiblingIDs(reader graphstore.Reader, node *schema.Node, methodOwner map[string]string, containsByType map[string][]*schema.Edge, implementsIdx map[string][]*schema.Edge) ([]string, error) {
-	ownerType, ok := methodOwner[node.Id]
-	if !ok {
-		return nil, nil
-	}
-	ifaces := implementedInterfaces(implementsIdx)[ownerType]
-	if len(ifaces) == 0 {
-		return nil, nil
-	}
-
-	seenImpl := map[string]bool{ownerType: true}
-	var siblings []string
-	for _, ifaceID := range ifaces {
-		for _, e := range implementsIdx[ifaceID] {
-			implID := e.Source
-			if seenImpl[implID] {
-				continue
-			}
-			seenImpl[implID] = true
-			for _, ce := range containsByType[implID] {
-				if ce.Target == node.Id {
-					continue
-				}
-				m, err := reader.GetNode(ce.Target)
-				if err != nil {
-					if errors.Is(err, graphstore.ErrNotFound) {
-						continue
-					}
-					return nil, err
-				}
-				if m.Name == node.Name {
-					siblings = append(siblings, m.Id)
-				}
-			}
-		}
-	}
-	sort.Strings(siblings)
-	return siblings, nil
 }
 
 // nodeLocation projects a schema.Node to the locations-only Location
@@ -727,14 +663,9 @@ func (e *Engine) CalleesSelected(sel Selector, file string, limit int) (CalleesR
 
 // Callers returns symbol's reverse callers via the D-04 in-memory
 // reverse-adjacency map (built fresh, BuildReverseAdjacency), capped at
-// limit identically to Callees. RES-02: when symbol resolves to a method
-// declared on a type that implements one or more interfaces, callers ALSO
-// include callers of every OTHER implementer's same-named method — a call
-// dispatched dynamically through the shared interface could have reached
-// symbol, so its callers are relevant dispatch targets too (D-06's
-// name-joined traversal, composed from BuildImplementsIndex + a
-// "contains" index — both fresh-per-call, same discipline as
-// BuildReverseAdjacency).
+// limit identically to Callees. A caller has a stored call of symbol: a
+// call through a value of an interface type is no caller of a method that
+// implements the interface.
 func (e *Engine) Callers(symbol string, limit int) (CallersResult, error) {
 	return e.CallersSelected(Selector{Symbol: symbol}, "", limit)
 }
@@ -759,53 +690,35 @@ func (e *Engine) CallersSelected(sel Selector, file string, limit int) (CallersR
 	if err != nil {
 		return CallersResult{}, err
 	}
-	implementsIdx, err := BuildImplementsIndex(e.reader)
-	if err != nil {
-		return CallersResult{}, err
-	}
-	containsByType, methodOwner, err := buildContainsIndex(e.reader)
-	if err != nil {
-		return CallersResult{}, err
-	}
 
 	seen := make(map[string]bool)
 	locs := []Location{}
 	for _, t := range tg.nodes {
-		targetIDs := []string{t.node.Id}
-		if !t.ambiguous {
-			siblings, err := dispatchSiblingIDs(e.reader, t.node, methodOwner, containsByType, implementsIdx)
-			if err != nil {
-				return CallersResult{}, err
+		for _, edge := range rev[t.node.Id] {
+			// Over one target a caller is listed once. Over overloads
+			// a caller is listed once per overload it calls.
+			// An ambiguous row carries no definition and no signature,
+			// so one caller with ambiguous calls into two sets of the
+			// name is listed once.
+			key := edge.Source
+			if (tg.overloaded || tg.spans) && !t.ambiguous {
+				key = edge.Source + "|" + t.node.Id
+			} else if t.ambiguous {
+				key = edge.Source + "|ambiguous"
 			}
-			targetIDs = append(targetIDs, siblings...)
-		}
-		for _, tid := range targetIDs {
-			for _, edge := range rev[tid] {
-				// Over one target a caller is listed once. Over overloads
-				// a caller is listed once per overload it calls.
-				// An ambiguous row carries no definition and no signature,
-				// so one caller with ambiguous calls into two sets of the
-				// name is listed once.
-				key := edge.Source
-				if (tg.overloaded || tg.spans) && !t.ambiguous {
-					key = edge.Source + "|" + t.node.Id
-				} else if t.ambiguous {
-					key = edge.Source + "|ambiguous"
-				}
-				if seen[key] {
+			if seen[key] {
+				continue
+			}
+			src, err := e.reader.GetNode(edge.Source)
+			if err != nil {
+				// WR-04: skip a dangling edge rather than aborting.
+				if errors.Is(err, graphstore.ErrNotFound) {
 					continue
 				}
-				src, err := e.reader.GetNode(edge.Source)
-				if err != nil {
-					// WR-04: skip a dangling edge rather than aborting.
-					if errors.Is(err, graphstore.ErrNotFound) {
-						continue
-					}
-					return CallersResult{}, err
-				}
-				seen[key] = true
-				locs = append(locs, overloadLocation(src, t, tg))
+				return CallersResult{}, err
 			}
+			seen[key] = true
+			locs = append(locs, overloadLocation(src, t, tg))
 		}
 	}
 
@@ -819,14 +732,8 @@ func (e *Engine) CallersSelected(sel Selector, file string, limit int) (CallersR
 // reverse edges inspected while expanding each depth's frontier — this
 // counting rule is cross-checked against
 // testdata/golden/corpus/weft-go/impact.json's arithmetic in
-// traverse_test.go's TestImpact doc comment. RES-02: at each frontier
-// node, dispatch siblings (same composition Callers uses — every OTHER
-// implementer's same-named method, reached via a shared "implements"
-// edge) are ALSO expanded, so a change's blast radius includes callers
-// reachable only through dynamic dispatch. When no implements edges
-// exist in the graph (the common case, and every pre-existing fixture
-// this method's tests exercise), dispatch siblings are always empty and
-// this composition is a no-op — the arithmetic above is unchanged.
+// traverse_test.go's TestImpact doc comment. The walk follows only
+// stored calls, as Callers does.
 func (e *Engine) Impact(symbol string, depth int) (ImpactResult, error) {
 	return e.ImpactSelected(Selector{Symbol: symbol}, "", depth)
 }
@@ -849,14 +756,6 @@ func (e *Engine) ImpactSelected(sel Selector, file string, depth int) (ImpactRes
 	if err != nil {
 		return ImpactResult{}, err
 	}
-	implementsIdx, err := BuildImplementsIndex(e.reader)
-	if err != nil {
-		return ImpactResult{}, err
-	}
-	containsByType, methodOwner, err := buildContainsIndex(e.reader)
-	if err != nil {
-		return ImpactResult{}, err
-	}
 
 	visited := make(map[string]bool)
 	affected := []Location{}
@@ -871,32 +770,24 @@ func (e *Engine) ImpactSelected(sel Selector, file string, depth int) (ImpactRes
 	for d := 0; d < depth && len(frontier) > 0; d++ {
 		var next []*schema.Node
 		for _, n := range frontier {
-			siblings, err := dispatchSiblingIDs(e.reader, n, methodOwner, containsByType, implementsIdx)
-			if err != nil {
-				return ImpactResult{}, err
-			}
-			targetIDs := append([]string{n.Id}, siblings...)
-
-			for _, tid := range targetIDs {
-				for _, edge := range rev[tid] {
-					edgeCount++
-					if visited[edge.Source] {
+			for _, edge := range rev[n.Id] {
+				edgeCount++
+				if visited[edge.Source] {
+					continue
+				}
+				visited[edge.Source] = true
+				srcNode, err := e.reader.GetNode(edge.Source)
+				if err != nil {
+					// WR-04: a dangling reverse-edge source is skipped —
+					// it cannot be expanded further, but must not abort
+					// the whole BFS.
+					if errors.Is(err, graphstore.ErrNotFound) {
 						continue
 					}
-					visited[edge.Source] = true
-					srcNode, err := e.reader.GetNode(edge.Source)
-					if err != nil {
-						// WR-04: a dangling reverse-edge source is skipped —
-						// it cannot be expanded further, but must not abort
-						// the whole BFS.
-						if errors.Is(err, graphstore.ErrNotFound) {
-							continue
-						}
-						return ImpactResult{}, err
-					}
-					affected = append(affected, nodeLocation(srcNode))
-					next = append(next, srcNode)
+					return ImpactResult{}, err
 				}
+				affected = append(affected, nodeLocation(srcNode))
+				next = append(next, srcNode)
 			}
 		}
 		frontier = next
@@ -947,15 +838,8 @@ func isTestSymbol(n *schema.Node) bool {
 // this command (D-07a); behavior is proved structurally in
 // traverse_test.go against seeded call chains.
 //
-// RES-02 (WR-04 — 08-REVIEW.md): each frontier node's dispatch siblings
-// (the same dispatchSiblingIDs composition Callers/Impact already apply
-// — every OTHER concrete implementation's same-named method, reached
-// through a shared "implements" edge) are ALSO expanded at every hop, so
-// a changed file's dispatch-reachable test dependents are not silently
-// excluded from affectedTests just because Affected historically only
-// composed the direct reverse-adjacency map. When no implements edges
-// exist in the graph (the common case), dispatch siblings are always
-// empty and this composition is a no-op.
+// The walk follows only stored calls, as Callers does. A test that
+// reaches a changed file only through an interface value is not listed.
 func (e *Engine) Affected(files []string, depth int) (AffectedResult, error) {
 	if err := validateDepth(depth); err != nil {
 		return AffectedResult{}, err
@@ -975,14 +859,6 @@ func (e *Engine) Affected(files []string, depth int) (AffectedResult, error) {
 	}
 
 	rev, err := BuildReverseAdjacency(e.reader)
-	if err != nil {
-		return AffectedResult{}, err
-	}
-	implementsIdx, err := BuildImplementsIndex(e.reader)
-	if err != nil {
-		return AffectedResult{}, err
-	}
-	containsByType, methodOwner, err := buildContainsIndex(e.reader)
 	if err != nil {
 		return AffectedResult{}, err
 	}
@@ -1028,36 +904,28 @@ func (e *Engine) Affected(files []string, depth int) (AffectedResult, error) {
 	for d := 0; d < depth && len(frontier) > 0; d++ {
 		var next []*schema.Node
 		for _, n := range frontier {
-			siblings, err := dispatchSiblingIDs(e.reader, n, methodOwner, containsByType, implementsIdx)
-			if err != nil {
-				return AffectedResult{}, err
-			}
-			targetIDs := append([]string{n.Id}, siblings...)
-
-			for _, tid := range targetIDs {
-				for _, edge := range rev[tid] {
-					if visited[edge.Source] {
-						continue
-					}
-					dep, err := e.reader.GetNode(edge.Source)
-					if err != nil {
-						// WR-04: skip a dangling edge rather than aborting —
-						// same convention as Callees/Callers/Impact above.
-						if errors.Is(err, graphstore.ErrNotFound) {
-							continue
-						}
-						return AffectedResult{}, err
-					}
-					visited[edge.Source] = true
-					if isTestSymbol(dep) {
-						// documented test-files-as-leaves semantics: record, but do
-						// NOT queue for expansion — a test dependent's own
-						// dependents are never pulled into the BFS.
-						tests = append(tests, nodeLocation(dep))
-						continue
-					}
-					next = append(next, dep)
+			for _, edge := range rev[n.Id] {
+				if visited[edge.Source] {
+					continue
 				}
+				dep, err := e.reader.GetNode(edge.Source)
+				if err != nil {
+					// WR-04: skip a dangling edge rather than aborting —
+					// same convention as Callees/Callers/Impact above.
+					if errors.Is(err, graphstore.ErrNotFound) {
+						continue
+					}
+					return AffectedResult{}, err
+				}
+				visited[edge.Source] = true
+				if isTestSymbol(dep) {
+					// documented test-files-as-leaves semantics: record, but do
+					// NOT queue for expansion — a test dependent's own
+					// dependents are never pulled into the BFS.
+					tests = append(tests, nodeLocation(dep))
+					continue
+				}
+				next = append(next, dep)
 			}
 		}
 		frontier = next

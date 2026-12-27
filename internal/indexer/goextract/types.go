@@ -60,7 +60,7 @@ const (
 // structural method-set match (dispatch.SynthesizeImplements, Pattern 3).
 // Named here (not left as a bare string literal, unlike "calls"/"embeds"/
 // "contains"/"imports" today) so dispatch.go, resolve.go's promotion
-// check, and query/traverse.go's dispatch-index filter share ONE
+// check, and query/traverse.go's BuildImplementsIndex share ONE
 // definition rather than three copies of "implements". Distinct from
 // RefKindEmbeds — do not repurpose that constant (D-06/RES-03: additive
 // only, no existing edge kind is renamed).
