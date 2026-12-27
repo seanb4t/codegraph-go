@@ -15,7 +15,7 @@
 
 - **WHEN** a user runs `codegraph callers Close --file file.go` on the same module
 - **THEN** `closeFile` is the only caller in the output
-- **AND** `codegraph node Close --file file.go` names the same caller
+- **AND** `codegraph node Close --file file.go` names `closeFile` as the only caller
 
 #### Scenario: Impact of a method
 
@@ -31,7 +31,7 @@
 
 ### Requirement: Affected follows only stored calls
 
-`affected` SHALL list only tests that reach a symbol of a changed file through a chain of stored calls. It SHALL NOT continue from a method to the callers of a method of another type because the two types share an interface and the two methods share a name.
+`affected` SHALL list only tests that reach a symbol of a changed file, or the overload set of such a symbol, through a chain of stored calls. It SHALL NOT continue from a method to the callers of a method of another type because the two types share an interface and the two methods share a name.
 
 #### Scenario: The tests of two types that share an interface
 
@@ -47,7 +47,7 @@
 
 ### Requirement: A call through an interface value is no caller of an implementation
 
-A call through a value of an interface type SHALL NOT be listed as a caller of a method that implements the interface. Where the index holds the method of the interface as a symbol, the call SHALL be listed as a caller of that method.
+A call through a value of an interface type SHALL NOT be listed as a caller of a method that implements the interface. Where the index stores the call as a call of the method of the interface, the call SHALL be listed as a caller of that method.
 
 #### Scenario: A Go call through an interface value
 

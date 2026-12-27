@@ -55,17 +55,18 @@ Alternatives:
 
 ### D3: The tests index real source
 
-The three tests that pin the rule build a graph by hand. New tests index a small Go module, and one small Java package, so that they also cover what the indexer stores for an interface call. Each test compares the whole list of rows, so an empty answer fails.
+The three tests that pin the rule build a graph by hand. New tests index a small Go module, and one small Java package, so that they also cover what the indexer stores for an interface call. Each test compares the whole list of rows, so an empty answer fails. The test of `callers` also compares the callers in the node detail of the same method.
 
-A property test draws a graph with types, interfaces and methods of the same name. It requires equal answers with and without the `implements` edges. It fails when no run drew two types that share an interface and a called method name.
+A property test draws a graph with types, interfaces and methods of the same name. It requires equal answers with and without the `implements` edges. The drawn callers include functions of `_test.go` files and chains of two calls. The test counts, for each of the three queries, the runs with a row that the rule would add to, and fails when one of the counts is zero.
 
 ### D4: The limit is written where the short answer appears
 
 - The help of `codegraph affected` says that a test that reaches a file only through an interface value is not listed.
-- The MCP reference texts of `callers` and `impact` say that a call through an interface value is no caller of an implementation, and that a query for the method of the interface can find it in some languages.
+- The MCP reference texts of `callers` and `impact` say that a call through an interface value is no caller of an implementation, and that a query for the method of the interface can find it in some languages, when the index knows the type of the value.
 - The agent skill says today that `impact` finds the call sites behind an interface, and that `explore` resolves the call graph across that hop. Neither is true. The skill keeps its three examples, because a test fixes their number, and the two claims become correct.
-- `docs/LANGUAGE-CAPABILITY-MATRIX.md` renames its column `Dispatch` to `Implements edges`, with the same values. A new section `Calls through an interface value` says what such a call gives in each language: a caller of the method of the interface in Java, C#, PHP and Kotlin, and nothing in Go, TypeScript, TSX, Rust and Swift. It also names `callers`, `impact`, `affected` and `node`.
-- `README.md` changes the example of `affected` and the tier name `no interface dispatch` to match.
+- `docs/LANGUAGE-CAPABILITY-MATRIX.md` renames its column `Dispatch` to `Implements edges`, with the same values. A new section `Calls through an interface value` says what such a call gives in each language: a caller of the method of the interface in Java, C#, PHP and Kotlin, and nothing in Go, TypeScript, TSX, Rust and Swift. In the first four languages this holds only when the index knows the type of the value: `r.run()` on a parameter `Runner r` is such a call, and `runners.get(0).run()` is not. The section also names `callers`, `impact`, `affected` and `node`.
+- `docs/AGENT-CAPABILITIES.md` names the axis `dispatch` of that document in one line, which takes the new name.
+- `README.md` says under the table of the languages that a call through an interface value is no caller of an implementation in `callers`, `impact` and `affected`, and links to the new section. The tier name `no interface dispatch` changes to match the new column.
 
 Alternative: put the section into the gap lists of the languages. Each gap is a string of `internal/indexer/capability/matrix.go`, a new string raises the indexer revision, and each index is then rebuilt for a sentence.
 
@@ -90,18 +91,19 @@ Alternative: put the section into the gap lists of the languages. Each gap is a 
 
 ## Reuse
 
-- The tests in `internal/query/interface_calls_test.go` (new) write their source with `internal/testtree/testtree.go` and open it with `indexedEngine` of `internal/query/engine_test.go`.
+- The tests in `internal/query/interface_calls_test.go` (new) index their source with `treeEngine` of `internal/query/definitions_test.go`.
 - The property test follows `TestQueryResultDoesNotDependOnNodeIDs` and the graph builder of `internal/query/definitions_test.go`.
 - The help text of `internal/cli/affected.go` follows the `Long` text of `internal/cli/upgrade.go`.
 
 ## Invariants
 
 - I1: The answers of `callers`, `impact` and `affected` are the same with and without the `implements` edges of the graph. Enforced: `internal/query/traverse.go`. Test: `TestAnswersDoNotDependOnImplementsEdges`.
-- I2: `explore` still shortens the source of types that share an interface. Enforced: `internal/query/detail.go`. Test: `TestSkeletonization`.
+- I2: `explore` still shortens the source of types that share an interface. Enforced: `internal/query/detail.go`. Test: `TestGoldensMatchLiveEngineOutput`.
 - I3: No index is rebuilt. Enforced: `internal/schema/extractor_revision_gen.go`. Test: none: the required check of the indexer revision compares the hash of the sources, and task 3.1 shows that the file did not change.
 
 ## Not covered
 
 - A call through an interface value as a caller of an implementation. The graph does not hold it, and its storage is the other direction of #583.
+- A call through an interface value whose type the index does not know, such as `runners.get(0).run()`, a pattern variable or a `var` in a loop in Java. It has no stored call, so it is a caller of nothing, also not of the method of the interface.
 - A direct call on a receiver whose type the index does not know, such as `d, err := Open()` and then `d.Close()`. The 15 right rows of pebble are such calls, and `callers` loses them.
 - A measurement in a language other than Go. The Rust answer key of ripgrep holds no data on interfaces, and the other seven languages with `implements` edges have no answer key. Small projects in each language show that the direct callers stay.
