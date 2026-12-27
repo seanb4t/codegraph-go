@@ -586,8 +586,7 @@ func (s *uiService) Impact(ctx context.Context, req *uiv1.ImpactRequest) (*uiv1.
 // The check runs BEFORE withEngine deliberately: an over-the-cap
 // request is refused without opening the store at all, so the rejection
 // costs a length comparison rather than an Engine open plus the
-// reverse-adjacency/implements/contains index builds Affected performs
-// per request.
+// reverse-adjacency index build Affected performs per request.
 func (s *uiService) Affected(ctx context.Context, req *uiv1.AffectedRequest) (*uiv1.AffectedResponse, error) {
 	files := req.GetFiles()
 	if err := query.ValidateAffectedFiles(len(files)); err != nil {

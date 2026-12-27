@@ -50,6 +50,17 @@ codegraph builds and maintains a local knowledge graph of a repository's symbols
 
 List test symbols impacted by changes to the given files
 
+### Synopsis
+
+List the symbols of Go test files (_test.go) that reach a symbol of the
+given files through a chain of calls that the index stores. A chain ends
+at its first symbol of a test file, and a symbol of a given file is not
+listed.
+
+A call through a value of an interface type is no call of a type that
+implements the interface. So a test that reaches a changed file only
+through an interface value is not listed.
+
 ```
 codegraph affected [files...] [flags]
 ```

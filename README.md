@@ -205,8 +205,12 @@ documents the differences for each language.
 | Tier | Languages | Extraction | Cross-file resolution |
 |---|---|---|---|
 | Full | Go, Java, C#, TypeScript, TSX | full | full |
-| Full extraction, no interface dispatch | Python, JavaScript | full | full |
+| Full extraction, no implements edges | Python, JavaScript | full | full |
 | Partial | Rust, Ruby, PHP, C, C++, Swift, Kotlin | full | partial |
+
+In `callers`, `impact` and `affected`, a call through an interface value is no
+caller of an implementation. The capability matrix says what
+[such a call gives in each language](docs/LANGUAGE-CAPABILITY-MATRIX.md#calls-through-an-interface-value).
 
 ## Performance
 

@@ -258,7 +258,7 @@ func corroboratedDefs(r graphstore.Reader, defs []*schema.Node, typeTokens []str
 		wanted[t] = true
 	}
 
-	_, methodOwner, err := buildContainsIndex(r)
+	methodOwner, err := buildContainsIndex(r)
 	if err != nil {
 		return nil, err
 	}

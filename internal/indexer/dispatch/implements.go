@@ -49,7 +49,7 @@ type InterfaceSpecs map[string][]goextract.MethodSpec
 // interface). An interface with zero methods, even after composing
 // embeds, is never a synthesis target (Go's `interface{}` is trivially
 // satisfied by everything; synthesizing an edge for that would be pure
-// noise, not a useful dispatch target).
+// noise).
 //
 // Bounding (D-06): an inverted methodName->[]interfaceID index is built
 // ONCE, before any struct is compared against a candidate interface — a
@@ -170,7 +170,7 @@ func methodSet(specs []goextract.MethodSpec) map[goextract.MethodSpec]struct{} {
 // structural interface satisfaction, D-06's name+arity bound). An
 // interface with zero method specs (even after composing embeds) never
 // matches — synthesizing "every struct implements interface{}" would be
-// pure noise for a dispatch-traversal consumer.
+// pure noise for a reader of the implements edges.
 func isSuperset(have map[goextract.MethodSpec]struct{}, want []goextract.MethodSpec) bool {
 	if len(want) == 0 {
 		return false

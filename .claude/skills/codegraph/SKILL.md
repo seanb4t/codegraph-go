@@ -33,11 +33,11 @@ Full root cause, timeline, and evidence: [`.planning/debug/resolved/mcp-server-o
 
 ### Impact analysis before a refactor
 
-"What breaks if I change this function's signature?" Reach for `codegraph_impact` (MCP), or `codegraph impact <symbol>` as the CLI fallback — a depth-bounded reverse blast radius over the call graph, not a manual grep for every call site. Grepping for a symbol's name finds textual matches; it does not compute what actually depends on it, and it misses call sites reached through an interface or alias. For the parameter's full semantics, read `codegraph://tools/impact`.
+"What breaks if I change this function's signature?" Reach for `codegraph_impact` (MCP), or `codegraph impact <symbol>` as the CLI fallback — a depth-bounded reverse blast radius over the call graph, not a manual grep for every call site. Grepping for a symbol's name finds textual matches; it does not compute what actually depends on it. `codegraph_impact` does not list a caller that reaches the method only through an interface value. When the method implements an interface, look for the calls through the interface too. For the limit and the parameters, read `codegraph://tools/impact`.
 
 ### Cross-file symbol lookup across dynamic dispatch
 
-"Where is X defined?" or "how does Y work?" sometimes has an answer that sits behind an interface implementation or a dynamic-dispatch hop — the call site names an interface method, and the implementation that actually runs lives in a different file entirely. A text search matches the call site's spelling, not the implementation it resolves to, so the hop is exactly what grep structurally cannot follow. `codegraph_explore` (MCP), or `codegraph explore "<query>"` as the CLI fallback, resolves the call graph across that hop and returns the verbatim source plus the path that reaches it.
+"Where is X defined?" or "how does Y work?" sometimes has an answer that sits behind an interface implementation or a dynamic-dispatch hop — the call site names an interface method, and the implementation that actually runs lives in a different file entirely. A text search matches the call site's spelling, not the types that implement the interface. `codegraph_explore` (MCP), or `codegraph explore "<query>"` as the CLI fallback, can show the interface and types that implement it. When three or more types implement the interface, it can show signatures without bodies, and it can leave some of the types out. It shows no call path between the call site and an implementation, because the index stores no such call. Read the files of the implementations to find the one that runs.
 
 ## Full reference
 

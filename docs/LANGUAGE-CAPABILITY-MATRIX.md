@@ -18,7 +18,7 @@ explaining why).
 
 ## Coverage Table
 
-| Language | Extraction | Resolution | Dispatch | Routing |
+| Language | Extraction | Resolution | Implements edges | Routing |
 |---|---|---|---|---|
 | `go` | full | full | full | full |
 | `java` | full | full | full | full |
@@ -45,7 +45,7 @@ set is exact, no missing, no extra.
 = LANG-02..05, validated against Phase-1-locked corpora through hermetic
 internal/corpora resolution, failing loudly on absence (02-03, D-10).
 Mainstream-6 = LANG-06, documented-partial per
-D-04/D-11. Dispatch = RES-02/RES-03 (05-09). Routing = LANG-07 (05-12),
+D-04/D-11. Implements edges = RES-02/RES-03 (05-09). Routing = LANG-07 (05-12),
 covering the five priority frameworks only: Gin (Go), Spring (Java),
 ASP.NET (C#), Django/Flask/FastAPI (Python), Express/NestJS
 (TypeScript/TSX/JavaScript).
@@ -79,6 +79,21 @@ The rules for two declarations with one name under one owner differ by language.
 | Go | A repeated `init` and any other repeat get ordinal ids. |
 
 Two limits remain. In Go, TypeScript, Java and C#, a local is visible from the end of its declaration to the end of its block. In the other languages a local is visible in the whole body. There, a local that shadows an import alias hides the alias in the whole body. A reference by path across languages, such as a route handler named in a string, is not resolved. The follow-up is [issue #249](https://github.com/seanb4t/codegraph-go/issues/249).
+
+## Calls through an interface value
+
+The column `Implements edges` says whether the index connects a type to the interfaces that it implements. It says nothing about the calls through a value of an interface type.
+
+A call through an interface value is never a caller of a method that implements the interface. `callers`, `impact`, `affected` and `node` follow only the calls that the index stores, and the index does not know which type the value holds. What the call gives depends on the language:
+
+| Language | A call through an interface value |
+|---|---|
+| Java, C#, PHP, Kotlin | It is a caller of the method of the interface, when the index knows the type of the value. |
+| Go, TypeScript, TSX, Rust, Swift | It gives no caller. |
+
+In Java, the index knows the type of a parameter `Runner r`, so `r.run()` is a caller of `run` of `Runner`. It does not know the type of `runners.get(0)`, so `runners.get(0).run()` is a caller of nothing. To find the calls that it knows, query the method of the interface.
+
+A test that reaches a changed file only through an interface value is not in the list of `affected`.
 
 ## Semantic Evaluation Evidence
 

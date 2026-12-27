@@ -151,7 +151,7 @@ func (e *Engine) buildSingleDefDetail(node *schema.Node) (*DefinitionDetail, err
 	}
 	var owners map[string]string
 	if node.Kind == goextract.KindField {
-		if _, owners, err = buildContainsIndex(e.reader); err != nil {
+		if owners, err = buildContainsIndex(e.reader); err != nil {
 			return nil, err
 		}
 	}
@@ -226,7 +226,7 @@ func accessLess(a, b DataAccess) bool {
 }
 
 // fieldOwner returns the node that contains field n according to owners,
-// the reverse "contains" view of buildContainsIndex. A field with no
+// the map of buildContainsIndex. A field with no
 // contains edge, or one whose owner node is missing, has no owner.
 func (e *Engine) fieldOwner(n *schema.Node, owners map[string]string) (*schema.Node, error) {
 	id, ok := owners[n.Id]
@@ -257,7 +257,7 @@ func (e *Engine) buildMultiDefDetail(symbol string, matches []*schema.Node) (*Mu
 	}
 	var owners map[string]string
 	if slices.ContainsFunc(matches, func(n *schema.Node) bool { return n.Kind == goextract.KindField }) {
-		if _, owners, err = buildContainsIndex(e.reader); err != nil {
+		if owners, err = buildContainsIndex(e.reader); err != nil {
 			return nil, err
 		}
 	}

@@ -39,7 +39,14 @@ func newAffectedCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "affected [files...]",
 		Short: "List test symbols impacted by changes to the given files",
-		Args:  cobra.ArbitraryArgs,
+		Long: "List the symbols of Go test files (_test.go) that reach a symbol of the\n" +
+			"given files through a chain of calls that the index stores. A chain ends\n" +
+			"at its first symbol of a test file, and a symbol of a given file is not\n" +
+			"listed.\n\n" +
+			"A call through a value of an interface type is no call of a type that\n" +
+			"implements the interface. So a test that reaches a changed file only\n" +
+			"through an interface value is not listed.",
+		Args: cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			files, err := collectAffectedFiles(cmd, args, stdinFlag)
 			if err != nil {

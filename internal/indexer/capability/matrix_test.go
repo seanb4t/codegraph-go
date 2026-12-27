@@ -102,7 +102,8 @@ func TestMatrix_CellsValid(t *testing.T) {
 
 // mdTableRowPattern matches one coverage-table row in
 // docs/LANGUAGE-CAPABILITY-MATRIX.md: "| `id` | extraction | resolution |
-// dispatch | routing |".
+// implements edges | routing |". The descriptor calls the third axis
+// Dispatch.
 var mdTableRowPattern = regexp.MustCompile(`^\|\s*` + "`" + `(\w+)` + "`" + `\s*\|\s*(\w+)\s*\|\s*(\w+)\s*\|\s*(\w+)\s*\|\s*(\w+)\s*\|\s*$`)
 
 // TestMatrix_DocMirrorsDescriptor proves docs/LANGUAGE-CAPABILITY-MATRIX.md

@@ -113,4 +113,4 @@ If this document and the code ever drift, `go test ./internal/agents/ -run
 ## See also
 
 - `docs/LANGUAGE-CAPABILITY-MATRIX.md` — the equivalent drift-tested table for per-language
-  extraction/resolution/dispatch/routing coverage.
+  extraction/resolution/implements-edges/routing coverage.
