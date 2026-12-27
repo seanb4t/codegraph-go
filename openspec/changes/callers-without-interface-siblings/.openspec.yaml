@@ -1,0 +1,7 @@
+schema: spec-driven-reviewed
+created: 2026-12-27
+goal: |
+  Remove the added callers: `callers` stops listing the callers of other types' methods of the same name.
+  The other direction in the issue, to store interface methods and the calls through them, is not part of this change.
+  Should the proposal remove these added callers from `affected` as well as from `callers` and `impact`? "yes".
+  A user must be able to read that a call through an interface value gives no caller today.
