@@ -51,6 +51,11 @@ WHEN the arguments of a Rust macro invocation are in parentheses or brackets and
 - **WHEN** a file declares `Line` with the associated function `fn new(end: usize) -> Line`, and a function `built` holds `assert_eq!(Line::new(1).width(), 1);`
 - **THEN** `codegraph callees built` lists `new` and `width`
 
+#### Scenario: A call to an imported function
+
+- **WHEN** in the package `mylib`, `src/util.rs` declares `pub fn helper() -> u8 { 1 }`, and `src/lib.rs` holds `use crate::util::helper;` and `fn run() { assert_eq!(helper(), 1); }`
+- **THEN** `codegraph callers helper` lists `run`
+
 ### Requirement: Macro arguments that are not Rust give no edge
 
 IF the arguments of a Rust macro invocation are in braces, or do not parse as Rust without an error, THEN the indexer SHALL record no call from any part of them. IF macro invocations nest more than eight deep, THEN the indexer SHALL record no call from the ninth invocation or from one inside it. The calls of the function outside those arguments SHALL keep their edges.
@@ -119,14 +124,28 @@ WHEN the last segment of the name of an invoked Rust macro is `cfg`, `stringify`
 - **WHEN** a function `named` holds `let s = stringify!(dbg!(free()));`
 - **THEN** `codegraph callers free` does not list `named`
 
+### Requirement: A function that macro arguments declare gives its calls to the caller of the invocation
+
+WHEN macro arguments that the indexer reads declare a function, the indexer SHALL record each call in the body of that function with the caller of the invocation, as it does for a function nested in a function body.
+
+#### Scenario: A function that the arguments declare
+
+- **WHEN** a file declares `Line` with the method `width`, and a function `outer` holds `run!({ fn inner(l: &Line) { l.width(); dbg!(free()); } });`
+- **THEN** `codegraph callees outer` lists `width` and `free`
+
 ### Requirement: A name that macro arguments declare is a local
 
-WHEN macro arguments that the indexer reads declare a name with a pattern that is one name, as a closure parameter, a `let` binding or a `for` pattern, the indexer SHALL treat it as a local for the calls in those arguments, also in a nested function. A written type or a typed initializer SHALL give the receiver its type. A name with no known type SHALL NOT resolve as a type or a module of that name. The declaration SHALL NOT change the type of a name outside those arguments.
+WHEN a closure parameter, a `let` binding or a `for` pattern in macro arguments that the indexer reads declares one name, its written type or typed initializer SHALL type the receiver for the calls in those arguments. IF the code around the invocation gives the name another type, THEN the name SHALL have no known type there. A name with no known type SHALL NOT resolve as a type or a module of that name. The declaration SHALL NOT change the type of a name outside those arguments.
 
 #### Scenario: A closure parameter with a written type
 
 - **WHEN** a file declares `Line` with the method `width`, and a function `checked` holds `run!(|l: &Line| l.width());`
 - **THEN** `codegraph callers width` lists `checked`
+
+#### Scenario: A mutable closure parameter with a written type
+
+- **WHEN** a file declares `Line` with the method `width`, and a function `edited` holds `run!(|n: u8, mut l: Line| l.width());`
+- **THEN** `codegraph callers width` lists `edited`
 
 #### Scenario: A let binding in a block
 
@@ -145,8 +164,13 @@ WHEN macro arguments that the indexer reads declare a name with a pattern that i
 
 #### Scenario: A closure parameter with the name of a typed parameter
 
-- **WHEN** a file declares `Line` with the method `width`, and a function `shadowed` with the parameter `line: &Line` holds `line.width();` and `run!(|line| line.trim());`
+- **WHEN** a file declares `Line` with the method `width`, and a function `shadowed` with the parameter `line: &Line` holds `run!(|line| line.trim());` and, on the next line, `line.width();`
 - **THEN** `codegraph callers width` lists `shadowed`
+
+#### Scenario: A call before a closure parameter with the same name and another type
+
+- **WHEN** a file declares `Line` and `Page`, each with a method `width`, a function `first` with the parameter `l: &Line` holds `run!(l.width(), |l: &Page| 1);`, and a function `plain` with the parameter `l: &Line` holds `l.width();`
+- **THEN** `codegraph callers width` lists `plain` for `Line.width`, and no call edge from `first` targets `Page.width`
 
 #### Scenario: Two invocations declare one name with two types
 
@@ -162,6 +186,25 @@ WHEN macro arguments that the indexer reads declare a name with a pattern that i
 
 - **WHEN** a file declares a struct `item` with the method `width`, and a function `outer` holds a nested function `inner` whose body holds `run!(|item| item.width());`
 - **THEN** no call edge from `outer` targets `item.width`
+
+### Requirement: A name that macro arguments bind hides an import in those arguments only
+
+WHEN a pattern of any form in macro arguments that the indexer reads binds a name, a call of that name in those arguments, or in a macro inside them, SHALL NOT resolve through an import of that name, and a method call on it SHALL NOT resolve as a type of that name. A function, a type or a `use` declaration in the arguments SHALL hide an import of its name in the same way. A call outside those arguments SHALL resolve as it does without them.
+
+#### Scenario: A closure parameter with the name of an import
+
+- **WHEN** in the package `mylib`, `src/util.rs` declares `pub fn helper(n: u8) -> u8 { n }`, and `src/lib.rs` holds `use crate::util::helper;`, `fn hidden() { run!(|helper| helper(1)); }`, `fn inside() { run!(|helper| dbg!(helper(1))); }` and `fn called() { run!(helper(1)); }`
+- **THEN** `codegraph callers helper` lists `called`, and does not list `hidden` or `inside`
+
+#### Scenario: The import outside the arguments that hide it
+
+- **WHEN** `src/util.rs` declares `helper` and `src/lib.rs` imports it as above, and `src/lib.rs` holds `fn plain() { run!(|helper| helper(1)); helper(2); }` and `fn next() { run!(|helper| helper(1)); run!(helper(2)); }`
+- **THEN** `codegraph callers helper` lists `plain` and `next`
+
+#### Scenario: A pattern of more than one name with the name of a type
+
+- **WHEN** a file declares a struct `item` with the method `width`, and a function `paired` holds `run!(|(n, item)| item.width());`
+- **THEN** no call edge from `paired` targets `item.width`
 
 ### Requirement: A call in a macro at the top level of a file has the file as its caller
 
@@ -192,6 +235,16 @@ WHEN a Rust macro invocation is an item at the top level of a file and the index
 - **WHEN** `tests/t.rs` declares `fn decode() -> usize { 1 }` and holds `rgtest!(basic, |dir: Dir| { let n = decode(); });` at its top level
 - **THEN** `codegraph callers decode` lists `tests/t.rs` with the kind `file`
 
+#### Scenario: A method call on a typed closure parameter at the top level
+
+- **WHEN** in the package `mylib`, `src/text.rs` declares `pub struct Line;` and `impl Line { pub fn width(&self) {} }`, and `src/lib.rs` holds `use crate::text::Line;` and, at its top level, `rgtest!(basic, |n: u8, mut l: Line| { l.width(); });`
+- **THEN** `codegraph callers width` lists `src/lib.rs` with the kind `file`
+
+#### Scenario: A closure parameter with the name of an import at the top level
+
+- **WHEN** in the package `mylib`, `src/util.rs` declares `pub fn helper(n: u8) -> u8 { n }`, and `src/lib.rs` holds `use crate::util::helper;`, `fn called() { helper(1); }` and, at its top level, `check!(|helper| helper(1));`
+- **THEN** `codegraph callers helper` lists `called` and does not list `src/lib.rs`
+
 #### Scenario: A macro in a function of the same file
 
 - **WHEN** `tests/t.rs` holds `check!(setup());` at its top level and `fn inner() { check!(setup()); }`
@@ -204,5 +257,7 @@ WHEN a Rust macro invocation is an item at the top level of a file and the index
 
 #### Scenario: A sync after the callee goes away in another file
 
-- **WHEN** `src/a.rs` holds `check!(setup());` at its top level, `src/a/mod.rs` declares `fn setup()`, both are indexed, a user removes `setup` from `src/a/mod.rs`, and `codegraph sync` runs
-- **THEN** the store holds no call edge from `src/a.rs`, and the same nodes and edges as a fresh index of the tree
+- **WHEN** in the package `mylib`, with a `Cargo.toml`, `src/a.rs` declares `pub fn setup() {}` and `pub fn other() {}`, `src/b.rs` holds `check!(crate::a::setup());` at its top level, and both are indexed
+- **THEN** `codegraph callers setup` lists `src/b.rs` with the kind `file`
+- **WHEN** a user then removes `setup` from `src/a.rs`, and `codegraph sync` runs
+- **THEN** the store holds no call edge from `src/b.rs`, and the same nodes and edges as a fresh index of the tree
