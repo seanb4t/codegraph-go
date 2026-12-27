@@ -173,10 +173,10 @@ type nameTable struct {
 	modules map[string]string
 	// leaves holds the leaf slots: a type, a function or a module.
 	leaves map[string]string
-	// types and values are the names of the types, and of the functions
-	// and tuple structs, that the file declares. Each hides an import of
-	// its name: the compiler takes both only when the import gives another
-	// kind of name, such as a macro.
+	// types and values are the names of the types, and of the functions,
+	// tuple structs, constants and statics, that the file declares. Each
+	// hides an import of its name: the compiler takes both only when the
+	// import gives another kind of name, such as a macro.
 	types, values map[string]bool
 }
 
@@ -237,7 +237,7 @@ func newNameTable(key, relPath string, root *tree_sitter.Node, src []byte, leave
 				path = joinRustPath(t.base, text)
 			}
 			fill(t.modules, text, path)
-		case "function_item":
+		case "function_item", "const_item", "static_item":
 			t.values[text] = true
 		case "struct_item":
 			t.types[text] = true
@@ -260,10 +260,11 @@ func newNameTable(key, relPath string, root *tree_sitter.Node, src []byte, leave
 		}
 	}
 	// imported holds the path of each leaf that a use path can start with.
-	// `use a::a` is no such leaf: a path that starts with a means the crate.
+	// `use a` and `use a::a` are no such leaves: a path that starts with a
+	// means the module or the crate.
 	imported := make(map[string][]string)
 	for _, l := range leaves {
-		if _, ok := imported[l.local]; !ok && !l.self && l.local != "" && l.local != "_" && len(l.path) > 1 && l.path[0] != l.local {
+		if _, ok := imported[l.local]; !ok && !l.self && l.local != "" && l.local != "_" && len(l.path) > 0 && l.path[0] != l.local {
 			imported[l.local] = l.path
 		}
 	}

@@ -373,27 +373,30 @@ func (rs *resolver) findPathType(r goextract.FileResult, typ, writtenIn string, 
 // gives false. So does `crate` below the root of a crate that is no
 // library: such a file can be a root of its own.
 func returnModule(qualifier, writtenIn string) (string, bool) {
-	first, rest, more := strings.Cut(strings.ReplaceAll(qualifier, "r#", ""), "::")
+	names := strings.Split(strings.ReplaceAll(qualifier, "r#", ""), "::")
 	module := writtenIn
-	switch first {
+	switch names[0] {
 	case "crate":
 		crate, _, nested := strings.Cut(writtenIn, "::")
 		if nested && strings.Contains(crate, "/") {
 			return "", false
 		}
-		module = crate
+		module, names = crate, names[1:]
 	case "self":
+		names = names[1:]
 	case "super":
-		parent, _, ok := strings.CutLast(writtenIn, "::")
-		if !ok {
-			return "", false
-		}
-		module = parent
 	default:
 		return "", false
 	}
-	if more {
-		module += "::" + rest
+	for len(names) > 0 && names[0] == "super" {
+		parent, _, ok := strings.CutLast(module, "::")
+		if !ok {
+			return "", false
+		}
+		module, names = parent, names[1:]
+	}
+	if len(names) > 0 {
+		module += "::" + strings.Join(names, "::")
 	}
 	return module, true
 }

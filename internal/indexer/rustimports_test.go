@@ -98,6 +98,17 @@ func TestRustImportedFunctionCalls(t *testing.T) {
 		{"a local with the name of an import", hidden("fn run() { let helper = |x: u8| x; helper(1); }"), onlyOther},
 		{"a name that an if let binds", hidden("fn run(cb: Option<fn(u8)>) { if let Some(helper) = cb { helper(1); } }"), onlyOther},
 		{"a name that a tuple pattern binds", hidden("fn run(pair: (fn(u8), u8)) { let (helper, n) = pair; helper(n); }"), onlyOther},
+		{"a constant with the name of an imported type", inLib(map[string]string{
+			"src/a.rs":   "pub struct S { pub n: u8 }\n",
+			"src/lib.rs": "use crate::a::S;\nconst S: fn() = other;\nfn other() {}\nfn run() { S(); other(); }\n",
+		}), map[string][]string{"src/lib.rs:run": {"src/lib.rs:other"}}},
+		{"a module that as renames, with the name of a crate", map[string]string{
+			"Cargo.toml":          "[package]\nname = \"mylib\"\n",
+			"crates/b/Cargo.toml": "[package]\nname = \"b\"\n",
+			"crates/b/src/lib.rs": "pub fn target() {}\n",
+			"src/a.rs":            "pub fn target() {}\n",
+			"src/lib.rs":          "mod a;\nuse a as b;\nuse b::target;\nfn run() { target(); }\n",
+		}, map[string][]string{"src/lib.rs:run": {"src/a.rs:target"}}},
 		{"a nested function with the name of an import", hidden("fn run() { fn helper() {} helper(); }"), onlyOther},
 	})
 }
@@ -252,6 +263,18 @@ func TestRustImportedTypes(t *testing.T) {
 			"src/lib.rs:b": {"src/text.rs:Line.width", "src/text.rs:root"},
 			"src/lib.rs:c": {"src/text.rs:Line.width", "src/text/sub.rs:up"},
 		}},
+		{"a return type with more than one super", inLib(map[string]string{
+			"src/lib.rs": "use crate::a::b::{both, far, up};\n" + textLine + "fn a() { up().width(); }\nfn b() { both().width(); }\nfn c() { far().width(); }\n",
+			"src/a/b.rs": "pub fn up() -> super::super::Line { todo!() }\npub fn both() -> self::super::super::Line { todo!() }\npub fn far() -> super::super::super::Line { todo!() }\n",
+		}), map[string][]string{
+			"src/lib.rs:a": {"src/a/b.rs:up", "src/lib.rs:Line.width"},
+			"src/lib.rs:b": {"src/a/b.rs:both", "src/lib.rs:Line.width"},
+			"src/lib.rs:c": {"src/a/b.rs:far"},
+		}},
+		{"a static with the name of an imported type", inLib(map[string]string{
+			"src/a.rs":   "pub struct S { pub n: u8 }\nimpl S { pub fn hit(&self) {} }\npub struct Other;\nimpl Other { pub fn hit(&self) {} }\n",
+			"src/lib.rs": "use crate::a::{Other, S};\nstatic S: Other = Other;\nfn show() { S.hit(); }\nfn typed(s: &S) { s.hit(); }\n",
+		}), map[string][]string{"src/lib.rs:typed": {"src/a.rs:S.hit"}}},
 		{"a type of the file and a derive macro with its name", inLib(map[string]string{
 			"src/lib.rs": "use thiserror::Error;\npub enum Error { A }\nimpl Error { pub fn make() -> Error { Error::A } pub fn code(&self) {} }\nfn show(e: &Error) { e.code(); }\nfn other() { Error::make(); }\n",
 		}), map[string][]string{"src/lib.rs:show": {"src/lib.rs:Error.code"}, "src/lib.rs:other": {"src/lib.rs:Error.make"}}},

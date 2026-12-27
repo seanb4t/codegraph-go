@@ -228,7 +228,8 @@ func (ex *extractor) callArgs(env *goextract.TypeEnv, args *tree_sitter.Node) go
 
 // receiver classifies the value of a field call (D17, D18). A name with
 // no type in the environment is a value of an unknown type when the body
-// binds or declares it, and is else read as a type through the names of
+// binds or declares it, or when it is a value of the file and no type of
+// it, such as a constant. It is else read as a type through the names of
 // the file, as a unit struct is. The value is never a module, so it gets
 // no module alias.
 func (ex *extractor) receiver(env *goextract.TypeEnv, value *tree_sitter.Node) (pkgAlias, receiverType string) {
@@ -239,7 +240,8 @@ func (ex *extractor) receiver(env *goextract.TypeEnv, value *tree_sitter.Node) (
 	case "identifier":
 		name := value.Utf8Text(ex.src)
 		typ, declared := env.Lookup(name)
-		if !declared && !ex.body.values[name] && !ex.body.items[name] {
+		ownValue := ex.names.values[name] && !ex.names.types[name]
+		if !declared && !ownValue && !ex.body.values[name] && !ex.body.items[name] {
 			typ, _ = ex.names.full([]string{name}, true)
 			typ = itemPath(typ)
 		}
