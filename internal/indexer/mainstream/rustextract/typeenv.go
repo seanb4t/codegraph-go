@@ -11,10 +11,10 @@ import (
 )
 
 // enclosingImplType returns the type an impl block implements, for a
-// function item inside it, or "". It is "" too for an impl block of a type
-// that the file does not declare at its top level, because no type of the
-// file has the methods: a type with a path to another module, and a type
-// that a function body declares.
+// function item inside it, or "". It is "" too for a type with a path to
+// another module, and for a type that a function body declares, because no
+// type of the file has the methods. An imported type of one name gives its
+// name, which no declaration of the file has.
 func (ex *extractor) enclosingImplType(decl *tree_sitter.Node) string {
 	for p := decl.Parent(); p != nil; p = p.Parent() {
 		if p.Kind() == "impl_item" {
@@ -227,9 +227,10 @@ func (ex *extractor) callArgs(env *goextract.TypeEnv, args *tree_sitter.Node) go
 }
 
 // receiver classifies the value of a field call (D17, D18). A name with
-// no type in the environment is a value of an unknown type when a pattern
-// binds it, and is else read as a type, as a unit struct is. The value is
-// never a module, so this does not read the imports of the file.
+// no type in the environment is a value of an unknown type when the body
+// binds or declares it, and is else read as a type through the names of
+// the file, as a unit struct is. The value is never a module, so it gets
+// no module alias.
 func (ex *extractor) receiver(env *goextract.TypeEnv, value *tree_sitter.Node) (pkgAlias, receiverType string) {
 	if value == nil {
 		return "", ""
@@ -240,6 +241,7 @@ func (ex *extractor) receiver(env *goextract.TypeEnv, value *tree_sitter.Node) (
 		typ, declared := env.Lookup(name)
 		if !declared && !ex.body.values[name] && !ex.body.items[name] {
 			typ, _ = ex.names.full([]string{name}, true)
+			typ = itemPath(typ)
 		}
 		if typ == "" {
 			return goextract.LocalAlias(name), ""

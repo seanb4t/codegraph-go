@@ -1,12 +1,15 @@
 package extract
 
 import (
+	"errors"
+	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
 	"strings"
 	"unicode"
 
+	"github.com/seanb4t/codegraph-go/internal/indexer/mainstream/rustextract"
 	"github.com/seanb4t/codegraph-go/internal/tomlline"
 )
 
@@ -35,13 +38,19 @@ func (d *rustProjectDescriptor) ModulePath() string {
 }
 
 // packageAt returns the package that the manifest in dir declares, or nil.
-// A manifest that is missing or that no read opens declares none, and so
-// does the manifest of a workspace with no package of its own.
+// A missing manifest declares none, and so does the manifest of a
+// workspace with no package of its own. A manifest that no read opens
+// declares a package with no name, so that its files do not fall to a
+// package above it.
 func (d *rustProjectDescriptor) packageAt(dir string) *rustPackage {
 	p, ok := d.packages[dir]
 	if !ok {
-		if data, err := os.ReadFile(filepath.Join(d.root, filepath.FromSlash(dir), "Cargo.toml")); err == nil {
+		data, err := os.ReadFile(filepath.Join(d.root, filepath.FromSlash(dir), "Cargo.toml"))
+		switch {
+		case err == nil:
 			p = newRustPackage(scanRustManifest(string(data)))
+		case !errors.Is(err, fs.ErrNotExist):
+			p = &rustPackage{}
 		}
 		d.packages[dir] = p
 	}
@@ -69,6 +78,9 @@ func (d *rustProjectDescriptor) moduleKey(relPath string) string {
 // rustManifest is what the scan reads from one Cargo.toml. A field with no
 // value is "".
 type rustManifest struct {
+	// hasPackage reports a package table, also one whose name the scan
+	// does not read.
+	hasPackage                    bool
 	packageName, libName, libPath string
 	// targetPaths are the paths of the [[bin]], [[test]], [[bench]] and
 	// [[example]] sections, as written.
@@ -92,11 +104,15 @@ func scanRustManifest(text string) rustManifest {
 		state.Scan(line.Text)
 		if tomlline.IsHeader(line.Text) {
 			section = tomlline.HeaderPath(line.Text) + "."
+			m.hasPackage = m.hasPackage || section == "package."
 			continue
 		}
 		key, raw, ok := tomlline.KeyValue(line.Text)
 		if !ok {
 			continue
+		}
+		if name := section + key; name == "package" || strings.HasPrefix(name, "package.") {
+			m.hasPackage = true
 		}
 		value, ok := tomlline.String(raw)
 		if !ok {
@@ -117,23 +133,32 @@ func scanRustManifest(text string) rustManifest {
 }
 
 // rustPackage is one Cargo package: its name, and where the root files and
-// the modules of its crates are. Each path is relative to the package.
+// the modules of its crates are. Each path is relative to the package. The
+// zero value is a package whose name is not known: each file in it keeps
+// its path as its key.
 type rustPackage struct {
 	name string
 	// crates maps each source directory to its crate key. The key of the
-	// library is its name. The key of any other crate is that name, then
-	// "/" and the directory, which no path in Rust source can name, as no
-	// other crate can import a binary, a test, a bench or an example.
+	// library is its name, and each target in its directory shares it, such
+	// as src/main.rs. The key of any other crate is that name, then "/" and
+	// the directory, which no path in Rust source can name, as no other
+	// crate can import a binary, a test, a bench or an example.
 	crates map[string]string
-	// roots are the root files of the crates.
+	// roots are the root files that the manifest declares, and those of the
+	// default library and binary. A root file that Cargo finds in one of
+	// rustextract.TargetDirs is not here: it has the key of a module.
 	roots map[string]bool
 }
 
-// newRustPackage returns the package that m declares, or nil when m gives
-// no package name.
+// newRustPackage returns the package that m declares, or nil when m has no
+// package table. The package has no name when the scan reads none, as in a
+// template with `name = "{{project-name}}"`.
 func newRustPackage(m rustManifest) *rustPackage {
-	if !isRustPackageName(m.packageName) {
+	switch {
+	case !m.hasPackage:
 		return nil
+	case !isRustPackageName(m.packageName):
+		return &rustPackage{}
 	}
 	lib := strings.ReplaceAll(m.packageName, "-", "_")
 	if isRustPackageName(m.libName) {
@@ -161,7 +186,7 @@ func newRustPackage(m rustManifest) *rustPackage {
 			p.roots[target] = true
 		}
 	}
-	for _, dir := range []string{"src/bin", "tests", "benches", "examples"} {
+	for _, dir := range rustextract.TargetDirs {
 		add(dir)
 	}
 	return p

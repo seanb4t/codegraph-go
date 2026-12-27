@@ -190,6 +190,11 @@ func TestRustPathCalls(t *testing.T) {
 			"src/text.rs": "pub struct r#type;\nimpl r#type { pub fn make() {} }\n",
 			"src/lib.rs":  "use crate::text::r#type;\nfn run() { r#type::make(); }\nfn other() { crate::text::r#type::make(); }\n",
 		}), map[string][]string{"src/lib.rs:run": {"src/text.rs:r#type.make"}, "src/lib.rs:other": {"src/text.rs:r#type.make"}}},
+		{"a path to a function of the calling file", inLib(map[string]string{
+			"src/lib.rs":  "pub fn run() {}\n",
+			"src/main.rs": "fn run() {}\nfn own() { crate::run(); }\nfn main() { self::run(); }\n",
+			"src/a.rs":    "fn below() { crate::a::run(); }\nfn run() {}\n",
+		}), map[string][]string{"src/main.rs:own": {"src/main.rs:run"}, "src/main.rs:main": {"src/main.rs:run"}, "src/a.rs:below": {"src/a.rs:run"}}},
 		{"a type with the name of the crate", inLib(map[string]string{
 			"src/lib.rs": "struct mylib;\nimpl mylib { fn new() {} }\nfn run() { crate::new(); }\nfn other() { mylib::new(); }\n",
 		}), map[string][]string{"src/lib.rs:other": {"src/lib.rs:mylib.new"}}},
@@ -228,6 +233,28 @@ func TestRustImportedTypes(t *testing.T) {
 		{"a parameter of a nested function", withText("use crate::text::Line;\nfn show() { fn inner(l: &Line) { l.width(); } }\n"), showWidth},
 		{"a parameter with a named lifetime", withText("use crate::text::Line;\nfn show<'a>(l: &'a Line) { l.width(); }\nfn edit<'a>(l: &'a mut Line) { l.width(); }\n"),
 			map[string][]string{"src/lib.rs:show": {"src/text.rs:Line.width"}, "src/lib.rs:edit": {"src/text.rs:Line.width"}}},
+		{"a type of the binary root with the name of one of the library", inLib(map[string]string{
+			"src/lib.rs":  "pub struct Line;\nimpl Line { pub fn width(&self) {} }\n",
+			"src/main.rs": "struct Line;\nimpl Line { fn width(&self) {} }\nfn show(l: crate::Line) { l.width(); }\n",
+		}), map[string][]string{"src/main.rs:show": {"src/main.rs:Line.width"}}},
+		{"the result of a method of an imported type", withText("use crate::text::Line;\nfn show() { let l = Line::new(); l.width(); }\n"),
+			map[string][]string{"src/lib.rs:show": {"src/text.rs:Line.new", "src/text.rs:Line.width"}}},
+		{"the result of an imported function", inLib(map[string]string{
+			"src/a.rs": "pub struct Error;\nimpl Error { pub fn code(&self) {} }\npub fn make() -> Error { Error }\n",
+			"src/b.rs": "use crate::a::make;\npub struct Error;\nimpl Error { pub fn code(&self) {} }\nfn show() { make().code(); }\n",
+		}), map[string][]string{"src/b.rs:show": {"src/a.rs:Error.code", "src/a.rs:make"}}},
+		{"a return type with a path of the repository", inLib(map[string]string{
+			"src/text.rs":     textLine + "pub fn own() -> self::Line { Line }\npub fn root() -> crate::text::Line { todo!() }\n",
+			"src/text/sub.rs": "pub fn up() -> super::Line { todo!() }\n",
+			"src/lib.rs":      "use crate::text::{own, root, sub::up};\nfn a() { own().width(); }\nfn b() { root().width(); }\nfn c() { up().width(); }\n",
+		}), map[string][]string{
+			"src/lib.rs:a": {"src/text.rs:Line.width", "src/text.rs:own"},
+			"src/lib.rs:b": {"src/text.rs:Line.width", "src/text.rs:root"},
+			"src/lib.rs:c": {"src/text.rs:Line.width", "src/text/sub.rs:up"},
+		}},
+		{"a type of the file and a derive macro with its name", inLib(map[string]string{
+			"src/lib.rs": "use thiserror::Error;\npub enum Error { A }\nimpl Error { pub fn make() -> Error { Error::A } pub fn code(&self) {} }\nfn show(e: &Error) { e.code(); }\nfn other() { Error::make(); }\n",
+		}), map[string][]string{"src/lib.rs:show": {"src/lib.rs:Error.code"}, "src/lib.rs:other": {"src/lib.rs:Error.make"}}},
 		{"two types with one name", inLib(map[string]string{
 			"src/a.rs": "pub struct Error;\nimpl Error { pub fn code(&self) {} }\n",
 			"src/b.rs": "pub struct Error;\nimpl Error { pub fn code(&self) {} }\nfn show(e: crate::a::Error) { e.code(); }\n",
@@ -240,6 +267,9 @@ func TestRustImportedTypes(t *testing.T) {
 		}), map[string][]string{"src/square.rs:Square": {"src/shape.rs:Area"}}},
 		{"an impl block for a type outside the repository", inLib(map[string]string{
 			"src/lib.rs": "trait Report {}\npub struct Error;\npub struct Fault;\nimpl Report for std::io::Error {}\nimpl Report for Fault {}\n",
+		}), map[string][]string{"src/lib.rs:Fault": {"src/lib.rs:Report"}}},
+		{"an impl block for a type of an inline module", inLib(map[string]string{
+			"src/lib.rs": "mod b { pub struct Error; }\ntrait Report {}\npub struct Error;\npub struct Fault;\nimpl Report for b::Error {}\nimpl Report for Fault {}\n",
 		}), map[string][]string{"src/lib.rs:Fault": {"src/lib.rs:Report"}}},
 	})
 }
@@ -288,6 +318,33 @@ func TestRustManifestCrates(t *testing.T) {
 			"tests/util.rs": "pub fn setup() {}\n",
 			"tests/json.rs": "use crate::util::setup;\nfn check() { setup(); }\n",
 		}), map[string][]string{"tests/json.rs:check": {"tests/util.rs:setup"}}},
+		{"a test that the manifest does not declare", map[string]string{
+			"Cargo.toml":           libManifest + "[[test]]\nname = \"b\"\npath = \"tests/b.rs\"\n",
+			"tests/b.rs":           "mod util;\nfn helper() {}\n",
+			"tests/a.rs":           "mod common;\nfn helper() {}\nfn own() { crate::helper(); }\nfn child() { common::setup(); }\nfn path() { crate::common::setup(); }\nfn below() { self::common::setup(); }\n",
+			"tests/util.rs":        "fn up() { crate::helper(); }\n",
+			"tests/common/mod.rs":  "mod deep;\npub fn setup() { deep::go(); }\n",
+			"tests/common/deep.rs": "pub fn go() {}\n",
+		}, map[string][]string{
+			"tests/a.rs:own":            {"tests/a.rs:helper"},
+			"tests/a.rs:child":          {"tests/common/mod.rs:setup"},
+			"tests/a.rs:path":           {"tests/common/mod.rs:setup"},
+			"tests/a.rs:below":          {"tests/common/mod.rs:setup"},
+			"tests/util.rs:up":          {"tests/b.rs:helper"},
+			"tests/common/mod.rs:setup": {"tests/common/deep.rs:go"},
+		}},
+		{"a binary in a directory of its own", inLib(map[string]string{
+			"src/bin/x/main.rs": "mod util;\nfn own() {}\nfn main() { crate::util::helper(); crate::own(); }\nfn child() { util::helper(); }\n",
+			"src/bin/x/util.rs": utilHelper,
+			"src/bin/util.rs":   utilHelper,
+		}), map[string][]string{"src/bin/x/main.rs:main": {"src/bin/x/main.rs:own", "src/bin/x/util.rs:helper"}, "src/bin/x/main.rs:child": {"src/bin/x/util.rs:helper"}}},
+		{"a package with a name that no crate has", map[string]string{
+			"Cargo.toml":     libManifest + "[lib]\npath = \"lib.rs\"\n",
+			"lib.rs":         utilHelper,
+			"a.rs":           "fn other() { crate::helper(); }\n",
+			"sub/Cargo.toml": "[package]\nname = \"{{project-name}}\"\n",
+			"sub/src/a.rs":   "fn run() { crate::helper(); }\n",
+		}, map[string][]string{"a.rs:other": {"lib.rs:helper"}}},
 		{"a file outside each crate", map[string]string{
 			"scripts/gen.rs":  "use crate::util::helper;\nfn run() { helper(); }\nfn local() {}\nfn other() { local(); }\n",
 			"scripts/util.rs": utilHelper,
@@ -296,8 +353,8 @@ func TestRustManifestCrates(t *testing.T) {
 }
 
 // TestRustImportsNotFollowed checks the forms that give no edge. In each
-// case a second function reaches the same target through a form that the
-// indexer follows, and only that one has an edge.
+// case a second function shows that a form that the indexer follows does
+// give the edge.
 func TestRustImportsNotFollowed(t *testing.T) {
 	const printerCrate = "[package]\nname = \"printer\"\n"
 	core := func(main string) map[string]string {
@@ -430,7 +487,7 @@ func TestRustImportSyncEquivalence(t *testing.T) {
 		{"a second root file declares the called name", lib("fn run() { crate::helper(); }\n"),
 			[]syncStep{edit("src/main.rs", "fn helper() {}\n")}, runTo("src/main.rs:helper")},
 
-		// The rows of the table of waits: each target comes later.
+		// Each form of a reference whose target comes later.
 		{"the function of a path call", lib(pathHelper), []syncStep{edit("src/util.rs", utilHelper)}, runTo("src/util.rs:helper")},
 		{"the type and the method of a path call", lib("fn run() { crate::text::Line::new(); }\n"),
 			[]syncStep{edit("src/text.rs", textLine)}, runTo("src/text.rs:Line.new")},

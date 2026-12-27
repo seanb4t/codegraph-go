@@ -16,21 +16,20 @@ type Line struct {
 }
 
 // BOM is the UTF-8 byte-order mark (U+FEFF, EF BB BF). A Windows-
-// authored config.toml commonly opens with one (CR-01, 07-REVIEW.md).
+// authored config.toml commonly opens with one.
 const BOM = "\xef\xbb\xbf"
 
 // Split splits content into lines by "\n" only, recording each
 // line's starting byte offset. Unlike strings.Split, a trailing "\n" at
 // EOF produces no phantom empty final line — the empty element after a
-// final newline is not a line (D-07 interfaces note) — so back-off
-// scanning from EOF never mistakes "nothing after the last newline" for
-// an extra blank line.
+// final newline is not a line — so back-off scanning from EOF never
+// mistakes "nothing after the last newline" for an extra blank line.
 //
 // When content's absolute first three bytes are a UTF-8 BOM, that BOM is
 // emitted as its own synthetic zero-th "line" (offset 0, the 3 BOM bytes,
 // no trailing newline) rather than folded into whatever real line follows
-// it (CR-01, 07-REVIEW.md), so a BOM never defeats IsHeader's recognition
-// of a header that immediately follows it. The BOM pseudo-line is never
+// it, so a BOM never defeats IsHeader's recognition of a header that
+// immediately follows it. The BOM pseudo-line is never
 // itself a header, and every other line's offset is unaffected, so a
 // caller can slice content by offset. A BOM byte sequence on any later
 // line is ordinary line content, never leading whitespace.
@@ -56,7 +55,7 @@ func Split(content string) []Line {
 
 // IsHeader reports whether line, after stripping only leading
 // spaces/tabs, begins with "[" — the one predicate that recognizes a
-// "[x]" or "[[x]]" table header at any indentation (D-07).
+// "[x]" or "[[x]]" table header at any indentation.
 func IsHeader(line string) bool {
 	return strings.HasPrefix(strings.TrimLeft(line, " \t"), "[")
 }
@@ -229,7 +228,7 @@ func String(value string) (text string, ok bool) {
 // (triple-single-quoted) string, and the current nesting depth of
 // unfinished "[" "{" values (a multi-line array or inline table spanning
 // several lines). A line may only be treated as a header when the state
-// is neutral on entry to that line (D-07): a "[" or "]" inside either
+// is neutral on entry to that line: a "[" or "]" inside either
 // construct is never a header.
 type State struct {
 	inBasicML    bool

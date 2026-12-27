@@ -79,7 +79,7 @@ func Extract(p parser.Parser, moduleKey, relPath string, src []byte) (goextract.
 	// The names come first, because a struct field can have an imported
 	// type.
 	uses := useLeaves(root, src)
-	ex.names = newNameTable(moduleKey, root, src, uses)
+	ex.names = newNameTable(moduleKey, relPath, root, src, uses)
 
 	// Types are collected first so an impl block's receiver-type lookup
 	// (below) always sees every struct/enum this file declares, regardless
@@ -115,7 +115,7 @@ type extractor struct {
 	env *goextract.TypeEnv
 
 	// fields maps each struct declared in the file to the environment of
-	// its fields, for `self.field` in its impl blocks.
+	// its fields, for the type of a field expression.
 	fields map[string]*goextract.TypeEnv
 }
 
@@ -254,9 +254,10 @@ func (ex *extractor) emitImpl(impl *tree_sitter.Node) {
 }
 
 // implOfOwnType reports whether n, the type of an impl block at the top
-// level, names a type of the file. A type of one name does. A type with a
-// path does only when the path is one of this module: `std::io::Error` is
-// no type of a file that declares its own `Error`.
+// level, can name a type of the file. A type of one name can, also an
+// imported one, so the caller looks the name up among the types of the
+// file. A type with a path does only when the path is one of this module:
+// `std::io::Error` is no type of a file that declares its own `Error`.
 func (ex *extractor) implOfOwnType(n *tree_sitter.Node) bool {
 	if n.Kind() == "generic_type" {
 		n = n.ChildByFieldName("type")
@@ -477,7 +478,7 @@ func (ex *extractor) recordCall(fromID string, call *tree_sitter.Node) {
 		if nameNode == nil {
 			return
 		}
-		pkgAlias, receiverType := ex.pathCallee(fn.ChildByFieldName("path"))
+		pkgAlias, receiverType := ex.pathCallee(fn.ChildByFieldName("path"), nameNode.Utf8Text(ex.src))
 		args := ex.callArgs(ex.env, call.ChildByFieldName("arguments"))
 		ex.result.Unresolved = append(ex.result.Unresolved, goextract.UnresolvedRef{
 			FromID: fromID, Name: nameNode.Utf8Text(ex.src), PkgAlias: pkgAlias, Kind: goextract.RefKindCalls, Line: line, Col: col, EndLine: goextract.EndLine(call), EndCol: goextract.EndCol(call),
@@ -488,14 +489,14 @@ func (ex *extractor) recordCall(fromID string, call *tree_sitter.Node) {
 
 // bareCallee returns the alias and the name of a call of the bare name
 // name. An imported name gives the module of its path as the alias, and
-// the last name of the path. A name that the body binds stays bare, and a
-// name that the body imports or declares gets an alias that matches no
-// import.
+// the last name of the path. A function of the file, a nested function
+// and a name that a pattern binds stay bare. An import, a type and a
+// module of the body get an alias that matches no import.
 func (ex *extractor) bareCallee(name string) (pkgAlias, callee string) {
 	if ex.body.items[name] {
 		return goextract.UnknownAlias("use_declaration"), name
 	}
-	if !ex.body.values[name] {
+	if !ex.body.values[name] && !ex.names.values[name] {
 		if module, item, ok := strings.CutLast(ex.names.leaves[name], "::"); ok {
 			return ex.moduleAlias(module), item
 		}
@@ -503,12 +504,13 @@ func (ex *extractor) bareCallee(name string) (pkgAlias, callee string) {
 	return "", name
 }
 
-// pathCallee returns the alias and the receiver type of a call through
-// path. Both are the full path, because the path names a type or a
+// pathCallee returns the alias and the receiver type of a call of name
+// through path. Both are the full path, because the path names a type or a
 // module: pass 2 tries the type first. A path of crate, self and super
-// alone names a module only. The variables of the body never matter,
-// because no path starts with one.
-func (ex *extractor) pathCallee(path *tree_sitter.Node) (pkgAlias, receiverType string) {
+// alone names a module only. When that module is the file and the file
+// declares name, the call is one of the bare name. The variables of the
+// body never matter, because no path starts with one.
+func (ex *extractor) pathCallee(path *tree_sitter.Node, name string) (pkgAlias, receiverType string) {
 	if path == nil {
 		return goextract.UnknownAlias("scoped_identifier"), ""
 	}
@@ -519,6 +521,9 @@ func (ex *extractor) pathCallee(path *tree_sitter.Node) (pkgAlias, receiverType 
 			return "", implType
 		}
 		return "", "Self"
+	}
+	if ex.names.namesFile(path.Utf8Text(ex.src)) && ex.names.values[name] {
+		return "", ""
 	}
 	full, onlyModule, ok := ex.pathIn(path)
 	switch {

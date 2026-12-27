@@ -340,14 +340,18 @@ func (rs *resolver) findType(r goextract.FileResult, alias, typ, writtenIn strin
 // (aliasIsPath). A type with a path is the type of that name in the module
 // of the path. A type of one name is the declaration of the file that is
 // in scope. A type that the result of a call gives is a type of the module
-// of the callee, writtenIn, and its path means nothing here, because
-// another file wrote it. No other module is read, so a type that the
-// index does not hold gives a miss and never another type of its name.
+// of the callee, writtenIn, and its path is one of that module, because
+// another file wrote it (returnModule). No other module is read, so a type
+// that the index does not hold gives a miss and never another type of its
+// name.
 func (rs *resolver) findPathType(r goextract.FileResult, typ, writtenIn string, line, col int32) (symbols.Candidate, string, bool) {
 	base, module := baseTypeName(typ), typeQualifier(typ)
 	switch {
 	case writtenIn != "" && module != "":
-		return symbols.Candidate{}, writtenIn, false
+		var ok bool
+		if module, ok = returnModule(module, writtenIn); !ok {
+			return symbols.Candidate{}, writtenIn, false
+		}
 	case writtenIn != "":
 		module = writtenIn
 	case module == "":
@@ -361,6 +365,37 @@ func (rs *resolver) findPathType(r goextract.FileResult, typ, writtenIn string, 
 	}
 	c, ok := rs.typeIn(r, module, base)
 	return c, module, ok
+}
+
+// returnModule returns the full path of the module path qualifier, which a
+// file of the module writtenIn wrote in a return type. It reads crate, self
+// and super. Any other first name needs the imports of that file, so it
+// gives false. So does `crate` below the root of a crate that is no
+// library: such a file can be a root of its own.
+func returnModule(qualifier, writtenIn string) (string, bool) {
+	first, rest, more := strings.Cut(strings.ReplaceAll(qualifier, "r#", ""), "::")
+	module := writtenIn
+	switch first {
+	case "crate":
+		crate, _, nested := strings.Cut(writtenIn, "::")
+		if nested && strings.Contains(crate, "/") {
+			return "", false
+		}
+		module = crate
+	case "self":
+	case "super":
+		parent, _, ok := strings.CutLast(writtenIn, "::")
+		if !ok {
+			return "", false
+		}
+		module = parent
+	default:
+		return "", false
+	}
+	if more {
+		module += "::" + rest
+	}
+	return module, true
 }
 
 // qualifierNamesModule reports whether the qualifier of a type written in
@@ -525,10 +560,10 @@ func bareTargets(lang string, cands []symbols.Candidate) []symbols.Candidate {
 // resolveRef resolves a reference that is not a call: an embeds,
 // returns, type_of, instantiates, contains or references ref. A bare
 // name resolves in the file's lexical scope first (D15), then in the
-// module index, which Rust does not read (aliasIsPath). An alias names a module through the file's imports.
-// When typeOnly is set the reference means a type, so a type candidate
-// wins over a function or method of the same name, as a Go method's
-// receiver names its type and never a function.
+// module index, but not in Rust (aliasIsPath). An alias names a module
+// through the file's imports. When typeOnly is set the reference means a
+// type, so a type candidate wins over a function or method of the same
+// name, as a Go method's receiver names its type and never a function.
 func (rs *resolver) resolveRef(r goextract.FileResult, ref goextract.UnresolvedRef, typeOnly bool) (string, bool) {
 	want := func(kind string) bool { return kind != goextract.KindFile && kind != goextract.KindOverloadSet }
 	if typeOnly {

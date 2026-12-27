@@ -55,7 +55,10 @@ func TestRustNames(t *testing.T) {
 		{"super twice", "k::m::n", "use super::super::a;", slots{}, slots{"a": "k::a"}},
 		{"super in a root file", "k", "use super::a; use super::b::{self}; use d::c;", slots{"a": "", "b": ""}, slots{"c": "d::c"}},
 		{"a path from the crate list", "k::m", "mod a; use ::a::b;", slots{"a": "k::m::a"}, slots{"b": "a::b"}},
-		{"a first name of another use", "k::m", "use crate::a; use a::b;", slots{}, slots{"a": "k::a", "b": "a::b"}},
+		{"a list from the crate list", "k::m", "mod a; use ::{a::b, c::{d}};", slots{"a": "k::m::a"}, slots{"b": "a::b", "d": "c::d"}},
+		{"a first name of another use", "k::m", "use a::b; use crate::a;", slots{}, slots{"a": "k::a", "b": "k::a::b"}},
+		{"a first name that is a crate and its item", "k::m", "use a::{a, b};", slots{}, slots{"a": "a::a", "b": "a::b"}},
+		{"a chain of other uses", "k::m", "use c::d; use b::c; use a::b;", slots{"d": ""}, slots{"b": "a::b", "c": "a::b::c"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			tree, err := newTestParser(t).Parse([]byte(tc.src), nil)
@@ -64,7 +67,7 @@ func TestRustNames(t *testing.T) {
 			}
 			defer tree.Close()
 			root := tree.Inner().(*tree_sitter.Tree).RootNode()
-			table := newNameTable(tc.key, root, []byte(tc.src), useLeaves(root, []byte(tc.src)))
+			table := newNameTable(tc.key, "src/m.rs", root, []byte(tc.src), useLeaves(root, []byte(tc.src)))
 			if diff := cmp.Diff(tc.modules, table.modules); diff != "" {
 				t.Errorf("module slots (-want +got):\n%s", diff)
 			}
@@ -116,6 +119,9 @@ func TestRustReferencePaths(t *testing.T) {
 		{"a renamed function", "use a::b::target as g; fn f() { g(); }", ref{"a::b", "", "target"}},
 		{"a function of a crate path", "use crate::target; fn f() { target(); }", ref{"k", "", "target"}},
 		{"a function of the file", "fn f() { target(); }", ref{"", "", "target"}},
+		{"a function of the file and a macro with its name", "use a::target; fn target() {} fn f() { target(); }", ref{"", "", "target"}},
+		{"a tuple struct of the file and a derive macro with its name", "use a::target; struct target(u8); fn f() { target(1); }", ref{"", "", "target"}},
+		{"an imported function and a struct with fields", "use a::target; struct target { n: u8 } fn f() { target(1); }", ref{"a", "", "target"}},
 		{"a crate with the name of the call", "use target; fn f() { target(); }", ref{"", "", "target"}},
 		{"a body import", "use a::target; fn f() { use b::target; target(); }", ref{unknown("use_declaration"), "", "target"}},
 		{"a tuple struct of the body", "use a::target; fn f() { struct target(u8); target(1); }", ref{unknown("use_declaration"), "", "target"}},
@@ -130,6 +136,7 @@ func TestRustReferencePaths(t *testing.T) {
 		{"a name of a for", "use a::target; fn f() { for (i, target) in g { target(); } }", ref{"", "", "target"}},
 		{"a name of a closure parameter", "use a::target; fn f() { g(|target| target()); }", ref{"", "", "target"}},
 		{"a name of a nested function", "use a::target; fn f() { fn target() {} target(); }", ref{"", "", "target"}},
+		{"a path in a pattern binds no name", "use a::target; fn f() { match g { b::target => target(), _ => {} } }", ref{"a", "", "target"}},
 		{"the type in a pattern binds no name", "use a::target; fn f() { if let target(x) = target() {} }", ref{"a", "", "target"}},
 		{"the guard of an arm binds no name", "use a::target; fn f() { match g { _ if target() => {} } }", ref{"a", "", "target"}},
 
@@ -144,6 +151,9 @@ func TestRustReferencePaths(t *testing.T) {
 		{"a path from super", "fn f() { super::b::target(); }", ref{"k::b", "k::b", "target"}},
 		{"crate alone", "fn f() { crate::target(); }", ref{"k", "", "target"}},
 		{"self alone", "fn f() { self::target(); }", ref{"k::m", "", "target"}},
+		{"a function of the file through self", "fn target() {} fn f() { self::target(); }", ref{"", "", "target"}},
+		{"a function of the file through crate below the root", "fn target() {} fn f() { crate::target(); }", ref{"k", "", "target"}},
+		{"a module with the name of a function of the file", "use a::b; fn b() {} fn f() { b::target(); }", ref{"a::b", "a::b", "target"}},
 		{"super alone", "fn f() { super::target(); }", ref{"k", "", "target"}},
 		{"more super than names", "fn f() { super::super::target(); }", ref{unknown("scoped_identifier"), "", "target"}},
 		{"the name of a crate", "fn f() { a::b::target(); }", ref{"a::b", "a::b", "target"}},
@@ -157,9 +167,15 @@ func TestRustReferencePaths(t *testing.T) {
 		{"a variable with the name of the module", "mod b; fn f() { let b = b::target(); }", ref{"k::m::b", "k::m::b", "target"}},
 		{"a module of a body import", "fn f() { use a::b; b::target(); }", ref{unknown("identifier"), "", "target"}},
 		{"a type of the body", "use a::B; fn f() { struct B; B::target(); }", ref{unknown("identifier"), "", "target"}},
+		{"an enum of the body", "use a::B; fn f() { enum B { C } B::target(); }", ref{unknown("identifier"), "", "target"}},
+		{"a union of the body", "use a::B; fn f() { union B { n: u8 } B::target(); }", ref{unknown("identifier"), "", "target"}},
+		{"a trait of the body", "use a::B; fn f() { trait B {} B::target(); }", ref{unknown("identifier"), "", "target"}},
+		{"a type alias of the body", "use a::B; fn f() { type B = u8; B::target(); }", ref{unknown("identifier"), "", "target"}},
+		{"a module of the body", "use a::b; fn f() { mod b { } b::target(); }", ref{unknown("identifier"), "", "target"}},
 		{"an inline module", "mod b { } fn f() { b::target(); }", ref{unknown("identifier"), "", "target"}},
 		{"a module below an inline one", "mod b { } fn f() { b::c::target(); }", ref{unknown("scoped_identifier"), "", "target"}},
 		{"a type of the file", "struct B; fn f() { B::target(); }", ref{"B", "B", "target"}},
+		{"an enum of the file and a derive macro with its name", "use a::B; enum B { C } fn f() { B::target(); }", ref{"B", "B", "target"}},
 		{"Self", "struct B; impl B { fn f() { Self::target(); } }", ref{"", "B", "target"}},
 		{"type arguments", "use a::B; fn f() { B::<u8>::target(); }", ref{unknown("generic_type"), "", "target"}},
 		{"angle brackets", "use a::B; fn f() { <B as C>::target(); }", ref{unknown("bracketed_type"), "", "target"}},
@@ -173,6 +189,7 @@ func TestRustReferencePaths(t *testing.T) {
 		{"a parameter with type arguments", "use a::Line; fn f(l: Line<u8>) { l.target(); }", ref{"", "a::Line<u8>", "target"}},
 		{"a parameter through an inline module", "mod b { } fn f(l: b::Line) { l.target(); }", ref{local("l"), "", "target"}},
 		{"a parameter with angle brackets", "struct Out; fn f(l: <B as C>::Out) { l.target(); }", ref{local("l"), "", "target"}},
+		{"a parameter of a type of the file and a derive macro with its name", "use a::Line; struct Line; fn f(l: &Line) { l.target(); }", ref{"", "Line", "target"}},
 		{"a let", "use a::Line; fn f() { let l: Line = g(); l.target(); }", ref{"", "a::Line", "target"}},
 		{"a closure parameter", "use a::Line; fn f() { g(|l: &Line| l.target()); }", ref{"", "a::Line", "target"}},
 		{"a struct expression", "use a::Line; fn f() { let l = Line { n: 1 }; l.target(); }", ref{"", "a::Line", "target"}},
@@ -187,6 +204,7 @@ func TestRustReferencePaths(t *testing.T) {
 		{"a field of a type with the path of the file", "use a::Line; struct P { l: Line } fn f(p: &self::P) { p.l.target(); }", ref{"", "a::Line", "target"}},
 		{"a field of a type of another module", "use a::Line; struct P { l: Line } fn f(p: &b::P) { p.l.target(); }", ref{unknown("field_expression"), "", "target"}},
 		{"self of a type of another module", "struct P; impl T for b::P { fn f(&self) { self.target(); } }", ref{local("self"), "", "target"}},
+		{"self of a type of an inline module", "mod b { } struct P; impl T for b::P { fn f(&self) { self.target(); } }", ref{local("self"), "", "target"}},
 		{"self of a type with the path of the file", "struct P; impl self::P { fn f(&self) { self.target(); } }", ref{"", "P", "target"}},
 		{"a field of a struct of the body", "use a::Line; struct P { l: Line } fn f() { struct P { l: u8 } let p = P { l: 1 }; p.l.target(); }", ref{unknown("field_expression"), "", "target"}},
 		{"a parameter of a nested function", "use a::Line; fn f(l: u8) { fn g(l: &Line) { l.target(); } }", ref{"", "a::Line", "target"}},
@@ -197,6 +215,7 @@ func TestRustReferencePaths(t *testing.T) {
 		// The receiver of a method call is never a module.
 		{"a bound name with the name of a crate", "fn f() { a::g(); if let Some(a) = g { a.target(); } }", ref{local("a"), "", "target"}},
 		{"an imported unit struct", "use a::Line; fn f() { Line.target(); }", ref{"", "a::Line", "target"}},
+		{"an imported unit struct below a raw module", "use a::r#type::Line; fn f() { Line.target(); }", ref{"", "a::type::Line", "target"}},
 
 		// The trait of an impl block.
 		{"an imported trait", "use a::target; struct S; impl target for S {}", ref{"a", "", "target"}},
@@ -230,6 +249,35 @@ func TestRustReferencePaths(t *testing.T) {
 			}
 			if a := tc.want.Alias; a != "" && a[0] != '<' && result.Imports[a] != a {
 				t.Errorf("Imports has no entry for %q: %v", a, result.Imports)
+			}
+		})
+	}
+}
+
+// TestRootPaths checks which paths `crate` and a child module have in a
+// file, and whether the file is a root file.
+func TestRootPaths(t *testing.T) {
+	for _, tc := range []struct {
+		file, key, crate, base string
+		root                   bool
+	}{
+		{"src/lib.rs", "k", "k", "k", true},
+		{"src/a/b.rs", "k::a::b", "k", "k::a::b", false},
+		{"src/tests/a.rs", "k::tests::a", "k", "k::tests::a", false},
+		{"cli/main.rs", "k/cli", "k/cli", "k/cli", true},
+		{"cli/flags.rs", "k/cli::flags", "k/cli", "k/cli::flags", false},
+		{"tests/a.rs", "k/tests::a", "k/tests", "k/tests", true},
+		{"src/bin/a.rs", "k/src/bin::a", "k/src/bin", "k/src/bin", true},
+		{"tests/a/mod.rs", "k/tests::a", "k/tests", "k/tests::a", false},
+		{"tests/a/main.rs", "k/tests::a::main", "k/tests::a", "k/tests::a", true},
+		{"tests/a/b.rs", "k/tests::a::b", "k/tests", "k/tests::a::b", false},
+		{"tests/a/b/main.rs", "k/tests::a::b::main", "k/tests", "k/tests::a::b::main", false},
+		{"scripts/a.rs", "scripts/a.rs", "scripts/a.rs", "scripts/a.rs", true},
+	} {
+		t.Run(tc.file, func(t *testing.T) {
+			crate, base, root := rootPaths(tc.key, tc.file)
+			if crate != tc.crate || base != tc.base || root != tc.root {
+				t.Errorf("rootPaths = %q, %q, %v, want %q, %q, %v", crate, base, root, tc.crate, tc.base, tc.root)
 			}
 		})
 	}

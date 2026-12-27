@@ -25,16 +25,18 @@
 //     top-level-only scope) — items nested inside a `mod foo { ... }` inline
 //     module block are NOT descended into; a documented, accepted gap for
 //     this tier.
-//   - Rust has no field_declaration-equivalent node this extractor visits at
-//     all — a struct's own fields are never walked, matching the ratified "no
-//     field node" skip every other extractor in this project already applies.
+//   - A struct's own fields give no node, as in every other extractor of
+//     this project. The extractor reads their types, for the type of a field
+//     expression.
 //   - use_declaration -> goextract.RefKindImports, one ref per leaf path
 //     (handling the plain/aliased/grouped-brace/wildcard shapes). The
 //     top-level use, extern crate and mod declarations also fill the name
-//     table of names.go. A call or a type that starts with a name of the
-//     table, or with crate, self, super or the name of a crate, gets its
-//     full module path as its alias, and FileResult.Imports maps that path
-//     to itself. A glob import, a re-export and a use declaration in a
+//     table of names.go. A path that starts with a name of the table, or
+//     with crate, self, super or the name of a crate, stands for its full
+//     module path. A call and the trait of an impl block get that path as
+//     their alias, and FileResult.Imports maps it to itself. The type of a
+//     value gets it in its own text, with no alias. A declaration of the
+//     file comes before an import of its name. A glob import, a re-export and a use declaration in a
 //     function body are not followed. The module path of a file comes from
 //     its Cargo.toml (extract/rustmanifest.go). The gaps of the Rust entry
 //     in capability/matrix.go name each limit.

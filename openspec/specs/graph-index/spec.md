@@ -1612,6 +1612,29 @@ The indexer SHALL read the crate of a Rust file from the nearest `Cargo.toml` ab
 - **WHEN** no `Cargo.toml` is above `scripts/gen.rs`, which holds `use crate::util::helper;` and `fn run() { helper(); }`, and `scripts/util.rs` declares `pub fn helper() {}`
 - **THEN** `run` has no call edge
 
+### Requirement: A Rust target file that Cargo finds is the root of a crate
+
+Each Rust file directly in `tests`, `benches`, `examples` or `src/bin` of a package SHALL be the root of a crate of its own, and so SHALL each `main.rs` one directory below. In such a file, a path that starts with `crate` SHALL name a declaration of the file first, and a child module SHALL be the module beside the file.
+
+#### Scenario: A test that the manifest does not declare
+
+- **WHEN** `tests/a.rs` and `tests/b.rs` each declare `fn helper() {}`, `Cargo.toml` has a `[[test]]` section for `tests/b.rs` only, `tests/common/mod.rs` declares `pub fn setup() {}`, and `tests/a.rs` holds `mod common;`, `fn own() { crate::helper(); }` and `fn child() { common::setup(); }`
+- **THEN** `own` has one call edge, to the `helper` of `tests/a.rs`, and `child` has one call edge, to `setup`
+
+#### Scenario: A binary in a directory of its own
+
+- **WHEN** `src/bin/util.rs` and `src/bin/x/util.rs` each declare `pub fn helper() {}`, and `src/bin/x/main.rs` holds `mod util;` and `fn main() { crate::util::helper(); }`
+- **THEN** `main` has one call edge, to the `helper` of `src/bin/x/util.rs`
+
+### Requirement: A Rust manifest with no usable name gives its files no crate
+
+WHEN the nearest `Cargo.toml` above a Rust file cannot be read, or its package name is one that no crate can have, the file SHALL belong to no crate, and never to the crate of a package above that manifest.
+
+#### Scenario: A package with a name that no crate has
+
+- **WHEN** `Cargo.toml` of the package `mylib` has `path = "lib.rs"` in its `[lib]` section, `lib.rs` declares `pub fn helper() {}`, `sub/Cargo.toml` has the package name `{{project-name}}`, and `sub/src/a.rs` holds `fn run() { crate::helper(); }`
+- **THEN** `run` has no call edge
+
 ### Requirement: A call to an imported Rust function gets its call edge
 
 WHEN a `use` declaration at the top level of a Rust file imports a function of the repository, a call to the local name of that function in the file SHALL get a call edge to it. This SHALL hold for a name in a list, for a name that `as` renames, and for a path that starts with `crate`, `self` or `super`, in the reading of the 2018 edition. A name that the calling function binds in a pattern, or declares as a nested function, SHALL NOT resolve through the import.
@@ -1798,9 +1821,18 @@ WHEN a parameter, a `let` declaration, a struct expression or a field of a struc
 - **WHEN** `src/shape.rs` declares `pub trait Area {}`, and `src/square.rs` holds `use crate::shape::Area;`, `pub struct Square;` and `impl Area for Square {}`
 - **THEN** the graph has an `implements` edge from `Square` to `Area`
 
+### Requirement: The result of a Rust call has the type that its function names
+
+WHEN a function of the repository has a return type of its own module, or one with a path that starts with `crate`, `self` or `super`, a method call on the result of a call of that function SHALL get a call edge to the method of that type. The exception is a path that starts with `crate` in a module file of a test, a bench, an example or a binary.
+
+#### Scenario: A return type with a path of the repository
+
+- **WHEN** `src/text.rs` declares `Line` with its method `width` as above and `pub fn root() -> crate::text::Line { todo!() }`, and `src/lib.rs` holds `use crate::text::root;` and `fn show() { root().width(); }`
+- **THEN** `codegraph callers width` lists `show`
+
 ### Requirement: A Rust import that the indexer does not follow gives no edge
 
-The indexer SHALL NOT follow a glob import, a path through a `pub use` of another module, a path into a crate outside the repository, a `use` declaration in a function body, or an inline `mod` block. A reference that needs one of them SHALL get no edge, and never one to a declaration, a crate or a type of the same name. The exceptions are a name from a glob import of a function body, a first name of a path from a glob import, and a re-exported name that a file with the same module path declares.
+The indexer SHALL NOT follow a glob import, a path through a `pub use` of another module, a path into a crate outside the repository, a `use` declaration in a function body, or an inline `mod` block. A reference that needs one of them SHALL get no edge, and never one to a declaration, a crate or a type of the same name. The exceptions are the cases that the Rust entry of the capability matrix names.
 
 #### Scenario: A glob import
 
@@ -1844,12 +1876,17 @@ The indexer SHALL NOT follow a glob import, a path through a `pub use` of anothe
 
 ### Requirement: A bare Rust name resolves in its file and through its imports only
 
-A bare name in a Rust file SHALL resolve to a declaration of that file, or to the declaration that an import of that file names. A declaration of another file that the file does not import SHALL NOT be its target. This SHALL hold for two files that are roots of one package.
+A bare name in a Rust file SHALL resolve to a declaration of that file, or to the declaration that an import of that file names. A declaration of another file that the file does not import SHALL NOT be its target. This SHALL hold for two files that are roots of one package. WHEN the file declares a function or a type with the name of an import, the name SHALL be the declaration of the file.
 
 #### Scenario: A library root and a binary root of one package
 
 - **WHEN** `src/lib.rs` declares `pub fn run() {}`, and `src/main.rs` holds `fn main() { run(); }` with no `use` declaration and no declaration of `run`
 - **THEN** `main` has no call edge
+
+#### Scenario: A type of the file and a derive macro with its name
+
+- **WHEN** `src/lib.rs` holds `use thiserror::Error;`, `pub enum Error { A }`, `impl Error { pub fn code(&self) {} }` and `fn show(e: &Error) { e.code(); }`
+- **THEN** `codegraph callers code` lists `show`
 
 #### Scenario: The same call with an import
 

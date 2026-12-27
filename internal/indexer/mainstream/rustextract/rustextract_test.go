@@ -186,10 +186,8 @@ func TestExtract_NoFieldNodes(t *testing.T) {
 
 // TestExtract_Uses proves a use_declaration (plain path, aliased, and
 // grouped/braced form) produces a RefKindImports unresolved ref per leaf
-// path — Rust's `use` resolution needs the enclosing crate name at Extract
-// time to compute a matching moduleKey (not available via this signature,
-// see types.go), so this extractor deliberately never populates Imports
-// from a `use` statement (a documented, accepted gap).
+// path, and that a `use` that no reference goes through adds no entry to
+// Imports.
 func TestExtract_Uses(t *testing.T) {
 	src := "use std::fmt::Display;\nuse std::collections::{HashMap, HashSet};\nuse serde::Serialize as Ser;\n\npub struct Widget;\n"
 	p := newTestParser(t)

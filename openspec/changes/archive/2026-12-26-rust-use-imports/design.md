@@ -32,7 +32,7 @@ The project adds no dependency and runs no Cargo command. The implementation nee
 
 The key is the crate of the file and then its module path, with `::` between the names.
 
-1. The package of a file is the nearest directory above it, up to the index root, whose `Cargo.toml` has a `[package]` section with a `name`. A file with no package keeps its path as its key, as a Rust file does today in a tree with no root manifest.
+1. The package of a file is the nearest directory above it, up to the index root, whose `Cargo.toml` has a `[package]` section. A file with no package keeps its path as its key, as a Rust file does today in a tree with no root manifest. So does a file whose manifest cannot be read, or gives no name that a crate can have, such as the `{{project-name}}` of a template. The search stops at that manifest, because the package above it does not hold the file.
 2. The library name `L` of a package is the `name` of its `[lib]` section, or else the package name with each `-` as `_`.
 3. A package has source directories, and each one has a crate key:
 
@@ -46,6 +46,8 @@ The key is the crate of the file and then its module path, with `::` between the
    A directory that is also the library directory keeps the key `L`, and the path that a section names there is one more root file. `<directory>` is the path of the directory under the package, or `.` for the package directory itself. A target path is cleaned first, so `./src/main.rs` is `src/main.rs`. A target path that is absolute or that leaves the package is ignored.
 4. A file belongs to the longest source directory that holds it. With `path = "lib.rs"` in `[lib]`, the package directory is the library directory, and each file of the package in no longer source directory belongs to it. A file of a package in no source directory, such as `build.rs` beside a `src` directory, keeps its path as its key.
 5. A root file has the crate key as its module key. Each other file has the crate key, then `::`, then its path under the source directory with `::` for each `/`, with no `.rs`, and with no last `mod`.
+
+6. Cargo makes each file directly in `src/bin`, `tests`, `benches` and `examples` a root file, and each `main.rs` one directory below. These files keep the key of step 5, such as `L/tests::json`, because a file that a section names can also hold `tests/json.rs` as its module. The extractor knows them from their key and their path. In such a file, `crate` names the directory key `L/tests`, or `L/src/bin::x` for `src/bin/x/main.rs`, and `mod common;` names a module below it. A function or a type that a root file declares comes before one of another file with the same path, for `crate::f` and for `self::f`.
 
 So `crates/ignore/src/walk.rs` gets `ignore::walk`, `src/text/mod.rs` gets `L::text`, and `tests/json.rs` gets `L/tests::json`. A crate key with a `/` is one that no `use` path can name, which is right: no other crate can import a binary, a test, a bench or an example.
 
@@ -72,13 +74,15 @@ The extractor builds one table for a file, in `internal/indexer/mainstream/ruste
 
 | slot | filled by | value |
 |---|---|---|
-| module | `mod x;` with no body | the key of the file and then `::x` |
+| module | `mod x;` with no body | the key of the file and then `::x`, or the crate key of D1 step 6 and then `::x` |
 | module | `extern crate a as b;` | `b` stands for `a` |
 | module | `self` in a list, such as `use a::b::{self}` | the path of the list |
 | module | an inline `mod x { }` | no path: the name is blocked |
 | leaf | each other `use` leaf at the top level, with or without `pub` | the path of the leaf |
 
 A leaf in a list gets the path of the list before it, and `as` gives the local name. A glob leaf and an `as _` leaf fill no slot. A leaf whose path has no full form, such as one through an inline module, blocks its name, so a crate of that name does not take its place. The first declaration that fills a slot keeps it.
+
+A type or a function that the file itself declares hides an import of its name. The compiler takes both only when the import gives another kind of name, such as the derive macro of `use thiserror::Error;` beside `pub enum Error`. A declared function hides no module.
 
 The first name of each path becomes a full path:
 
@@ -91,7 +95,7 @@ The first name of each path becomes a full path:
 | a blocked name | nothing: the path has no full form |
 | any other name | itself: the name of a crate |
 
-A `super` in a file whose key is one name has no full form either. A path of a `use` declaration reads the module slot only. So `mod walk; pub use walk::walk;` gives `walk` the module `<key>::walk` and the leaf `<key>::walk::walk`.
+A `super` in a file whose key is one name has no full form either. A path of a `use` declaration reads the module slot first, and then the path of another leaf with that local name: after `use crate::a;`, `use a::b;` gives `b` the path `<crate>::a::b`. A chain of three such declarations blocks the name. A path with a leading `::` starts at the crates, also when only the list has it, as in `use ::{a::b};`. So `mod walk; pub use walk::walk;` gives `walk` the module `<key>::walk` and the leaf `<key>::walk::walk`.
 
 ### D4: A reference carries its full path
 
@@ -116,7 +120,7 @@ The type of an `impl` block stays as written, so an `impl` block in another file
 
 A new predicate beside `implicitThis` in `internal/indexer/resolve/resolver.go` names the languages whose aliases are paths. It is true for Rust only.
 
-- **A type** (`findType`). A type text with a path names the type of that name in the module of that path, and no other. A type text of one name names the declaration of the file that is in scope, and no other. A filled return type names the type of that name in the module where it was written, and no other. A filled return type with a path names no type, because the path was written in another file. The lookup by an import of the same name and the lookup in the whole module do not run. The rule is a branch of its own at the start of `findType`, before the rules for the qualifier of a type in Go, TypeScript and Java.
+- **A type** (`findType`). A type text with a path names the type of that name in the module of that path, and no other. A type text of one name names the declaration of the file that is in scope, and no other. A filled return type names the type of that name in the module where it was written, and no other. A filled return type with a path that starts with `crate`, `self` or `super` names the type at that path, read from the module where it was written. Any other path names no type, because its first name needs the imports of another file. `crate` names no type in a module of a crate key with a `/`, because that file can be a root file of its own. The lookup by an import of the same name and the lookup in the whole module do not run. The rule is a branch of its own at the start of `findType`, before the rules for the qualifier of a type in Go, TypeScript and Java.
 - **A path call.** A path that names a type sends the call to the members of that type. Any other path is a module, and the candidates are the declarations of that name in that module with the methods removed, through `bareTargets` of the fix of #511. A Rust module and a Rust type cannot have the same path, so the order of the two readings changes no result.
 - **A bare call of an imported name** takes the existing branch for an alias. Its candidates lose their methods in the same way.
 - **The waits.** A path call that resolves by neither reading waits on the module of each reading: the path for a function, and the path before its last name for a method of a type. Both waits have the name of the call, so `callOutcome` gets a second module beside `waitModule`. The `pendingRef` of `internal/indexer/resolve/calls.go` holds a list of waits in place of one, and `internal/indexer/resolve/units.go` stores each of them. This is apart from `pathWait`, which belongs to the receiver path of a call, and the Rust extractor gives no receiver path. A wait on the key of the file itself is stored like each other wait, because a second file can have the same key.
@@ -173,10 +177,13 @@ No flag and no command. The new indexer revision rebuilds each store on its firs
 | Requirement | Decision |
 |---|---|
 | A Rust path names the files of the crate that a manifest declares | D1, D2, D3 |
+| A Rust target file that Cargo finds is the root of a crate | D1, D3 |
+| A Rust manifest with no usable name gives its files no crate | D1 |
 | A call to an imported Rust function gets its call edge | D3, D4, D5 |
 | A Rust call through an imported module or type gets its call edge | D3, D4, D5 |
 | A Rust call with a full path gets its call edge | D4, D5 |
 | An imported Rust type resolves where a type is written | D4, D5 |
+| The result of a Rust call has the type that its function names | D5 |
 | A Rust import that the indexer does not follow gives no edge | D3, D5 |
 | A bare Rust name resolves in its file and through its imports only | D6 |
 | A sync resolves Rust imports as a full index does | D7 |
@@ -205,19 +212,18 @@ No flag and no command. The new indexer revision rebuilds each store on its firs
 ## Not covered
 
 - A glob import. Issue #512 covers it. Until then a name that a glob import gives can reach another declaration in two cases. After `use crate::util::*;` in a function body, `helper()` reaches a `helper` that the file declares or imports, and Rust calls the one of `util`. A first name of a path that a glob import gives, such as `printer` in `printer::trim()`, reaches a crate `printer` of the repository. To give no edge in each function with a glob import would drop right edges, such as those after `use Kind::*;`. The operator accepted this limit.
-- A `use` path of the 2015 edition in a file that is not a root of its crate. There `use util::helper;` starts at the crate root, and the extractor reads `util` as a crate, so the path misses. The operator accepted this limit.
+- A `use` path of the 2015 edition in a file that is not a root of its crate. There `use util::helper;` starts at the crate root, and the extractor reads `util` as a crate, so the path misses. When a crate of the repository has that name, the path reaches it. The operator accepted this limit.
 - A path through a `pub use`, a `pub extern crate ... as`, or a private `use` of another module. Issue #513 covers it.
-- A `use` path whose first name comes from another `use` declaration of the file, such as `use a::b;` after `use crate::a;`. The first name is read as the name of a crate, so the path misses.
+- A chain of three `use` declarations of one file in which each path starts with the name of the next one. The name of the first one is blocked.
 - A module that a `#[path]` attribute or an `include!` places, and a module that a macro generates. The file gets the key of its place on disk.
 - A `use` declaration in a function body, and each item of an inline `mod` block. The extractor does not follow them. A name that one of them gives resolves to nothing, as D3 and D4 say.
-- A crate outside the repository, and a crate of the repository that a dependency line gives another name with `package = "..."`.
+- A crate outside the repository, and a crate of the repository that a dependency line gives another name with `package = "..."`. A crate outside the repository with the library name of a crate in it, such as a published version of that crate, reaches the one in the repository.
 - Two packages of one repository with the same library name. An import of that name has the declarations of both as candidates. The operator accepted this limit.
 - Two root files of one package that declare the same name, such as `run` in `src/lib.rs` and in `src/main.rs`. A path to that name from a module of the package can name either one. The same holds when one root re-exports the name and the other declares it: with `pub use crate::app::run;` in `src/lib.rs`, `mylib::run()` reaches a `run` of `src/main.rs`. The operator accepted this limit.
 - A change of `Cargo.toml` with no change to a Rust file. Issue #518 covers it.
 - A `Cargo.toml` above the index root. A file whose package is above the root keeps its path as its key.
 - A manifest that writes `[lib]` or a target as an inline table, and a package that turns off target discovery with `autobins`, `autotests`, `autobenches` or `autoexamples`.
-- A module of a test, a bench, an example or a binary that Cargo finds with no section in the manifest. `mod common;` in `tests/a.rs` names `tests/a/common.rs` in the key, and the file is `tests/common/mod.rs`, so `common::setup()` misses. A path that starts with `crate` resolves there.
-- A path that starts with `crate` in `src/bin/x/main.rs`. It names the directory `src/bin`, and the module is in `src/bin/x`, so it misses.
+- A path that starts with `crate` in a module file of a target that has a directory of its own, such as `src/bin/x/util.rs`. It names the directory `src/bin`, so it misses, or reaches a module of another binary there. The key of the file does not say that `src/bin/x/main.rs` exists.
 - An `impl` block in another file than its type. Its methods do not join the type. Today they join it only between two files with one key, such as `a.rs` and `a/mod.rs`, and D6 ends that. A sync could not follow them, because the wait of a method call names the module of the type.
 - A field of the result of a call, such as `p.line` after `let p = Page::new();`. Pass 2 gives the type of the call, and only pass 1 knows the fields, so a method call on the field gets no edge. The operator accepted this limit.
 - A name that a function declares twice with different types, such as a parameter `line: &str` and then `let line: Line`. The extractor keeps one type for a name in a function, so the name has no type, and a method call on it gets no edge. The operator accepted this limit.

@@ -145,6 +145,18 @@ func TestRustModuleKey(t *testing.T) {
 		{"an inline table is not read", map[string]string{
 			"Cargo.toml": "lib = { path = \"code/lib.rs\" }\n[package]\nname = \"mylib\"\n",
 		}, map[string]string{"code/text.rs": "code/text.rs", "src/text.rs": "mylib::text"}},
+		{"a package with a name that no crate has", map[string]string{
+			"Cargo.toml":     pkg + "[lib]\npath = \"lib.rs\"\n",
+			"sub/Cargo.toml": "[package]\nname = \"{{project-name}}\"\n",
+			"dot/Cargo.toml": "package.name = \"a::b\"\n",
+		}, map[string]string{"a.rs": "mylib::a", "sub/src/a.rs": "sub/src/a.rs", "dot/src/a.rs": "dot/src/a.rs"}},
+		{"a manifest that no read opens", map[string]string{
+			"Cargo.toml":              pkg + "[lib]\npath = \"lib.rs\"\n",
+			"sub/Cargo.toml/file.txt": "",
+		}, map[string]string{"a.rs": "mylib::a", "sub/src/a.rs": "sub/src/a.rs"}},
+		{"a library name and target paths with a module separator", map[string]string{
+			"Cargo.toml": pkg + "[lib]\nname = \"a::b\"\npath = \"c::d/lib.rs\"\n[[bin]]\npath = \"e::f/main.rs\"\n",
+		}, map[string]string{"src/a.rs": "mylib::a", "c::d/a.rs": "c::d/a.rs", "e::f/a.rs": "e::f/a.rs"}},
 		{"no manifest", nil, map[string]string{"src/lib.rs": "src/lib.rs", "a.rs": "a.rs"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
