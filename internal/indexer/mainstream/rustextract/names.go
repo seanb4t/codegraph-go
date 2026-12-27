@@ -271,6 +271,9 @@ func newNameTable(key, relPath string, root *tree_sitter.Node, src []byte, leave
 	// that another leaf gives stands for the path of that leaf. A chain of
 	// such leaves has no full path.
 	through := func(names []string) (string, bool) {
+		if len(names) == 0 {
+			return "", false
+		}
 		first := names[0]
 		if _, isModule := t.modules[first]; !isModule && !t.types[first] && imported[first] != nil {
 			names = slices.Concat(imported[first], names[1:])

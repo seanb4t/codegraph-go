@@ -58,6 +58,7 @@ func TestRustNames(t *testing.T) {
 		{"a list from the crate list", "k::m", "mod a; use ::{a::b, c::{d}};", slots{"a": "k::m::a"}, slots{"b": "a::b", "d": "c::d"}},
 		{"a first name of another use", "k::m", "use a::b; use crate::a;", slots{}, slots{"a": "k::a", "b": "k::a::b"}},
 		{"a first name that is a crate and its item", "k::m", "use a::{a, b};", slots{}, slots{"a": "a::a", "b": "a::b"}},
+		{"a path with no name", "k::m", "use $x as y; use $a::b as c; use d::e;", slots{"y": "", "c": ""}, slots{"e": "d::e"}},
 		{"a chain of other uses", "k::m", "use c::d; use b::c; use a::b;", slots{"d": ""}, slots{"b": "a::b", "c": "a::b::c"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
