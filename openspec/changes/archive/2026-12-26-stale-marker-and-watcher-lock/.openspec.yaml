@@ -1,0 +1,9 @@
+schema: spec-driven-reviewed
+created: 2026-12-26
+goal: |
+  Fix GitHub issues #574 and #575 of seanb4t/codegraph-go together, on this branch and in one pull request, test-first (TDD).
+  #574: a successful `codegraph sync` leaves `.codegraph/.sync-pending` in place, so `codegraph status` reports the index stale forever.
+  #575: a daemon whose sync returns `indexer.ErrStoreNewer` keeps the watcher lock. Each newer session defers to it, so auto-sync is off until the older server exits.
+  A marker that a daemon touched during the sync must stay, or an edit made during the sync can be lost.
+  The MCP server of the older session must keep running and answer from the store.
+  The marker code must keep the symbolic-link protection of #375.

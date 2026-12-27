@@ -1,0 +1,3 @@
+kind: Fixes
+body: A server or daemon that refuses an index from a newer codegraph now releases the watcher lock, so a newer session takes over auto-sync (#575).
+time: 2026-12-26T17:44:59.132087-05:00

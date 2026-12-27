@@ -90,7 +90,7 @@ type IndexHealth struct {
 // RESEARCH Pattern 4): present under the resolved .codegraph/ directory
 // between the first debounced file event and the next successful sync
 // commit, which removes it.
-const staleSidecarName = ".sync-pending"
+const staleSidecarName = indexdir.PendingName
 
 // newestSourceMtime walks root and returns the newest modification time of
 // a source file. It is the raw signal of the staleness check when no daemon
