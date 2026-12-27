@@ -1,5 +1,17 @@
 # Changelog
 
+## [v0.23.0](https://github.com/seanb4t/codegraph-go/releases/tag/v0.23.0) — 2026-12-27
+
+### Features
+
+- Rust calls and types now resolve through use, extern crate and mod declarations and through full paths such as crate::util::helper(), with module names read from each Cargo.toml. The first sync after the upgrade rebuilds the index.
+
+### Fixes
+
+- A successful codegraph sync or codegraph index now ends the stale notice of codegraph status that a failed daemon left behind (#574).
+- A server or daemon that refuses an index from a newer codegraph now releases the watcher lock, so a newer session takes over auto-sync (#575).
+- `callers`, `impact` and `affected` no longer list the callers of another type's method of the same name when the two types share an interface; `affected` lists fewer tests, and a test that reaches a changed file only through an interface value is not listed
+
 ## [v0.22.0](https://github.com/seanb4t/codegraph-go/releases/tag/v0.22.0) — 2026-12-26
 
 ### Features

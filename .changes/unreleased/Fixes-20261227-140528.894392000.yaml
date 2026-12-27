@@ -1,3 +1,0 @@
-kind: Fixes
-body: '`callers`, `impact` and `affected` no longer list the callers of another type''s method of the same name when the two types share an interface; `affected` lists fewer tests, and a test that reaches a changed file only through an interface value is not listed'
-time: 2026-12-27T14:05:28.894392-05:00
