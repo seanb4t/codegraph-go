@@ -79,7 +79,7 @@ func serveReconcile(indexRoot string, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
-	stats, err := runSync(indexRoot, paths.Store, indexer.Options{Quiet: true})
+	stats, err := runAndClearPending(runSync, indexRoot, paths, indexer.Options{Quiet: true}, stderr)
 	// The store may be locked after the clean-up ran, so the warnings come
 	// before the check for the lock.
 	warnFullIndex(stderr, paths.Store, stats, err)
@@ -291,6 +291,10 @@ func serveWatchStart(
 			fmt.Fprintf(stderr, "[CodeGraph MCP] File watcher disabled — %s. "+
 				"The graph will not auto-update; run `codegraph sync` "+
 				"(or install the git sync hooks via `codegraph init`) to refresh.\n", de.Reason)
+		case errors.Is(runErr, indexer.ErrStoreNewer):
+			// Terminal, like the disabled watcher: a retry would take the
+			// lock from a newer session for each sync that it refuses.
+			fmt.Fprintf(stderr, "codegraph serve: watcher stopped, and auto-sync stays off until this server restarts — %v\n", runErr)
 		default:
 			fmt.Fprintf(stderr, "codegraph serve: watcher: %v\n", runErr)
 		}

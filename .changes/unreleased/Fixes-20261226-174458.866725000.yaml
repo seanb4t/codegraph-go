@@ -1,0 +1,3 @@
+kind: Fixes
+body: A successful codegraph sync or codegraph index now ends the stale notice of codegraph status that a failed daemon left behind (#574).
+time: 2026-12-26T17:44:58.866725-05:00

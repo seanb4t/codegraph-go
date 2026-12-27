@@ -66,11 +66,11 @@ func newIndexCmd() *cobra.Command {
 			// it in the place of the store only when it succeeds, so this
 			// command no longer deletes the store first. Run also reads
 			// the prior coverage generation and takes the locks itself.
-			stats, err := runFullIndex(root, storeDir, indexer.Options{
+			stats, err := runAndClearPending(runFullIndex, root, paths, indexer.Options{
 				Workers: workers,
 				Verbose: verbose,
 				Quiet:   quiet,
-			})
+			}, cmd.ErrOrStderr())
 			// The store may be locked after the clean-up ran, so the
 			// warnings come before the check for the lock.
 			warnFullIndex(cmd.ErrOrStderr(), storeDir, stats, err)

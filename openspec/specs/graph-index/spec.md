@@ -674,7 +674,7 @@ WHEN a sync finds a store whose revision is lower than the revision of the binar
 
 ### Requirement: A sync refuses a store from a newer indexer
 
-IF the revision of a store is higher than the revision of the binary, THEN a sync SHALL change nothing in the store and SHALL fail. The error SHALL name both revisions and the two exits: an upgrade of codegraph, and `codegraph index`.
+IF the revision of a store is higher than the revision of the binary, THEN a sync SHALL change nothing in the store and SHALL fail. The error SHALL name both revisions and the two exits: an upgrade of codegraph, and `codegraph index`. A daemon whose sync fails in this way SHALL stop its watcher and release the watcher lock.
 
 #### Scenario: The refusal
 
@@ -704,10 +704,28 @@ IF the revision of a store is higher than the revision of the binary, THEN a syn
 - **WHEN** a store records a higher revision than the binary, and a user runs `codegraph callers` for a function that the store holds
 - **THEN** the command lists the callers that the store holds
 
-#### Scenario: The daemon keeps running
+#### Scenario: A daemon meets a newer store
 
 - **WHEN** the sync of a running daemon meets a store that records a higher revision than the binary
-- **THEN** the daemon writes the error of the refusal to its log, and stays running
+- **THEN** the daemon writes the error of the refusal to its log, stops its watcher and releases the watcher lock
+- **AND** the index stays marked stale
+
+#### Scenario: A newer session takes over
+
+- **GIVEN** a session waits for the watcher lock that an older daemon holds
+- **WHEN** the older daemon refuses the store, and a file then changes
+- **THEN** the waiting session gets the lock, and its sync brings the changed file into the graph
+
+#### Scenario: The server of the older session
+
+- **WHEN** the watcher of an MCP server stopped because its sync refused the store
+- **THEN** the server answers a tool call from the store
+- **AND** its stderr has one line that names both revisions and says that auto-sync stays off until the server restarts
+
+#### Scenario: A daemon in the foreground
+
+- **WHEN** `codegraph daemon start` runs on a store that records a higher revision than the binary
+- **THEN** the command exits with a non-zero status and the error of the refusal
 
 ### Requirement: A worktree index does not start from the store of another indexer revision
 
@@ -1493,3 +1511,54 @@ After a sync, the call edges and the references edges that come from a receiver 
 
 - **WHEN** a Java class `Holder` of the package `p` imports `q.Base` and extends `Base`, `p` and `q` each declare `Base` with a field `counter`, and a sync removes the import
 - **THEN** a call `h.counter.bump(1)` has its edge to `Counter.bump` of `p`, as in a fresh index
+
+### Requirement: A successful sync removes the stale mark
+
+WHEN a sync or a full index succeeds, codegraph SHALL remove the stale mark that the index had before the run began. Codegraph SHALL keep a mark that was set or renewed while the run was in progress. IF the run fails, THEN codegraph SHALL keep the mark. This rule covers `codegraph sync`, `codegraph index`, the startup sync of the server and each sync of the daemon.
+
+#### Scenario: A mark from a daemon that failed
+
+- **GIVEN** `.codegraph/.sync-pending` exists, no daemon runs, and no file changed since the last sync
+- **WHEN** a user runs `codegraph sync` and then `codegraph status`
+- **THEN** `codegraph status` reports that the index is up to date
+
+#### Scenario: A full index
+
+- **GIVEN** `.codegraph/.sync-pending` exists
+- **WHEN** a user runs `codegraph index --force`
+- **THEN** `.codegraph/.sync-pending` is gone
+
+#### Scenario: The startup sync of the server
+
+- **GIVEN** `.codegraph/.sync-pending` exists
+- **WHEN** the server starts and its startup sync succeeds
+- **THEN** `.codegraph/.sync-pending` is gone
+
+#### Scenario: A daemon renews the mark during the sync
+
+- **GIVEN** `.codegraph/.sync-pending` exists
+- **WHEN** a daemon touches it while `codegraph sync` runs, and the sync succeeds
+- **THEN** `.codegraph/.sync-pending` still exists
+
+#### Scenario: A daemon sets the mark during the sync
+
+- **GIVEN** `.codegraph/.sync-pending` does not exist
+- **WHEN** a daemon creates it while `codegraph sync` runs, and the sync succeeds
+- **THEN** `.codegraph/.sync-pending` still exists
+
+#### Scenario: The next flush of the same daemon
+
+- **WHEN** the next flush of a daemon touches the mark while a sync of that daemon still runs, and the sync succeeds
+- **THEN** `.codegraph/.sync-pending` still exists
+
+#### Scenario: A failed sync
+
+- **GIVEN** `.codegraph/.sync-pending` exists
+- **WHEN** `codegraph sync` fails
+- **THEN** `.codegraph/.sync-pending` still exists
+
+#### Scenario: The mark is a symbolic link
+
+- **GIVEN** `.codegraph/.sync-pending` is a symbolic link to a file outside the index
+- **WHEN** `codegraph sync` succeeds
+- **THEN** the link is gone, and the file it pointed to is unchanged
