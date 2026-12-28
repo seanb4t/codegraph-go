@@ -72,7 +72,8 @@ var (
 	propRustPaths = []string{"src/lib.rs", "src/main.rs", "src/a.rs", "src/a/mod.rs", "src/b.rs", "tests/t.rs", "tests/a.rs"}
 	// propRustDecls declare a function, a type and a trait of one name
 	// each, import them, and reach them by a bare name, by a path and
-	// through a parameter.
+	// through a parameter, also from a macro in a function and at the top
+	// level of a file.
 	propRustDecls = []string{
 		"pub fn alpha() {}",
 		"pub struct Line;",
@@ -94,6 +95,9 @@ var (
 		"fn method() { crate::b::Line::run(); }",
 		"fn typed() { Line::run(); }",
 		"fn param(l: &Line) { l.run(); }",
+		"check!(alpha());",
+		"check!(crate::a::alpha());",
+		"fn in_macro() { check!(alpha()); }",
 	}
 )
 

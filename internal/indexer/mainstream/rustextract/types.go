@@ -66,17 +66,24 @@
 //     block. Any other path gets its full form as its alias, and as its
 //     receiver type when it can name a type, so pass 2 reads it as a type
 //     and as a module. UnknownAlias goes to anything else.
+//   - macro_invocation: the grammar gives the arguments as a flat list of
+//     tokens. The extractor parses arguments in parentheses or brackets
+//     again as a Rust expression (macroargs.go), and records the calls there
+//     as it records each other call. Arguments that do not parse, and those
+//     of a macro that never runs them, give nothing. A name that the
+//     arguments declare is known in them alone. At the top level of a file,
+//     the file node is the caller.
 //
 // Explicitly out of scope for this mainstream tier (named for the D-11
 // capability matrix, not silently missing):
 //   - Macro-generated items (derive macros, function-like macros expanding
 //     into new struct/fn/trait declarations) are never extracted — this
-//     extractor only sees the macro invocation site (macro_invocation), not
+//     extractor sees the text of the macro invocation (macro_invocation), not
 //     its expansion, since expansion requires a real macro engine this
 //     project does not run.
 //   - generic_function callees (`foo::<T>()`, turbofish syntax) and
 //     macro_invocation callees (`println!()`) are not resolved into calls
-//     edges at all.
+//     edges at all: an invocation has no edge to the macro that it invokes.
 //   - Trait default-method inheritance (a type implementing a trait that has
 //     a default-bodied method, calling that method without overriding it) is
 //     not resolved — no conformance-retry pass exists for this tier

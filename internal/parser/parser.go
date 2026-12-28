@@ -124,3 +124,25 @@ type Parser interface {
 	// a no-op rather than double-free.
 	Close() error
 }
+
+// Range is one part of a source: its bytes from StartByte up to EndByte,
+// and the zero-based row and column of both ends. A column counts bytes.
+type Range struct {
+	StartByte, EndByte uint
+	StartRow, StartCol uint
+	EndRow, EndCol     uint
+}
+
+// RangeParser is a Parser that can also parse one range of a source alone.
+// A Parser need not implement it: a caller asks with a type assertion, and
+// goes without the parse of a range when the answer is no.
+type RangeParser interface {
+	Parser
+
+	// ParseRange produces a Tree from the bytes of r in source. Each node
+	// has the byte offset, the row and the column that it has in the whole
+	// source. The size ceiling of Parse holds for source, whatever the size
+	// of r. A range that is not inside source gives an error. The next
+	// Parse reads its whole source again.
+	ParseRange(source []byte, r Range) (*Tree, error)
+}

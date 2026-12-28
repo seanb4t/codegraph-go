@@ -13,7 +13,7 @@ import (
 // newTestParser returns a real CGo Rust parser, closed automatically at the
 // end of the test (mirrors csharpextract_test.go/pyextract's own
 // newTestParser).
-func newTestParser(t *testing.T) parser.Parser {
+func newTestParser(t testing.TB) parser.Parser {
 	t.Helper()
 	p, err := cgo.NewRustParser()
 	if err != nil {

@@ -21,7 +21,7 @@ func (ex *extractor) enclosingImplType(decl *tree_sitter.Node) string {
 			if t := p.ChildByFieldName("type"); t != nil {
 				name, ok := rustTypeName(t, ex.src)
 				topLevel := p.Parent().Kind() == "source_file"
-				if ok && ex.implOfOwnType(t) && (topLevel || !ex.body.items[name]) {
+				if ok && ex.implOfOwnType(t) && (topLevel || !ex.body.hasItem(name)) {
 					return name
 				}
 			}
@@ -77,11 +77,17 @@ func (ex *extractor) bodyEnv(decl *tree_sitter.Node) *goextract.TypeEnv {
 			ex.declareParam(env, params.NamedChild(i))
 		}
 	}
-	body := decl.ChildByFieldName("body")
-	if body == nil {
-		return env
+	if body := decl.ChildByFieldName("body"); body != nil {
+		ex.declareLocals(env, body)
 	}
-	walkDescendants(body, func(n *tree_sitter.Node) bool {
+	return env
+}
+
+// declareLocals declares in env each closure parameter, let binding and
+// for pattern below root that is one name. It leaves out the functions
+// nested there, because each has an environment of its own.
+func (ex *extractor) declareLocals(env *goextract.TypeEnv, root *tree_sitter.Node) {
+	walkDescendants(root, func(n *tree_sitter.Node) bool {
 		switch n.Kind() {
 		case "function_item", "closure_expression":
 			if n.Kind() == "closure_expression" {
@@ -89,7 +95,7 @@ func (ex *extractor) bodyEnv(decl *tree_sitter.Node) *goextract.TypeEnv {
 					for i := uint(0); i < ps.NamedChildCount(); i++ {
 						p := ps.NamedChild(i)
 						if p.Kind() == "identifier" {
-							env.Declare(p.Utf8Text(ex.src), "")
+							declareLocal(env, p.Utf8Text(ex.src), "")
 						} else {
 							ex.declareParam(env, p)
 						}
@@ -115,15 +121,26 @@ func (ex *extractor) bodyEnv(decl *tree_sitter.Node) *goextract.TypeEnv {
 			} else if v := n.ChildByFieldName("value"); v != nil {
 				typ = ex.exprType(env, v)
 			}
-			env.Declare(pat.Utf8Text(ex.src), typ)
+			declareLocal(env, pat.Utf8Text(ex.src), typ)
 		case "for_expression":
 			if pat := n.ChildByFieldName("pattern"); pat != nil && pat.Kind() == "identifier" {
-				env.Declare(pat.Utf8Text(ex.src), "")
+				declareLocal(env, pat.Utf8Text(ex.src), "")
 			}
 		}
 		return true
 	})
-	return env
+}
+
+// declareLocal declares name with the type typ in env. The environment of
+// macro arguments covers all of them, also a use of name before its
+// declaration, which means the name around the invocation. So env first
+// gets the type that name has around it. When the two types disagree, the
+// type is unknown, as it is for two declarations in one function body.
+func declareLocal(env *goextract.TypeEnv, name, typ string) {
+	if around, ok := env.Lookup(name); ok {
+		env.Declare(name, around)
+	}
+	env.Declare(name, typ)
 }
 
 // declareParam declares the name of the parameter p of a function or a
@@ -133,7 +150,7 @@ func (ex *extractor) declareParam(env *goextract.TypeEnv, p *tree_sitter.Node) {
 		return
 	}
 	if pat := p.ChildByFieldName("pattern"); pat != nil && pat.Kind() == "identifier" {
-		env.Declare(pat.Utf8Text(ex.src), ex.typeText(p.ChildByFieldName("type")))
+		declareLocal(env, pat.Utf8Text(ex.src), ex.typeText(p.ChildByFieldName("type")))
 	}
 }
 
@@ -241,7 +258,7 @@ func (ex *extractor) receiver(env *goextract.TypeEnv, value *tree_sitter.Node) (
 		name := value.Utf8Text(ex.src)
 		typ, declared := env.Lookup(name)
 		ownValue := ex.names.values[name] && !ex.names.types[name]
-		if !declared && !ownValue && !ex.body.values[name] && !ex.body.items[name] {
+		if !declared && !ownValue && !ex.body.hasValue(name) && !ex.body.hasItem(name) {
 			typ, _ = ex.names.full([]string{name}, true)
 			typ = itemPath(typ)
 		}

@@ -7,6 +7,7 @@ package cgo
 
 import (
 	"errors"
+	"fmt"
 	"sync"
 	"unsafe"
 
@@ -170,6 +171,30 @@ func (p *CGoParser) Parse(source []byte, oldTree *parser.Tree) (*parser.Tree, er
 		return nil, ErrParseFailed
 	}
 	return parser.NewTree(result, result.Close), nil
+}
+
+// ParseRange implements parser.RangeParser. The binding copies the source
+// from the position of each read to its end, so it gets the source only up
+// to the end of r. The cost of a parse then does not grow with the rest of
+// the file.
+func (p *CGoParser) ParseRange(source []byte, r parser.Range) (*parser.Tree, error) {
+	if len(source) > parser.MaxSourceBytes {
+		return nil, parser.ErrSourceTooLarge
+	}
+	if r.StartByte > r.EndByte || r.EndByte > uint(len(source)) {
+		return nil, fmt.Errorf("cgo: range %d to %d is not inside a source of %d bytes", r.StartByte, r.EndByte, len(source))
+	}
+	// No range means the whole source, which the binding never refuses.
+	defer func() { _ = p.inner.SetIncludedRanges(nil) }()
+	if err := p.inner.SetIncludedRanges([]tree_sitter.Range{{
+		StartByte:  r.StartByte,
+		EndByte:    r.EndByte,
+		StartPoint: tree_sitter.Point{Row: r.StartRow, Column: r.StartCol},
+		EndPoint:   tree_sitter.Point{Row: r.EndRow, Column: r.EndCol},
+	}}); err != nil {
+		return nil, fmt.Errorf("cgo: set the range of a parse: %w", err)
+	}
+	return p.Parse(source[:r.EndByte], nil)
 }
 
 // Close frees the underlying C parser's allocations. Safe to call once

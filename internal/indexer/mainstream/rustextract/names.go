@@ -372,10 +372,14 @@ func (t nameTable) namesFile(name string) bool {
 	return name == "self" || name == "crate" && t.root
 }
 
-// bodyNames are the names that a function body gives. They hide the names
-// of the file in the whole function, because the extractor does not
-// follow blocks.
+// bodyNames are the names that a function body gives, or the arguments of
+// a macro. They hide the names of the file in the whole function, or in
+// all of the arguments, because the extractor does not follow blocks. A
+// nil bodyNames holds no name.
 type bodyNames struct {
+	// parent holds the names around the arguments of a macro. It is nil
+	// for a function body, and for a macro at the top level of a file.
+	parent *bodyNames
 	// values are the names that a pattern binds, and the names of nested
 	// functions. They hide an imported function, and no module. A function
 	// that the file declares stays the target of its name.
@@ -385,12 +389,37 @@ type bodyNames struct {
 	items map[string]bool
 }
 
-// bodyNamesOf returns the names that the function item decl gives inside
-// it. The parameters count, and so do the names of nested functions and
-// closures.
-func bodyNamesOf(decl *tree_sitter.Node, src []byte) bodyNames {
-	b := bodyNames{values: make(map[string]bool), items: make(map[string]bool)}
-	walkDescendants(decl, func(n *tree_sitter.Node) bool {
+// newBodyNames returns an empty set of names whose lookups fall back to
+// parent. parent can be nil.
+func newBodyNames(parent *bodyNames) *bodyNames {
+	return &bodyNames{parent: parent, values: make(map[string]bool), items: make(map[string]bool)}
+}
+
+// hasValue reports whether name is one of the values of b or of a parent.
+func (b *bodyNames) hasValue(name string) bool {
+	for ; b != nil; b = b.parent {
+		if b.values[name] {
+			return true
+		}
+	}
+	return false
+}
+
+// hasItem reports whether name is one of the items of b or of a parent.
+func (b *bodyNames) hasItem(name string) bool {
+	for ; b != nil; b = b.parent {
+		if b.items[name] {
+			return true
+		}
+	}
+	return false
+}
+
+// add adds the names that the code at root and below it gives. The
+// parameters of a function count, and so do the names of nested functions
+// and closures. The name of a function item that is root itself does not.
+func (b *bodyNames) add(root *tree_sitter.Node, src []byte) {
+	walkDescendants(root, func(n *tree_sitter.Node) bool {
 		switch n.Kind() {
 		case "parameter", "let_declaration", "let_condition", "for_expression":
 			bindPattern(n.ChildByFieldName("pattern"), src, b.values)
@@ -406,7 +435,7 @@ func bodyNamesOf(decl *tree_sitter.Node, src []byte) bodyNames {
 				}
 			}
 		case "function_item":
-			if name := n.ChildByFieldName("name"); name != nil && n.Id() != decl.Id() {
+			if name := n.ChildByFieldName("name"); name != nil && n.Id() != root.Id() {
 				b.values[name.Utf8Text(src)] = true
 			}
 		case "struct_item", "enum_item", "union_item", "trait_item", "type_item", "mod_item":
@@ -431,7 +460,6 @@ func bodyNamesOf(decl *tree_sitter.Node, src []byte) bodyNames {
 		}
 		return true
 	})
-	return b
 }
 
 // bindPattern adds each name that the pattern n binds to names. The name
@@ -465,7 +493,7 @@ func bindPattern(n *tree_sitter.Node, src []byte, names map[string]bool) {
 // self and super alone, which never names a type.
 func (ex *extractor) pathIn(n *tree_sitter.Node) (path string, onlyModule, ok bool) {
 	names := pathNames(n, ex.src)
-	if len(names) == 0 || ex.body.items[names[0]] {
+	if len(names) == 0 || ex.body.hasItem(names[0]) {
 		return "", false, false
 	}
 	path, ok = ex.names.full(names, true)
