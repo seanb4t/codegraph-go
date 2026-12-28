@@ -53,18 +53,19 @@ List test symbols impacted by changes to the given files
 ### Synopsis
 
 List the symbols of test files that reach a symbol of the given files
-through a chain of calls that the index stores. A chain ends at its first
-symbol of a test file, and a symbol of a given file is not listed.
+through a chain of calls that the index stores. A symbol of a given file
+is not listed.
 
-The name of a file shows whether it is a test file, by the convention of
-its language: a_test.go, ATest.java, test_a.py or a.test.ts. A helper with
-another name is no test, but the walk goes through it to the tests that
-call it. docs/LANGUAGE-CAPABILITY-MATRIX.md lists the names of each
-language.
+The path of a file shows whether it is a test file, by the convention of
+its language: a_test.go, ATest.java, test_a.py or a.test.ts. A chain ends
+at a Go test file. In the other languages it goes on, because a helper can
+have such a name too. docs/LANGUAGE-CAPABILITY-MATRIX.md lists the names
+of each language.
 
-For C no convention is known, and a unit test inside a Rust source file is
-not listed. A note in the output says so when the walk reaches such a
-file. --quiet prints no note.
+In most languages a file name cannot show each test, and for C no name is
+known. A note in the output says which tests can be missing. --quiet
+prints only paths, so it prints no note. --json has the notes. A given
+file that the index does not hold gives no test.
 
 A call through a value of an interface type is no call of a type that
 implements the interface. So a test that reaches a changed file only

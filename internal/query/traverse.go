@@ -600,13 +600,13 @@ type ImpactResult struct {
 type AffectedResult struct {
 	Files         []string   `json:"files"`
 	AffectedTests []Location `json:"affectedTests"`
-	// Notes says which tests the list cannot hold, and is nil when a
-	// file name shows each test.
+	// Notes says which tests the list can miss (testLimit). It is nil
+	// when no language of the walk has such a limit.
 	Notes []string `json:"notes,omitempty"`
 }
 
 // NoTestsText is the text of a result that lists no test. It says that
-// no test is affected only when a file name shows each test.
+// no test is affected only when Notes names no test that can be missing.
 func (r AffectedResult) NoTestsText() string {
 	if len(r.Notes) == 0 {
 		return "no test files affected"
@@ -824,15 +824,10 @@ func (e *Engine) ImpactSelected(sel Selector, file string, depth int) (ImpactRes
 // isTestSymbol is D-07's test-file heuristic: a node counts as a test
 // symbol if its file is a test file of its language (isTestPath).
 //
-// WR-07 (08-REVIEW.md): the previous name-based fallback (any node whose
-// Name started with Test*/Benchmark*, regardless of file) is dropped — a
-// production helper merely named e.g. TestConnectionPool or
-// BenchmarkSuiteResults is not a runnable Go test/benchmark function and
-// was being misclassified as one, inflating affected's output with false
-// positives. The file check alone already covers Go's own
-// test-function-naming convention: a TestXxx function not in a _test.go
-// file cannot be run by `go test` in the first place, so the fallback
-// added false positives without ever covering a real gap.
+// WR-07 (08-REVIEW.md): the name of the symbol must not count. A
+// production helper named e.g. TestConnectionPool or
+// BenchmarkSuiteResults is no test, and a Go TestXxx function outside a
+// _test.go file cannot be run by `go test`.
 func isTestSymbol(n *schema.Node) bool {
 	return isTestPath(n.FilePath)
 }
@@ -844,18 +839,21 @@ func isTestSymbol(n *schema.Node) bool {
 // Mirrors Impact's frontier/next-frontier loop shape (traverse.go
 // above), but with the documented test-files-as-leaves pruning rule instead
 // of Impact's "expand everything": a dependent that passes isTestSymbol
-// is recorded as an affected test AND is a leaf — it is never queued
-// for further expansion, so its own dependents can never surface at any
-// depth. A non-test dependent is queued for the next hop and is never
-// itself recorded as an affected test. There is no golden oracle for
+// is recorded as an affected test, and a Go test is also a leaf — it is
+// never queued for further expansion, so its own dependents can never
+// surface at any depth. In another language the file name does not prove
+// a test, so the walk goes on behind it (endsWalk). A non-test dependent
+// is queued for the next hop and is never itself recorded as an affected
+// test. There is no golden oracle for
 // this command (D-07a); behavior is proved structurally in
 // traverse_test.go against seeded call chains.
 //
 // The walk follows only stored calls, as Callers does. A test that
 // reaches a changed file only through an interface value is not listed.
 //
-// Notes holds the testLimit of each walked file that is no test file,
-// because the walk can pass a test there without knowing it.
+// Notes holds the testLimit of each given file and of each file that the
+// walk reaches, without the test files, because the walk can pass a test
+// there without knowing it.
 func (e *Engine) Affected(files []string, depth int) (AffectedResult, error) {
 	if err := validateDepth(depth); err != nil {
 		return AffectedResult{}, err
@@ -918,8 +916,10 @@ func (e *Engine) Affected(files []string, depth int) (AffectedResult, error) {
 
 	tests := []Location{}
 	limits := make(map[string]bool)
-	for _, n := range frontier {
-		limits[testLimit(n.FilePath)] = true
+	for _, f := range files {
+		if !isTestPath(f) {
+			limits[testLimit(f)] = true
+		}
 	}
 	for d := 0; d < depth && len(frontier) > 0; d++ {
 		var next []*schema.Node
@@ -939,13 +939,13 @@ func (e *Engine) Affected(files []string, depth int) (AffectedResult, error) {
 				}
 				visited[edge.Source] = true
 				if isTestSymbol(dep) {
-					// documented test-files-as-leaves semantics: record, but do
-					// NOT queue for expansion — a test dependent's own
-					// dependents are never pulled into the BFS.
 					tests = append(tests, nodeLocation(dep))
-					continue
+					if endsWalk(dep.FilePath) {
+						continue
+					}
+				} else {
+					limits[testLimit(dep.FilePath)] = true
 				}
-				limits[testLimit(dep.FilePath)] = true
 				next = append(next, dep)
 			}
 		}

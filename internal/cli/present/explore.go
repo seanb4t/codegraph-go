@@ -57,6 +57,9 @@ func RenderExplore(r query.ExploreResult, pal Palette, w io.Writer) error {
 		writeBlastBullet(&b, pal, bl)
 		b.WriteString("\n")
 	}
+	for _, note := range query.BlastNotes(r.Blasts) {
+		b.WriteString("- " + pal.Label.Render(sanitizeControl("note: "+note)) + "\n")
+	}
 
 	b.WriteString("\n" + pal.Header.Render("Source Code") + "\n\n")
 	b.WriteString(pal.Label.Render(sourceDisclaimerText) + "\n\n")

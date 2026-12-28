@@ -37,13 +37,25 @@ type ExploreBlast struct {
 }
 
 // NoTestsClause is the text of a bullet whose callers show no test file.
-// It claims that no test covers the symbol only when a file name shows
-// each test of the callers.
+// It claims that no test covers the symbol only when Notes names no test
+// that can be missing. BlastNotes gives that text.
 func (b ExploreBlast) NoTestsClause() string {
 	if len(b.Notes) == 0 {
 		return "⚠️ no covering tests found"
 	}
-	return "no test file among the callers (" + strings.Join(b.Notes, "; ") + ")"
+	return "no test file among the callers"
+}
+
+// BlastNotes gives the Notes of all entries, each once and in order. The
+// renderers print them below the bullets.
+func BlastNotes(blasts []ExploreBlast) []string {
+	notes := make(map[string]bool)
+	for _, b := range blasts {
+		for _, n := range b.Notes {
+			notes[n] = true
+		}
+	}
+	return limitNotes(notes)
 }
 
 // groupMatchesByFile buckets ranked matches by FilePath, preserving match
@@ -84,7 +96,8 @@ func groupMatchesByFile(ranked []rankedNode, maxFiles int) ([]ExploreFileGroup, 
 
 // buildBlastEntry builds the blast bullet of n from the shared D-04
 // reverse-adjacency map: the caller count and the distinct files among
-// those callers that pass isTestSymbol (D-07). For an overload set that
+// those callers that pass isTestSymbol (D-07), and the testLimit of each
+// other file among them. For an overload set that
 // explore folded, members are the overloads it stands for, and the
 // callers of every overload count with the set's own ambiguous callers.
 func (e *Engine) buildBlastEntry(n *schema.Node, rev map[string][]*schema.Edge, members []*schema.Node) (ExploreBlast, error) {

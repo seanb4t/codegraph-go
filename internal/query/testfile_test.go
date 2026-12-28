@@ -29,7 +29,7 @@ func TestIsTestPath(t *testing.T) {
 			"java",
 			[]string{
 				"ATest.java", "src/test/java/app/ATests.java", "src/test/java/app/ATestCase.java",
-				"src/test/java/app/TestA.java", "src/it/java/app/StoreIT.java", "app/StoreITCase.java",
+				"src/test/java/app/TestA.java", "tests/app/TestA.java", "src/it/java/app/StoreIT.java", "app/StoreITCase.java",
 			},
 			[]string{
 				"src/test/java/app/Fixtures.java", "src/main/java/app/TestConnectionPool.java", "app/TestConnectionPool.java",
@@ -48,7 +48,7 @@ func TestIsTestPath(t *testing.T) {
 		},
 		{
 			"python",
-			[]string{"test_a.py", "tests/test_a.py", "pkg/a_test.py", "polls/tests.py"},
+			[]string{"test_a.py", "tests/test_a.py", "pkg/a_test.py", "polls/tests.py", "test_a.PY"},
 			[]string{"tests/conftest.py", "tests/utils.py", "tests/__init__.py", "testing.py", "testclient.py", "latest.py", "contest.py"},
 		},
 		{
@@ -63,9 +63,9 @@ func TestIsTestPath(t *testing.T) {
 			"javascript",
 			[]string{
 				"a.test.js", "a.spec.jsx", "a.test.mjs", "a.test.cjs", "a-test.js", "a_test.js", "test.js",
-				"spec/PlayerSpec.js", "test/app.js", "packages/x/test/app.cjs",
+				"spec/PlayerSpec.js", "test/app.js", "packages/x/test/app.cjs", "test/ng/PlayerSpec.js",
 			},
-			[]string{"test/support/server.js", "src/commands/test/run.js", "test-utils.js", "src/commands/test.js", "latest.js"},
+			[]string{"test/support/server.js", "src/commands/test/run.js", "test-utils.js", "src/commands/test.js", "latest.js", "src/swaggerSpec.js"},
 		},
 		{
 			"rust",
@@ -79,8 +79,8 @@ func TestIsTestPath(t *testing.T) {
 		},
 		{
 			"php",
-			[]string{"tests/ATest.php", "ATest.php"},
-			[]string{"tests/TestCase.php", "tests/bootstrap.php", "src/Latest.php"},
+			[]string{"tests/ATest.php", "ATest.php", "src/Component/Mailer/Tests/ATest.php"},
+			[]string{"tests/TestCase.php", "tests/bootstrap.php", "src/Latest.php", "src/Node/Test/NullTest.php"},
 		},
 		{
 			"swift",
@@ -114,18 +114,12 @@ func TestIsTestPath(t *testing.T) {
 }
 
 // TestEveryIndexedExtensionHasATestAnswer checks that a new language
-// cannot join the index without a decision about its tests. The list
-// holds the extensions that have no known convention.
+// cannot join the index without a decision about its tests.
 func TestEveryIndexedExtensionHasATestAnswer(t *testing.T) {
-	var unknown []string
 	for ext := range extract.RegisteredLanguageExtensions() {
 		if _, ok := testConventionByExt[ext]; !ok {
-			unknown = append(unknown, ext)
+			t.Errorf("testConventionByExt has no entry for %s", ext)
 		}
-	}
-	slices.Sort(unknown)
-	if diff := cmp.Diff([]string{".c", ".h"}, unknown); diff != "" {
-		t.Errorf("indexed extensions with no test convention (-want +got):\n%s", diff)
 	}
 }
 
@@ -143,17 +137,18 @@ func locationFiles(locs []Location) []string {
 func TestAffectedAndExploreKnowTheTestsOfEachLanguage(t *testing.T) {
 	for _, tc := range []struct {
 		language, changed, test string
+		notes                   []string
 		files                   map[string]string
 	}{
-		{"java", "A.java", "ATest.java", map[string]string{
+		{"java", "A.java", "ATest.java", []string{noteJVM}, map[string]string{
 			"A.java":     "package app;\n\npublic class A {\n    public void run() {}\n}\n",
 			"ATest.java": "package app;\n\nclass ATest {\n    void testRun() { A a = new A(); a.run(); }\n}\n",
 		}},
-		{"python", "a.py", "test_a.py", map[string]string{
+		{"python", "a.py", "test_a.py", nil, map[string]string{
 			"a.py":      "def run():\n    pass\n",
 			"test_a.py": "from a import run\n\ndef test_run():\n    run()\n",
 		}},
-		{"typescript", "a.ts", "a.test.ts", map[string]string{
+		{"typescript", "a.ts", "a.test.ts", []string{noteScript}, map[string]string{
 			"a.ts":      "export function run() {}\n",
 			"a.test.ts": "import { run } from \"./a\";\nexport function testRun() { run(); }\n",
 		}},
@@ -167,8 +162,8 @@ func TestAffectedAndExploreKnowTheTestsOfEachLanguage(t *testing.T) {
 			if files := slices.Compact(locationFiles(got.AffectedTests)); !slices.Equal(files, []string{tc.test}) {
 				t.Errorf("Affected(%s) lists tests of %v, want %s", tc.changed, files, tc.test)
 			}
-			if len(got.Notes) != 0 {
-				t.Errorf("Affected(%s) notes = %q, want none", tc.changed, got.Notes)
+			if diff := cmp.Diff(tc.notes, got.Notes); diff != "" {
+				t.Errorf("Affected(%s) notes (-want +got):\n%s", tc.changed, diff)
 			}
 
 			out, err := e.Explore("run", 0)
@@ -182,35 +177,40 @@ func TestAffectedAndExploreKnowTheTestsOfEachLanguage(t *testing.T) {
 	}
 }
 
-// TestAffectedWalksThroughATestHelper checks that a helper in a test
-// directory is no test, so it does not hide the test that calls it. The
-// test stays a leaf.
+// TestAffectedWalksThroughATestHelper checks that a helper does not hide
+// the test that calls it: neither one that is no test file, nor one
+// whose file name looks like a test.
 func TestAffectedWalksThroughATestHelper(t *testing.T) {
 	e := New(&traverseFakeReader{
 		nodes: map[string]*schema.Node{
 			"run":    {Id: "run", Kind: "function", Name: "run", FilePath: "a.py"},
 			"helper": {Id: "helper", Kind: "function", Name: "make_client", FilePath: "tests/utils.py"},
 			"test":   {Id: "test", Kind: "function", Name: "test_run", FilePath: "tests/test_a.py"},
-			"beyond": {Id: "beyond", Kind: "function", Name: "test_beyond", FilePath: "tests/test_b.py"},
+			"named":  {Id: "named", Kind: "method", Name: "start", FilePath: "src/test/java/TestUtils.java"},
+			"behind": {Id: "behind", Kind: "method", Name: "runs", FilePath: "src/test/java/ATest.java"},
 		},
 		edges: []*schema.Edge{
 			{Source: "helper", Target: "run", Kind: goextract.RefKindCalls},
 			{Source: "test", Target: "helper", Kind: goextract.RefKindCalls},
-			{Source: "beyond", Target: "test", Kind: goextract.RefKindCalls},
+			{Source: "named", Target: "run", Kind: goextract.RefKindCalls},
+			{Source: "behind", Target: "named", Kind: goextract.RefKindCalls},
 		},
 	})
 	got, err := e.Affected([]string{"a.py"}, 0)
 	if err != nil {
 		t.Fatalf("Affected: %v", err)
 	}
-	if diff := cmp.Diff([]string{"test_run"}, rowNames(got.AffectedTests)); diff != "" {
+	if diff := cmp.Diff([]string{"runs", "start", "test_run"}, rowNames(got.AffectedTests)); diff != "" {
 		t.Errorf("tests affected by a.py (-want +got):\n%s", diff)
 	}
 }
 
 const (
-	noteC    = "codegraph knows no test file convention for .c files, so it lists no test in them"
-	noteRust = "codegraph does not list a unit test inside a Rust source file"
+	noteC      = "codegraph knows no usual file name of a C test, so it lists no test in a C file"
+	noteRust   = "codegraph does not list a unit test inside a Rust source file, or a test in a module of an integration test"
+	noteJVM    = "codegraph does not list a Java or Kotlin test in a file without a usual test name"
+	noteCSharp = "codegraph does not list a C# test in a file without a usual test name"
+	noteScript = "codegraph does not see a call in a top-level callback, such as that of it(), so it can miss a test"
 )
 
 // TestOutputSaysWhenATestCanStayUnseen checks that neither command
@@ -228,6 +228,14 @@ func TestOutputSaysWhenATestCanStayUnseen(t *testing.T) {
 			"Cargo.toml": "[package]\nname = \"x\"\nversion = \"0.1.0\"\n",
 			"src/lib.rs": "pub fn run() {}\n\npub fn go() { run(); }\n",
 		}},
+		{"a test with another file name", "A.cs", noteCSharp, map[string]string{
+			"A.cs":      "class A { public void run() {} public void Go() { run(); } }\n",
+			"AFacts.cs": "class AFacts { public void Runs() { A a = new A(); a.run(); } }\n",
+		}},
+		{"a call in a top-level callback", "a.ts", noteScript, map[string]string{
+			"a.ts":      "export function run() {}\nexport function go() { run(); }\n",
+			"a.test.ts": "import { run } from \"./a\";\nit(\"runs\", () => { run(); });\n",
+		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			e := treeEngine(t, tc.files)
@@ -243,13 +251,44 @@ func TestOutputSaysWhenATestCanStayUnseen(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Explore(run): %v", err)
 			}
-			if want := "; no test file among the callers (" + tc.note + ")"; !strings.Contains(out, want) {
+			if want := "; no test file among the callers\n"; !strings.Contains(out, want) {
 				t.Errorf("Explore(run) does not hold %q:\n%s", want, out)
+			}
+			if n := strings.Count(out, "\n- note: "+tc.note+"\n"); n != 1 {
+				t.Errorf("Explore(run) holds the note %d times, want once:\n%s", n, out)
 			}
 			if strings.Contains(out, "no covering tests found") {
 				t.Errorf("Explore(run) claims that there is no test:\n%s", out)
 			}
 		})
+	}
+}
+
+// TestAffectedNotesTheFilesOfTheWalk checks which files give a note: a
+// given file, also one that the index does not hold, and a caller that is
+// no test file. A given test file gives none.
+func TestAffectedNotesTheFilesOfTheWalk(t *testing.T) {
+	e := New(&traverseFakeReader{
+		nodes: map[string]*schema.Node{
+			"run":  {Id: "run", Kind: "function", Name: "run", FilePath: "a.go"},
+			"call": {Id: "call", Kind: "function", Name: "call", FilePath: "b.c"},
+			"it":   {Id: "it", Kind: "function", Name: "it", FilePath: "tests/a.rs"},
+		},
+		edges: []*schema.Edge{{Source: "call", Target: "run", Kind: goextract.RefKindCalls}},
+	})
+	for changed, want := range map[string][]string{
+		"a.go":       {noteC},
+		"missing.C":  {noteC},
+		"tests/a.rs": nil,
+		"README.md":  nil,
+	} {
+		got, err := e.Affected([]string{changed}, 0)
+		if err != nil {
+			t.Fatalf("Affected(%s): %v", changed, err)
+		}
+		if diff := cmp.Diff(want, got.Notes); diff != "" {
+			t.Errorf("notes of Affected(%s) (-want +got):\n%s", changed, diff)
+		}
 	}
 }
 

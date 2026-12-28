@@ -276,9 +276,17 @@ func gatherChannel2(symbols []string) nodeChannel {
 
 // --- isTestFile (RESEARCH §5) ---
 
-// camelTestDirPattern matches a CamelCase directory segment containing
-// "Test" (Gradle/Kotlin-style, e.g. "androidTest").
-var camelTestDirPattern = regexp.MustCompile(`Test`)
+var (
+	// rankedTestName matches the base names that the ranking takes for a
+	// test in every language, also helpers and names that no test tool
+	// selects: test_utils.go, foo_test.c, FooTestCase.py, FooSpec.kt. A
+	// wrong match costs little there. isTestPath decides for the output.
+	rankedTestName = regexp.MustCompile(`^test_|_test\.|\.test\.|-spec\.|(Test|Tests|TestCase|Spec)\.[^./]+$`)
+
+	// camelTestDirPattern matches a CamelCase directory segment
+	// containing "Test" (Gradle/Kotlin-style, e.g. "androidTest").
+	camelTestDirPattern = regexp.MustCompile(`Test`)
+)
 
 // testDirNames and nonProductionDirNames are RESEARCH §5's exact
 // directory-segment sets (matched case-insensitively):
@@ -731,12 +739,11 @@ func applyPostMergeRerankers(candidates []gatherCandidate, query string, terms [
 
 // isTestFile is the file-PATH predicate of the ranking (RESEARCH §5,
 // search/query-utils.js:300-332 [cited from the frozen RESEARCH
-// capture]). It holds for a test file (isTestPath), for a helper whose
-// name starts with test_, such as test_utils.go, and for each file in a
-// directory of tests or of other code that is no product, such as
+// capture]). It holds for a test file (isTestPath), for a file whose name
+// looks like a test in any language (rankedTestName), and for each file
+// in a directory of tests or of other code that is no product, such as
 // examples. Affected must not use it, because it would count a helper or
-// an example as a test. Neither H7 (plan 10's test-file dampening) nor the
-// relevance gate (plan 14) duplicates it.
+// an example as a test.
 func isTestFile(filePath string) bool {
 	if filePath == "" {
 		return false
@@ -746,7 +753,7 @@ func isTestFile(filePath string) bool {
 		return true
 	}
 	segments := strings.Split(norm, "/")
-	if strings.HasPrefix(segments[len(segments)-1], "test_") {
+	if rankedTestName.MatchString(segments[len(segments)-1]) {
 		return true
 	}
 

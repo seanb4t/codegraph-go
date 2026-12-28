@@ -12,13 +12,18 @@ import (
 
 // testConvention says which files of one language are test files. It
 // follows the names that the test tools of the language select by
-// default, and leaves out a name that also belongs to helpers or to
-// production code. A test is a leaf in the walk of Affected, so a helper
-// that counts as a test hides the tests that call it.
+// default or, where the tools accept every name, a published guideline.
+// It leaves out a name that mostly belongs to helpers or to production
+// code.
 type testConvention struct {
 	isTest func(path string) bool
-	// limit says which tests a file name cannot show. It is empty when
-	// the file names are enough.
+	// exact says that isTest takes the files that the test tool takes, and
+	// no other file. Then Affected ends its walk at such a file. In each
+	// other language the walk goes on, because the file can be a helper,
+	// such as TestUtils.java, with the tests behind it.
+	exact bool
+	// limit says which tests isTest or the index cannot show. It is empty
+	// when the default of the test tool shows each test.
 	limit string
 }
 
@@ -28,68 +33,96 @@ var jvmProductionRoot = regexp.MustCompile(`(^|/)src/([A-Za-z0-9]+M|m)ain/`)
 
 // jvmTests applies the default names of the Maven plugins Surefire
 // (Test*, *Test, *Tests, *TestCase) and Failsafe (*IT, *ITCase) to one
-// file extension. Two of the names are narrower here. Test* counts only
-// in a test directory and before a capital letter, because it also names
-// production classes, such as TestConnectionPool. Failsafe's IT* is left
-// out, because it also names interfaces, such as ITask.
-func jvmTests(ext string) func(string) bool {
+// file extension. Three of the names are narrower here. Test* counts only
+// in a test directory and before a capital letter, a digit or _, because
+// it also names production classes, such as TestConnectionPool. *IT needs
+// a lowercase letter or a digit before it, because EXIT.java also ends
+// so. Failsafe's IT* is left out, because it also names interfaces, such
+// as ITask.
+func jvmTests(ext string) testConvention {
 	names := matches(`(Test|Tests|TestCase|[a-z0-9]IT|ITCase)\.` + ext + `$|(^|/)tests?/(.*/)?Test[A-Z0-9_][^/]*\.` + ext + `$`)
-	return func(p string) bool { return names(p) && !jvmProductionRoot.MatchString(p) }
+	return testConvention{
+		isTest: func(p string) bool { return names(p) && !jvmProductionRoot.MatchString(p) },
+		limit:  otherNameLimit("Java or Kotlin"),
+	}
 }
+
+// otherNameLimit is the limit of a language whose test tools accept a
+// file with any name.
+func otherNameLimit(language string) string {
+	return "codegraph does not list a " + language + " test in a file without a usual test name"
+}
+
+// callbackLimit is the limit of JavaScript and TypeScript: the index has
+// no caller for a call that no named function makes.
+const callbackLimit = "codegraph does not see a call in a top-level callback, such as that of it(), so it can miss a test"
 
 // scriptTests holds the names that JavaScript and TypeScript share:
 // __tests__, .test and .spec of Jest and Vitest, -test and _test of
-// Node.js, and the -spec of Jasmine and of the e2e tests of NestJS.
-// Node.js also takes test-*, which is left out because test-utils is a
-// common name of a helper. Jest and Node.js also take a file with the
-// bare name test, which counts only at the root, because it also names
-// the test command of a CLI.
+// Node.js, and the -spec and _spec of Jasmine and of the e2e tests of
+// NestJS. Node.js also takes test-*, which is left out because test-utils
+// is a common name of a helper. Jest and Node.js also take a file with
+// the bare name test, which counts only at the root, because it also
+// names the test command of a CLI. The bare name spec of Jest is left out.
 var scriptTests = matches(`(^|/)__tests__/|[^/][._-](test|spec)\.[cm]?[jt]sx?$|^test\.[cm]?[jt]sx?$`)
 
 // javaScriptTests adds the names of tools that read only JavaScript by
-// default: *Spec of Jasmine, and each file directly in the test
-// directory of a package, which is the default of Mocha.
+// default: *Spec of Jasmine in a directory of tests, because swaggerSpec.js
+// is production code, and each file directly in the test directory of a
+// package, which is the default of Mocha. Below src, a directory test can
+// hold the test command of a CLI.
 var javaScriptTests = func() func(string) bool {
-	jasmine := matches(`Spec\.m?js$`)
+	jasmine := matches(`(^|/)(spec|tests?)/(.*/)?[^/]*Spec\.m?js$`)
 	mocha := matches(`(^|/)test/[^/]+\.[cm]?js$`)
 	return func(p string) bool {
 		return scriptTests(p) || jasmine(p) || mocha(p) && !strings.Contains("/"+p, "/src/")
 	}
 }()
 
-// testConventionByExt is the one definition of a test file. An indexed
-// extension that is not here has no known convention, and testLimit says
-// so. C is such a language: no test tool for it is common enough to give
-// a name.
+// phpTests is the default of PHPUnit. Below src it needs a directory of
+// tests, because Twig names production classes such as
+// src/Node/Expression/Test/NullTest.php.
+var phpTests = func() func(string) bool {
+	name, src, tests := matches(`Test\.php$`), matches(`(^|/)src/`), matches(`(^|/)[Tt]ests/`)
+	return func(p string) bool { return name(p) && (!src(p) || tests(p)) }
+}()
+
+// testConventionByExt is the one definition of a test file. Each indexed
+// extension has an entry. An entry whose pattern never takes the
+// extension, such as .hpp, is there for its limit.
 var testConventionByExt = conventions(map[string]testConvention{
-	".go":   {isTest: goextract.IsGoTestFile},
-	".java": {isTest: jvmTests("java")},
+	".go":   {isTest: goextract.IsGoTestFile, exact: true},
+	".java": jvmTests("java"),
 	// Surefire reads its patterns as class names, so they hold for Kotlin.
-	".kt .kts": {isTest: jvmTests("kt")},
+	".kt .kts": jvmTests("kt"),
 	// The names of the guidelines and the samples of ASP.NET Core. The
 	// .NET test tools select no file by its name.
-	".cs": {isTest: matches(`Tests?\.cs$`)},
+	".cs": {isTest: matches(`Tests?\.cs$`), limit: otherNameLimit("C#")},
 	// The default of pytest, and tests.py, which Django creates. The
 	// test*.py of unittest also takes testing.py and testclient.py.
 	".py":                {isTest: matches(`(^|/)(test_[^/]*|[^/]*_test|tests)\.py$`)},
-	".ts .tsx":           {isTest: scriptTests},
-	".js .jsx .mjs .cjs": {isTest: javaScriptTests},
+	".ts .tsx":           {isTest: scriptTests, limit: callbackLimit},
+	".js .jsx .mjs .cjs": {isTest: javaScriptTests, limit: callbackLimit},
 	// Cargo builds tests/*.rs and tests/*/main.rs as tests, and leaves
 	// tests/common/mod.rs to helpers. The Rust book puts unit tests in a
 	// module named tests, which can have its own file.
 	".rs": {
 		isTest: matches(`(^|/)tests/([^/]+/main|[^/]+)\.rs$|(^|/)tests\.rs$`),
-		limit:  "codegraph does not list a unit test inside a Rust source file",
+		limit:  "codegraph does not list a unit test inside a Rust source file, or a test in a module of an integration test",
 	},
 	// The defaults of RSpec and Minitest. test_helper.rb holds the
 	// configuration of the tests in Rails.
-	".rb": {isTest: func(p string) bool { return rubyTests(p) && path.Base(p) != "test_helper.rb" }},
-	// The default of PHPUnit.
-	".php": {isTest: matches(`Test\.php$`)},
+	".rb":  {isTest: func(p string) bool { return rubyTests(p) && path.Base(p) != "test_helper.rb" }},
+	".php": {isTest: phpTests},
 	// The name that `swift package init` gives.
-	".swift": {isTest: matches(`Tests\.swift$`)},
+	".swift": {isTest: matches(`Tests\.swift$`), limit: otherNameLimit("Swift")},
 	// The Google C++ Style Guide, which GoogleTest follows.
-	".cc .cpp .cxx .hh .hpp": {isTest: matches(`[^/]_(unit)?test\.(cc|cpp|cxx)$`)},
+	".cc .cpp .cxx .hh .hpp": {isTest: matches(`[^/]_(unit)?test\.(cc|cpp|cxx)$`), limit: otherNameLimit("C++")},
+	// No test tool for C is common enough to give a name.
+	".c .h": {
+		isTest: func(string) bool { return false },
+		limit:  "codegraph knows no usual file name of a C test, so it lists no test in a C file",
+	},
 })
 
 var rubyTests = matches(`_(spec|test)\.rb$|(^|/)test/(.*/)?test_[^/]*\.rb$`)
@@ -110,25 +143,35 @@ func conventions(byExts map[string]testConvention) map[string]testConvention {
 	return byExt
 }
 
+// conventionOf gives the convention of the file at p, and p with its
+// extension in lower case, because the index also takes A.JAVA. A file
+// that codegraph does not index has no convention.
+func conventionOf(p string) (c testConvention, norm string, ok bool) {
+	ext := path.Ext(p)
+	lower := strings.ToLower(ext)
+	c, ok = testConventionByExt[lower]
+	return c, strings.TrimSuffix(p, ext) + lower, ok
+}
+
 // isTestPath reports whether the file at p, a path with forward slashes,
 // is a test file by the convention of its language. It reads no symbol
 // name: a production helper can be named TestConnectionPool.
 func isTestPath(p string) bool {
-	c, ok := testConventionByExt[path.Ext(p)]
-	return ok && c.isTest(p)
+	c, norm, ok := conventionOf(p)
+	return ok && c.isTest(norm)
 }
 
-// testLimit says why the file at p can hold a test that isTestPath does
-// not show. It is empty when the name of the file is enough.
+// endsWalk reports whether the walk of Affected ends at the test file p.
+func endsWalk(p string) bool {
+	c, _, _ := conventionOf(p)
+	return c.exact
+}
+
+// testLimit says which tests codegraph cannot show for the language of
+// the file at p. It is empty when there is no such limit, and for a file
+// that codegraph does not index.
 func testLimit(p string) string {
-	ext := path.Ext(p)
-	if ext == "" {
-		return ""
-	}
-	c, ok := testConventionByExt[ext]
-	if !ok {
-		return "codegraph knows no test file convention for " + ext + " files, so it lists no test in them"
-	}
+	c, _, _ := conventionOf(p)
 	return c.limit
 }
 

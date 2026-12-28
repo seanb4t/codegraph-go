@@ -40,16 +40,17 @@ func newAffectedCmd() *cobra.Command {
 		Use:   "affected [files...]",
 		Short: "List test symbols impacted by changes to the given files",
 		Long: "List the symbols of test files that reach a symbol of the given files\n" +
-			"through a chain of calls that the index stores. A chain ends at its first\n" +
-			"symbol of a test file, and a symbol of a given file is not listed.\n\n" +
-			"The name of a file shows whether it is a test file, by the convention of\n" +
-			"its language: a_test.go, ATest.java, test_a.py or a.test.ts. A helper with\n" +
-			"another name is no test, but the walk goes through it to the tests that\n" +
-			"call it. docs/LANGUAGE-CAPABILITY-MATRIX.md lists the names of each\n" +
-			"language.\n\n" +
-			"For C no convention is known, and a unit test inside a Rust source file is\n" +
-			"not listed. A note in the output says so when the walk reaches such a\n" +
-			"file. --quiet prints no note.\n\n" +
+			"through a chain of calls that the index stores. A symbol of a given file\n" +
+			"is not listed.\n\n" +
+			"The path of a file shows whether it is a test file, by the convention of\n" +
+			"its language: a_test.go, ATest.java, test_a.py or a.test.ts. A chain ends\n" +
+			"at a Go test file. In the other languages it goes on, because a helper can\n" +
+			"have such a name too. docs/LANGUAGE-CAPABILITY-MATRIX.md lists the names\n" +
+			"of each language.\n\n" +
+			"In most languages a file name cannot show each test, and for C no name is\n" +
+			"known. A note in the output says which tests can be missing. --quiet\n" +
+			"prints only paths, so it prints no note. --json has the notes. A given\n" +
+			"file that the index does not hold gives no test.\n\n" +
 			"A call through a value of an interface type is no call of a type that\n" +
 			"implements the interface. So a test that reaches a changed file only\n" +
 			"through an interface value is not listed.",
