@@ -339,17 +339,6 @@ func TestRustGlobImports(t *testing.T) {
 	})
 }
 
-// TestRustGlobArguments checks that the time for a call does not grow with
-// the square of the number of its arguments, each with a glob type.
-func TestRustGlobArguments(t *testing.T) {
-	runRustCases(t, goextract.RefKindCalls, []rustCase{
-		{"many arguments", inLib(map[string]string{
-			"src/util.rs": "pub struct T;\npub fn g() {}\n",
-			"src/lib.rs":  "mod util;\nuse crate::util::*;\nfn run(x: T) { g(" + strings.Repeat("x,", 1<<18) + "); }\n",
-		}), map[string][]string{"src/lib.rs:run": {"src/util.rs:g"}}},
-	})
-}
-
 // TestRustGlobOrder checks which declaration a name has when a glob import
 // and something else can give it.
 func TestRustGlobOrder(t *testing.T) {

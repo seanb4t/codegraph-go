@@ -170,28 +170,37 @@ func TestRustPathNames(t *testing.T) {
 // TestRustImportHops checks the longest chain of use declarations that a
 // name follows.
 func TestRustImportHops(t *testing.T) {
-	// near is a call of a name in the middle of the chain. It comes after the
-	// call past the limit.
-	const near = "fn g() { n2(); }\n"
-	for hops, want := range map[int][]string{maxImportHops: {"a", "a"}, maxImportHops + 1: {"a"}} {
-		var src strings.Builder
-		src.WriteString("use a::ok as n1;\n")
-		for i := 1; i < hops; i++ {
-			fmt.Fprintf(&src, "use n%d as n%d;\n", i, i+1)
-		}
-		fmt.Fprintf(&src, "fn f() { n%d(); }\n"+near, hops)
-		result, err := Extract(newTestParser(t), "mylib", "src/lib.rs", []byte(src.String()))
+	extract := func(src string) goextract.FileResult {
+		result, err := Extract(newTestParser(t), "mylib", "src/lib.rs", []byte(src))
 		if err != nil || result.Err != nil {
 			t.Fatalf("Extract: %v, %v", err, result.Err)
 		}
-		var got []string
-		for _, ref := range result.Unresolved {
-			if ref.Kind == goextract.RefKindCalls && ref.Name == "ok" {
-				got = append(got, ref.PkgAlias)
-			}
+		return result
+	}
+	for hops, want := range map[int]string{maxImportHops: "a", maxImportHops + 1: ""} {
+		var uses strings.Builder
+		uses.WriteString("use a::ok as n1;\n")
+		for i := 1; i < hops; i++ {
+			fmt.Fprintf(&uses, "use n%d as n%d;\n", i, i+1)
 		}
-		if !slices.Equal(got, want) {
-			t.Errorf("a call through %d use declarations has the aliases %q for ok, want %q", hops, got, want)
+		last := fmt.Sprintf("fn f() { n%d(); }\n", hops)
+		// near calls a name in the middle of the chain. The place of the
+		// last name is the same before and after it.
+		const near = "fn g() { n2(); }\n"
+		for _, src := range []string{last + near, near + last} {
+			got, names := map[string]string{}, map[string]string{}
+			result := extract(uses.String() + src)
+			for _, en := range result.Nodes {
+				names[en.Node.Id] = en.Node.Name
+			}
+			for _, ref := range result.Unresolved {
+				if ref.Kind == goextract.RefKindCalls && ref.Name == "ok" {
+					got[names[ref.FromID]] = ref.PkgAlias
+				}
+			}
+			if got["g"] != "a" || got["f"] != want {
+				t.Errorf("%scalls through 2 and %d use declarations have the aliases %q, want a for g and %q for f", src, hops, got, want)
+			}
 		}
 	}
 }
@@ -320,6 +329,19 @@ func TestRustNameLimits(t *testing.T) {
 			src: fill("use a::ok;\nfn f() { ok(); }\nmod m0 { pub use super::m0; }\nfn g() { m90(); }\n", func(i int) string {
 				return fmt.Sprintf("mod p%d { pub use super::m%d as q; pub use super::m%d as r; }\nuse p%d::q::r as m%d;\n", i, i, i, i, i+1)
 			}),
+			aliases: []string{"a"},
+		},
+		{
+			// The list takes the budget for the paths of the file.
+			name: "a long path before a list",
+			src: "use a::ok;\nfn f() { ok(); }\nuse " + strings.Repeat("z", parser.MaxSourceBytes/2) + "::{" +
+				strings.Repeat("a,", parser.MaxSourceBytes/5) + "};\n",
+			aliases: []string{goextract.UnknownAlias("identifier")},
+		},
+		{
+			name: "type parameters of an impl block and its methods",
+			src: "use a::ok;\nfn f() { ok(); }\nstruct S;\nimpl<" + strings.Repeat("T,", parser.MaxSourceBytes/4) + "> S { " +
+				strings.Repeat("fn m() {}", parser.MaxSourceBytes/20) + " }\n",
 			aliases: []string{"a"},
 		},
 		{

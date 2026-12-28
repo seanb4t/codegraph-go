@@ -32,12 +32,12 @@ type useLeaf struct {
 
 // useLeaves returns the leaves of the use declarations among the children
 // of root, in source order.
-func useLeaves(root *tree_sitter.Node, src []byte) []useLeaf {
+func useLeaves(root *tree_sitter.Node, src []byte, fits func(size int) bool) []useLeaf {
 	var out []useLeaf
 	for i := uint(0); i < root.NamedChildCount(); i++ {
 		decl := root.NamedChild(i)
 		if decl.Kind() == "use_declaration" {
-			out = append(out, leavesOf(decl, src)...)
+			out = append(out, leavesOf(decl, src, fits)...)
 		}
 	}
 	return out
@@ -45,8 +45,9 @@ func useLeaves(root *tree_sitter.Node, src []byte) []useLeaf {
 
 // leavesOf returns the leaves of one use declaration, which can hold
 // lists inside lists. It leaves out what is inside more than maxPathNames
-// lists.
-func leavesOf(decl *tree_sitter.Node, src []byte) []useLeaf {
+// lists, and each path whose size fits refuses: each path in a list repeats
+// the path before the list.
+func leavesOf(decl *tree_sitter.Node, src []byte, fits func(size int) bool) []useLeaf {
 	arg := decl.ChildByFieldName("argument")
 	if arg == nil {
 		return nil
@@ -66,9 +67,13 @@ func leavesOf(decl *tree_sitter.Node, src []byte) []useLeaf {
 		if lists > maxPathNames {
 			return
 		}
-		// under returns the path of c below the lists around it.
+		// under returns the path of c below the lists around it, or the zero
+		// leaf when the path does not fit.
 		under := func(c *tree_sitter.Node) useLeaf {
 			text := c.Utf8Text(src)
+			if !fits(len(written) + len(text)) {
+				return useLeaf{}
+			}
 			l := useLeaf{written: joinRustPath(written, text)}
 			if c.Kind() == "self" && len(prefix) > 0 {
 				l.path, l.self = prefix, true
@@ -107,6 +112,9 @@ func leavesOf(decl *tree_sitter.Node, src []byte) []useLeaf {
 		case "scoped_use_list":
 			if p := n.ChildByFieldName("path"); p != nil {
 				l := under(p)
+				if l.written == "" {
+					return
+				}
 				written, prefix = l.written, l.path
 			} else if len(prefix) == 0 {
 				// `use ::{a::b}`: each path of the list starts with a crate.
@@ -276,7 +284,8 @@ func (b *bodyNames) add(root *tree_sitter.Node, src []byte) {
 				b.items[local.Utf8Text(src)] = true
 			}
 		case "use_declaration":
-			for _, l := range leavesOf(n, src) {
+			left := maxPathText
+			for _, l := range leavesOf(n, src, func(size int) bool { left -= size; return left >= 0 }) {
 				if l.local != "" {
 					b.items[l.local] = true
 				}

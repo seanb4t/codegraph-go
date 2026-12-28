@@ -60,6 +60,11 @@ func TestRustModuleSyncEquivalence(t *testing.T) {
 			lib: "mod util;\nmod other;\nuse crate::other::Sq;\nfn run(s: &Sq) { s.x(); }\n",
 		}), []syncStep{edit(other, "use crate::util::*;\npub struct Sq;\nimpl Area for Sq {}\n")},
 			hasEdges(goextract.RefKindCalls, map[string][]string{run: {"src/util.rs:Area.x"}})},
+		{"a second glob takes a supertype away", inLib(map[string]string{
+			util: "pub trait Area {}\nimpl Area { pub fn x(&self) {} }\n", other: "",
+			"src/shapes.rs": "use crate::util::*;\nuse crate::other::*;\npub struct Sq;\nimpl Area for Sq {}\n",
+			lib:             "mod util;\nmod other;\nmod shapes;\nuse crate::shapes::Sq;\nfn run(s: &Sq) { s.x(); }\n",
+		}), []syncStep{edit(other, "pub trait Area {}\n")}, hasEdges(goextract.RefKindCalls, none)},
 		{"a type gets a supertype of an inline module", inLib(map[string]string{
 			util: "pub mod inner { pub trait Area {} impl Area { pub fn x(&self) {} } }\npub struct Sq;\n",
 			lib:  "mod util;\nuse crate::util::Sq;\nfn run(s: &Sq) { s.x(); }\n",

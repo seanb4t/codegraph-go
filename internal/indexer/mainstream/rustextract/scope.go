@@ -86,17 +86,18 @@ type scope struct {
 	// the imported names, and reading the leaves, whose lookup has not
 	// ended. globs holds the place that the globs of the module give a name,
 	// and ownGlobs the one from the modules of this file alone (ownGlobbed).
-	places          map[leafKey]place
+	places          map[leafKey]kept
 	open            map[nameKey]bool
 	reading         map[leafKey]bool
-	globs, ownGlobs map[nameKey]place
-	// hops is the number of leaves whose lookup has not ended, leafReads and
+	globs, ownGlobs map[nameKey]kept
+	// hops is the number of leaves whose lookup has not ended, and deepest
+	// its highest value in the lookup that remember runs. leafReads and
 	// globReads the numbers of leaves and globs that the lookups read, and
 	// pathText the length of the paths of the declarations and of the
 	// lookups. cuts counts the lookups that ended early, at a lookup that
-	// had not ended or at maxImportHops (final). Only the scope of the file
+	// had not ended or at maxImportHops (kept). Only the scope of the file
 	// counts them, for all its modules.
-	hops, leafReads, globReads, pathText, cuts int
+	hops, deepest, leafReads, globReads, pathText, cuts int
 
 	// typeIDs maps each struct, enum and trait to the node of its first
 	// declaration, and fields each struct to the environment of its fields.
@@ -120,6 +121,15 @@ const (
 type globLeaf struct {
 	leaf  int
 	known bool
+}
+
+// kept is the result of a lookup. hops is the number of leaves that the
+// lookup read inside each other. cut marks one that ended early, at a lookup
+// that had not ended or at maxImportHops.
+type kept struct {
+	place place
+	hops  int
+	cut   bool
 }
 
 type leafKey struct {
@@ -192,7 +202,7 @@ func newScopes(key, relPath string, root *tree_sitter.Node, src []byte) []*scope
 		s.types, s.values = make(map[string]bool), make(map[string]bool)
 		s.children, s.modules = make(map[string]*scope), make(map[string]string)
 		s.public = make(map[nameKey]bool)
-		s.globs, s.ownGlobs = make(map[nameKey]place), make(map[nameKey]place)
+		s.globs, s.ownGlobs = make(map[nameKey]kept), make(map[nameKey]kept)
 		s.readUses(src)
 		for i := uint(0); i < s.node.NamedChildCount(); i++ {
 			decl := s.node.NamedChild(i)
@@ -256,8 +266,8 @@ func (s *scope) fits(size int) bool {
 
 // readUses reads the use declarations of s.
 func (s *scope) readUses(src []byte) {
-	s.leaves = useLeaves(s.node, src)
-	s.imported, s.places = make(map[string][]int), make(map[leafKey]place)
+	s.leaves = useLeaves(s.node, src, s.fits)
+	s.imported, s.places = make(map[string][]int), make(map[leafKey]kept)
 	s.open, s.reading = make(map[nameKey]bool), make(map[leafKey]bool)
 	for _, self := range []bool{true, false} {
 		for i, l := range s.leaves {
@@ -524,13 +534,28 @@ func (s *scope) name(name string, ns namespace, inUse bool) place {
 	return place{}
 }
 
-// final reports whether a lookup that started at cuts can be kept. A lookup
-// inside another one that ended early can have another result on its own,
-// so it is not kept: the place of a name does not depend on the names that
-// the code uses before it.
-func (s *scope) final(cuts int) bool {
+// remember returns the result of lookup, which results keeps under key. A
+// lookup inside another one has another result than the same lookup on its
+// own when it ends early. So a result that is cut, or that would go past
+// maxImportHops here, is not used inside another lookup: the place of a name
+// does not depend on the names that the code uses before it.
+func remember[K comparable](s *scope, results map[K]kept, key K, lookup func() place) place {
 	file := s.file()
-	return file.hops == 0 || file.cuts == cuts
+	if r, ok := results[key]; ok && (file.hops == 0 || !r.cut && file.hops+r.hops <= maxImportHops) {
+		if r.cut {
+			file.cuts++
+		}
+		file.deepest = max(file.deepest, file.hops+r.hops)
+		return r.place
+	}
+	deepest, cuts := file.deepest, file.cuts
+	file.deepest = file.hops
+	p := lookup()
+	if cut := file.cuts != cuts; !cut || file.hops == 0 {
+		results[key] = kept{place: p, hops: file.deepest - file.hops, cut: cut}
+	}
+	file.deepest = max(deepest, file.deepest)
+	return p
 }
 
 // leafPlace returns the place that leaf i of s gives in ns, and for a glob
@@ -539,9 +564,11 @@ func (s *scope) final(cuts int) bool {
 // limits (maxImportHops, maxLeafReads) a blockedPlace.
 func (s *scope) leafPlace(i int, ns namespace) place {
 	key := leafKey{leaf: i, ns: ns}
-	if p, ok := s.places[key]; ok {
-		return p
-	}
+	return remember(s, s.places, key, func() place { return s.readLeaf(key) })
+}
+
+// readLeaf is leafPlace with no kept result for key itself.
+func (s *scope) readLeaf(key leafKey) place {
 	file := s.file()
 	if file.leafReads++; file.leafReads > maxLeafReads {
 		return place{kind: blockedPlace}
@@ -556,15 +583,13 @@ func (s *scope) leafPlace(i int, ns namespace) place {
 	}
 	s.reading[key] = true
 	file.hops++
-	cuts := file.cuts
-	p := s.find(s.leaves[i].path, ns, true)
+	file.deepest = max(file.deepest, file.hops)
+	l := s.leaves[key.leaf]
+	p := s.find(l.path, key.ns, true)
 	file.hops--
 	delete(s.reading, key)
-	if s.leaves[i].glob && p.kind == pathPlace {
+	if l.glob && p.kind == pathPlace {
 		p.path = modulePath(p.path)
-	}
-	if s.final(cuts) {
-		s.places[key] = p
 	}
 	return p
 }
@@ -606,11 +631,11 @@ func (s *scope) throughGlobs(names []string, ns namespace, inUse bool, missing p
 // the modules of this file, a globPlace when a glob names a module of
 // another file, a blockedPlace for two declarations, or the zero place.
 func (s *scope) globbed(name string, ns namespace) place {
-	key := nameKey{name: name, ns: ns}
-	if p, ok := s.globs[key]; ok {
-		return p
-	}
-	cuts := s.file().cuts
+	return remember(s, s.globs, nameKey{name: name, ns: ns}, func() place { return s.fromGlobs(name, ns) })
+}
+
+// fromGlobs is globbed with no kept result for name itself.
+func (s *scope) fromGlobs(name string, ns namespace) place {
 	own, modules, ok := s.readGlobs(name, ns, false)
 	ownText := ""
 	if ok && len(own) == 1 && len(modules) > 0 {
@@ -635,32 +660,22 @@ func (s *scope) globbed(name string, ns namespace) place {
 			})
 		}
 	}
-	if s.final(cuts) {
-		s.globs[key] = p
-	}
 	return p
 }
 
 // ownGlobbed is globbed for a name in a path that leads to a module. It
 // takes a declaration of a module of this file only.
 func (s *scope) ownGlobbed(name string, ns namespace) place {
-	key := nameKey{name: name, ns: ns}
-	if p, ok := s.ownGlobs[key]; ok {
-		return p
-	}
-	cuts := s.file().cuts
-	own, _, ok := s.readGlobs(name, ns, true)
-	var p place
-	switch {
-	case !ok, len(own) > 1:
-		p.kind = blockedPlace
-	case len(own) == 1:
-		p = own[0]
-	}
-	if s.final(cuts) {
-		s.ownGlobs[key] = p
-	}
-	return p
+	return remember(s, s.ownGlobs, nameKey{name: name, ns: ns}, func() place {
+		own, _, ok := s.readGlobs(name, ns, true)
+		switch {
+		case !ok, len(own) > 1:
+			return place{kind: blockedPlace}
+		case len(own) == 1:
+			return own[0]
+		}
+		return place{}
+	})
 }
 
 // knows reports whether s has a place for name, the first name of a path,

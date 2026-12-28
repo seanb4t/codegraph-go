@@ -120,6 +120,9 @@ type extractor struct {
 	// body holds the names of the function body or the macro arguments
 	// under extraction. It is nil outside both.
 	body *bodyNames
+	// implParams holds the type parameters of the impl block under
+	// extraction. It is nil outside one.
+	implParams *bodyNames
 
 	// env is the type environment of the function body or the macro
 	// arguments under extraction (design D17), or nil outside both.
@@ -249,10 +252,14 @@ func (ex *extractor) emitImpl(impl *tree_sitter.Node) {
 		return
 	}
 
+	ex.implParams = newBodyNames(nil)
+	defer func() { ex.implParams = nil }()
+	ex.implParams.addTypeParameters(impl, ex.src)
+
 	// implID is "" for a type with no node in the file: one of another
 	// file, a union or a type alias.
 	implID := ""
-	if own := ex.implOwnType(impl, typeNode); own.kind == itemPlace {
+	if own := ex.implOwnType(typeNode); own.kind == itemPlace {
 		implID = own.scope.typeIDs[own.path]
 	}
 
@@ -280,20 +287,19 @@ func (ex *extractor) emitImpl(impl *tree_sitter.Node) {
 	}
 }
 
-// implOwnType returns the place of n, the type of the impl block impl, when
-// it is a type of the file, and the zero place for each other type:
+// implOwnType returns the place of n, the type of an impl block, when it is
+// a type of the file, and the zero place for each other type:
 // `std::io::Error` is no type of a file that declares its own `Error`, and
-// neither is a type parameter of the block.
-func (ex *extractor) implOwnType(impl, n *tree_sitter.Node) place {
+// neither is a type parameter of the block (implParams).
+func (ex *extractor) implOwnType(n *tree_sitter.Node) place {
 	if n.Kind() == "generic_type" {
 		n = n.ChildByFieldName("type")
 	}
 	if n == nil {
 		return place{}
 	}
-	params, names := newBodyNames(nil), pathNames(n, ex.src)
-	params.addTypeParameters(impl, ex.src)
-	if len(names) == 1 && params.hasItem(names[0]) {
+	names := pathNames(n, ex.src)
+	if len(names) == 1 && ex.implParams.hasItem(names[0]) {
 		return place{}
 	}
 	switch p := ex.scope.find(names, typeNames, false); p.kind {
@@ -452,12 +458,8 @@ func (ex *extractor) buildFuncNode(kind, id, name, qualifiedName string, decl *t
 // collectBody records the calls in the body of the function item decl,
 // whose node has the id fromID.
 func (ex *extractor) collectBody(fromID string, decl, body *tree_sitter.Node) {
-	ex.body = newBodyNames(nil)
+	ex.body = newBodyNames(ex.implParams)
 	ex.body.add(decl, ex.src)
-	if around := decl.Parent(); around != nil && around.Parent() != nil {
-		// The impl block of a method. A module has no type parameters.
-		ex.body.addTypeParameters(around.Parent(), ex.src)
-	}
 	ex.env = ex.bodyEnv(decl)
 	ex.readCalls(fromID, body)
 	ex.env, ex.body = nil, nil

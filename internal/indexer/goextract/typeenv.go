@@ -350,6 +350,6 @@ func CutGlobAlias(typ string) (before, alias, after string, ok bool) {
 	if !ok {
 		return typ, "", "", false
 	}
-	n, after, ok := strings.Cut(rest, ">")
-	return before, globPrefix + n + ">", after, ok
+	_, after, ok = strings.Cut(rest, ">")
+	return before, typ[len(before) : len(typ)-len(after)], after, ok
 }

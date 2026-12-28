@@ -26,7 +26,7 @@ func (ex *extractor) enclosingImplType(decl *tree_sitter.Node) string {
 			if !ok || !inModule && ex.body.hasItem(name) {
 				return ""
 			}
-			return ex.text(ex.implOwnType(p, t))
+			return ex.text(ex.implOwnType(t))
 		}
 		if p.Kind() == "function_item" {
 			return ""

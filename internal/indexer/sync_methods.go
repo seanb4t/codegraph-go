@@ -61,7 +61,11 @@ func methodDependents(idx *storeIndex, results []goextract.FileResult, paths []s
 	for id := range touched {
 		before, now := idx.classFacts(id, inBatch), after.facts(id)
 		reached := make(map[unresolvedKey]bool)
-		for key := range symmetricDifference(before.supers, now.supers) {
+		supers := symmetricDifference(before.supers, now.supers)
+		if now.possible {
+			maps.Copy(supers, before.supers)
+		}
+		for key := range supers {
 			if len(idx.classes[key]) > 0 || len(after.classes[key]) > 0 {
 				reached[key] = true
 			}
@@ -197,9 +201,12 @@ func symmetricDifference[K comparable](a, b map[K]bool) map[K]bool {
 // classFacts are the facts of one class that the method calls of other
 // files depend on: whether a file declares it, its supertypes by module
 // key and name, and its methods. A method has a name and a visibility,
-// because a subclass does not have a private method as a value.
+// because a subclass does not have a private method as a value. possible
+// marks supers that hold each path of a glob name: the class has at most one
+// of these supertypes.
 type classFacts struct {
 	declared bool
+	possible bool
 	supers   map[unresolvedKey]bool
 	methods  map[ownerFact]bool
 }
@@ -302,8 +309,12 @@ func (t *classTable) addMembers(idx *storeIndex, r *goextract.FileResult) {
 	for _, ref := range r.Unresolved {
 		switch ref.Kind {
 		case goextract.RefKindEmbeds:
+			f := t.class(ref.FromID)
 			for _, key := range superKeys(r, ref) {
-				t.class(ref.FromID).supers[key] = true
+				f.supers[key] = true
+			}
+			if _, glob := r.GlobNames[ref.PkgAlias]; glob {
+				f.possible = true
 			}
 		case goextract.RefKindContains:
 			key := unresolvedKey{r.ImportPath, ref.Name}
