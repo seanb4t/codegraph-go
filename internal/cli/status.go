@@ -43,10 +43,15 @@ import (
 // Name rationale: --all-kinds was chosen over --verbose because it names
 // what changes (the key set of one breakdown, edgesByKind) rather than
 // implying broader chattiness across the whole command.
+//
+// --skipped is CLI-only too. It adds the list of the source files that the
+// index left out. Without it, the output has one line with their number, and
+// codegraph_status has the same line, which names this flag.
 func newStatusCmd() *cobra.Command {
 	var path string
 	var jsonOut bool
 	var allKinds bool
+	var skipped bool
 
 	cmd := &cobra.Command{
 		Use:   "status",
@@ -72,6 +77,12 @@ func newStatusCmd() *cobra.Command {
 			if allKinds {
 				result.EdgesByKind = query.DenseEdgesByKind(result)
 			}
+			if skipped {
+				// Status keeps only the counts. This has the list too.
+				if result.Skipped, err = eng.SkippedSources(); err != nil {
+					return err
+				}
+			}
 
 			if jsonOut {
 				data, err := query.MarshalStatusJSON(result)
@@ -83,7 +94,11 @@ func newStatusCmd() *cobra.Command {
 
 			mode := resolveColor(cmd)
 			if mode.Styled {
-				return present.RenderStatus(result, start, present.NewPalette(mode.Dark), mode.Writer(cmd.OutOrStdout()))
+				pal, w := present.NewPalette(mode.Dark), mode.Writer(cmd.OutOrStdout())
+				if err := present.RenderStatus(result, start, pal, w); err != nil || !skipped {
+					return err
+				}
+				return present.RenderSkipped(result.Skipped, pal, w)
 			}
 
 			// RenderStatusText already embeds the verbose worktree warning
@@ -91,6 +106,9 @@ func newStatusCmd() *cobra.Command {
 			// structural position — no separate warning print here, which
 			// would double it.
 			fmt.Fprint(cmd.OutOrStdout(), query.RenderStatusText(result, start))
+			if skipped {
+				fmt.Fprint(cmd.OutOrStdout(), query.RenderSkippedText(result.Skipped))
+			}
 			return nil
 		},
 	}
@@ -98,6 +116,7 @@ func newStatusCmd() *cobra.Command {
 	cmd.Flags().StringVarP(&path, "path", "p", "", "repo path (default: cwd)")
 	cmd.Flags().BoolVarP(&jsonOut, "json", "j", false, "emit JSON output")
 	cmd.Flags().BoolVar(&allKinds, "all-kinds", false, "include every RANK_EDGES edge kind in the Edges by Kind breakdown, with explicit zeros")
+	cmd.Flags().BoolVar(&skipped, "skipped", false, "list the source files that the index skipped, and count the other skipped paths")
 
 	return cmd
 }

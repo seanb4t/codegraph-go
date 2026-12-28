@@ -44,3 +44,38 @@ func TestIsDirectoryExclusionCoversTheClosedEnum(t *testing.T) {
 		t.Fatalf("inspected %d enum values, want 8 — this guard is vacuous otherwise", inspected)
 	}
 }
+
+// TestExclusionReasonsAreClassified gives the class and the name of each
+// value of the enum. A new value fails here until someone adds it to the
+// table, and so decides whether it stands for a source file.
+func TestExclusionReasonsAreClassified(t *testing.T) {
+	type class struct {
+		name   string
+		source bool
+	}
+	want := map[ExclusionReason]class{
+		ExclusionReason_EXCLUSION_REASON_UNSPECIFIED:           {"unspecified", false},
+		ExclusionReason_EXCLUSION_REASON_DIR_VENDOR:            {"dir-vendor", false},
+		ExclusionReason_EXCLUSION_REASON_DIR_DOTPREFIX:         {"dir-dotprefix", false},
+		ExclusionReason_EXCLUSION_REASON_UNSUPPORTED_EXTENSION: {"unsupported-extension", false},
+		ExclusionReason_EXCLUSION_REASON_BUILD_TAG:             {"build-tag", true},
+		ExclusionReason_EXCLUSION_REASON_SIZE_LIMIT:            {"size-limit", true},
+		ExclusionReason_EXCLUSION_REASON_DIR_GITIGNORED:        {"dir-gitignored", false},
+		ExclusionReason_EXCLUSION_REASON_GITIGNORED:            {"gitignored", false},
+	}
+	values := ExclusionReason(0).Descriptor().Values()
+	if values.Len() != len(want) {
+		t.Errorf("the enum has %d values and the table %d", values.Len(), len(want))
+	}
+	for i := range values.Len() {
+		r := ExclusionReason(values.Get(i).Number())
+		c, ok := want[r]
+		if !ok {
+			t.Errorf("%v is not in the table: decide whether it stands for a source file", r)
+			continue
+		}
+		if got := (class{ExclusionName(r), IsSourceExclusion(r)}); got != c {
+			t.Errorf("%v is %+v, want %+v", r, got, c)
+		}
+	}
+}

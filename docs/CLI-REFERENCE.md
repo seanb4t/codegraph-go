@@ -938,6 +938,7 @@ codegraph status [flags]
   -h, --help[=true|false]        help for status
   -j, --json[=true|false]        emit JSON output
   -p, --path string              repo path (default: cwd)
+      --skipped[=true|false]     list the source files that the index skipped, and count the other skipped paths
 ```
 
 ### Options inherited from parent commands

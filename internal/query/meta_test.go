@@ -96,9 +96,8 @@ func TestIndexMetaOnAGraphWithNoMeta(t *testing.T) {
 // bytes stay byte-identical across this plan — this test is one of three
 // independent controls proving it (the others: status.go asserted
 // unmodified by diff, and a before/after `codegraph status --json`
-// capture recorded in the SUMMARY). A field added to StatusResult by this
-// plan (there must be none) fails this test's set-equality and length
-// assertions both.
+// capture recorded in the SUMMARY). A field added to StatusResult without
+// an entry here fails this test's set-equality and length assertions both.
 var statusResultKnownFieldNames = []string{
 	"Initialized",
 	"Version",
@@ -117,6 +116,7 @@ var statusResultKnownFieldNames = []string{
 	"WorktreeMismatch",
 	"Stale",
 	"Index",
+	"Skipped",
 }
 
 // TestStatusResultFieldSetIsUnchanged asserts StatusResult's reflected

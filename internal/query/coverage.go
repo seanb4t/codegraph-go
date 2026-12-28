@@ -102,6 +102,16 @@ const (
 	coverageDetailMaxBytes = 256
 )
 
+// coverageMeta gives the Meta of a store that records the paths it skipped,
+// and nil for a store that does not.
+func (e *Engine) coverageMeta() (*schema.Meta, error) {
+	meta, err := e.IndexMeta()
+	if err != nil || !meta.GetHasCoverage() {
+		return nil, err
+	}
+	return meta, nil
+}
+
 // CoverageSummary reports the discovered-vs-indexed denominator for the
 // graph e reads (Phase 10 HLT-05). A graph whose Meta lacks has_coverage
 // (a pre-Phase-10 graph, or a store with no Meta record at all) returns
@@ -109,11 +119,11 @@ const (
 // ExcludedByReason map — the D-06/D-15 unknown short-circuit runs BEFORE
 // any scan.
 func (e *Engine) CoverageSummary() (CoverageSummary, error) {
-	meta, err := e.IndexMeta()
+	meta, err := e.coverageMeta()
 	if err != nil {
 		return CoverageSummary{}, err
 	}
-	if meta == nil || !meta.GetHasCoverage() {
+	if meta == nil {
 		return CoverageSummary{Known: false}, nil
 	}
 
@@ -172,11 +182,11 @@ func (e *Engine) CoverageSummary() (CoverageSummary, error) {
 // returns CoveragePage{Known:false} (the same D-06/D-15 contract as
 // CoverageSummary).
 func (e *Engine) CoverageRows(opts CoverageRowsOptions) (CoveragePage, error) {
-	meta, err := e.IndexMeta()
+	meta, err := e.coverageMeta()
 	if err != nil {
 		return CoveragePage{}, err
 	}
-	if meta == nil || !meta.GetHasCoverage() {
+	if meta == nil {
 		return CoveragePage{Known: false}, nil
 	}
 	// WR-01 (iteration 2): CoverageGeneration is a monotonic counter

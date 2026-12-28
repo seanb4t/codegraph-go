@@ -178,6 +178,9 @@ func RenderStatus(r query.StatusResult, projectPath string, pal Palette, w io.Wr
 
 	b.WriteString("\n" + pal.Header.Render("Index Statistics:") + "\n")
 	writeStatLine(&b, pal, "Files", pal.Count.Render(formatNumber(r.FileCount)))
+	if skipped := r.Skipped.Summary(); skipped != "" {
+		writeStatLine(&b, pal, "Skipped", skipped)
+	}
 	writeStatLine(&b, pal, "Nodes", pal.Count.Render(formatNumber(r.NodeCount)))
 	writeStatLine(&b, pal, "Edges", pal.Count.Render(formatNumber(r.EdgeCount)))
 	writeStatLine(&b, pal, "DB Size", formatMB(r.DbSizeBytes))
@@ -189,6 +192,31 @@ func RenderStatus(r query.StatusResult, projectPath string, pal Palette, w io.Wr
 
 	writeStatusAdvisories(&b, pal, r, "Pending Changes:", "Reindex recommended:")
 
+	_, err := io.WriteString(w, b.String())
+	return err
+}
+
+// RenderSkipped writes the styled form of query.RenderSkippedText. The
+// path and the detail of a file come from the store, so it cleans them.
+func RenderSkipped(s *query.SkippedSources, pal Palette, w io.Writer) error {
+	var b strings.Builder
+	switch {
+	case s == nil:
+		b.WriteString("\n" + query.NoSkippedRecordText + "\n")
+	case len(s.Files) == 0:
+		b.WriteString("\n" + query.NoSkippedSourcesText + "\n")
+	default:
+		b.WriteString("\n" + pal.Header.Render("Skipped Source Files:") + "\n")
+		for _, f := range s.Files {
+			fmt.Fprintf(&b, "  %s  %s\n", pal.Path.Render(sanitizeControl(f.Path)), sanitizeControl(f.Text()))
+		}
+	}
+	if s != nil && len(s.OtherPaths) > 0 {
+		b.WriteString("\n" + pal.Header.Render("Other Skipped Paths:") + "\n")
+		for _, kc := range sortedCounts(s.OtherPaths) {
+			fmt.Fprintf(&b, "  %s: %s\n", query.ReasonText(kc.Key), pal.Count.Render(formatNumber(kc.Count)))
+		}
+	}
 	_, err := io.WriteString(w, b.String())
 	return err
 }

@@ -67,6 +67,19 @@ func ExportNormalized(t testing.TB, storeDir string, clearGeneration bool) []byt
 // older or a newer indexer wrote.
 func SetExtractorRevision(t testing.TB, storeDir string, revision uint32) {
 	t.Helper()
+	editMeta(t, storeDir, func(m *schema.Meta) { m.ExtractorRevision = revision })
+}
+
+// ClearCoverage makes the store at storeDir say that it does not record the
+// paths it skipped, as a store of an old version does.
+func ClearCoverage(t testing.TB, storeDir string) {
+	t.Helper()
+	editMeta(t, storeDir, func(m *schema.Meta) { m.HasCoverage = false })
+}
+
+// editMeta changes the metadata of the store at storeDir with edit.
+func editMeta(t testing.TB, storeDir string, edit func(*schema.Meta)) {
+	t.Helper()
 
 	store, err := graphstore.Open(storeDir)
 	if err != nil {
@@ -84,14 +97,20 @@ func SetExtractorRevision(t testing.TB, storeDir string, revision uint32) {
 		t.Fatalf("GetMeta: %v", err)
 	}
 	changed := proto.Clone(meta).(*schema.Meta)
-	changed.ExtractorRevision = revision
+	edit(changed)
+	put(t, store, func(w graphstore.Writer) error { return w.PutMeta(changed) })
+}
+
+// put commits one batch of writes to store.
+func put(t testing.TB, store graphstore.GraphStore, write func(graphstore.Writer) error) {
+	t.Helper()
 
 	w, err := store.NewWriter()
 	if err != nil {
 		t.Fatalf("NewWriter: %v", err)
 	}
-	if err := w.PutMeta(changed); err != nil {
-		t.Fatalf("PutMeta: %v", err)
+	if err := write(w); err != nil {
+		t.Fatalf("write: %v", err)
 	}
 	if err := w.Commit(); err != nil {
 		t.Fatalf("Commit: %v", err)
@@ -108,15 +127,28 @@ func PutNode(t testing.TB, storeDir string, node *schema.Node) {
 		t.Fatalf("graphstore.Open: %v", err)
 	}
 	defer store.Close()
+	put(t, store, func(w graphstore.Writer) error { return w.PutNode(node) })
+}
 
-	w, err := store.NewWriter()
+// SetExcludedFiles makes records the only skipped paths of the store at
+// storeDir and changes nothing else.
+func SetExcludedFiles(t testing.TB, storeDir string, records ...*schema.ExcludedFile) {
+	t.Helper()
+
+	store, err := graphstore.Open(storeDir)
 	if err != nil {
-		t.Fatalf("NewWriter: %v", err)
+		t.Fatalf("graphstore.Open: %v", err)
 	}
-	if err := w.PutNode(node); err != nil {
-		t.Fatalf("PutNode: %v", err)
-	}
-	if err := w.Commit(); err != nil {
-		t.Fatalf("Commit: %v", err)
-	}
+	defer store.Close()
+	put(t, store, func(w graphstore.Writer) error {
+		if err := w.DeleteAllExcludedFiles(); err != nil {
+			return err
+		}
+		for _, r := range records {
+			if err := w.PutExcludedFile(r); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
