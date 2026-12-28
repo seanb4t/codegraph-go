@@ -38,7 +38,7 @@
 - [x] 6.2 Run the golden suite. It passes with no change to a golden file, because no fixture of it holds a Rust module. Verify with `mise exec -- task test:golden`. Covers: none
 - [x] 6.3 Run `mise exec -- task corpora:measure` over the fetched corpora, and read the difference. No count changes, because no locked corpus has a Rust file. Verify with `mise exec -- task corpora:drift`. Covers: none
 - [x] 6.4 Run `mise exec -- task indexer:revision` after the last edit of an indexer source, and commit the record. Verify with `mise exec -- task indexer:revision:drift`. Covers: none
-- [ ] 6.5 Run the whole suite and the linters. Verify with `mise exec -- task test lint`. Covers: none
+- [x] 6.5 Run the whole suite and the linters in CI, on the head of the branch. The workflow `ci.yml` runs each part of `task test lint` but the golden suite, which task 6.2 runs. Verify with `test "$(gh run list --workflow ci.yml --commit "$(git rev-parse HEAD)" --status success --json databaseId --jq length)" -ge 1`. Covers: none
 - [x] 6.6 Add the changelog fragment: `task changie -- new --interactive=false -k Features -b "Rust declarations inside inline modules, such as unit tests in mod tests, are now in the index, names from glob imports such as use super::* resolve, and a row shows the module after the kind, as in (function in tests)."` Verify with `git status --short .changes/unreleased`. Covers: none
 
 ## Workflow follow-up
