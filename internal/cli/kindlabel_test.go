@@ -4,9 +4,6 @@ import (
 	"fmt"
 	"strings"
 	"testing"
-
-	"github.com/seanb4t/codegraph-go/internal/cli/present"
-	"github.com/seanb4t/codegraph-go/internal/query"
 )
 
 // TestKindLabelRows checks the rows of a tree with one caller in a module
@@ -16,8 +13,9 @@ func TestKindLabelRows(t *testing.T) {
 	dir := initTree(t, map[string]string{
 		"Cargo.toml": "[package]\nname = \"mylib\"\n",
 		"src/lib.rs": "fn escape() {}\n" +
-			"fn plain() { escape(); }\n" +
+			"pub fn plain() { escape(); }\n" +
 			"mod tests { fn backslash() { super::escape(); slash(); } fn slash() {} }\n",
+		"tests/t.rs": "mod inner { fn deep() { mylib::plain(); } }\n",
 	})
 	run := func(t *testing.T, args ...string) string {
 		t.Helper()
@@ -77,8 +75,8 @@ func TestKindLabelRows(t *testing.T) {
 	})
 
 	t.Run("a module is no symbol", func(t *testing.T) {
-		if got := run(t, "search", "tests"); got != "" {
-			t.Errorf("search tests:\n%s\nwant no row", got)
+		if got, want := run(t, "search", "tests"), "tests/t.rs (file) tests/t.rs:1\n"; got != want {
+			t.Errorf("search tests:\n%s\nwant only the file\n%s", got, want)
 		}
 		if out, _, err := execCmd("node", "tests", "-p", dir); err == nil {
 			t.Errorf("node tests gives no error:\n%s", out)
@@ -86,17 +84,17 @@ func TestKindLabelRows(t *testing.T) {
 	})
 
 	t.Run("affected", func(t *testing.T) {
-		l := query.Location{Name: "t", Kind: "function", FilePath: "src/lib.rs", StartLine: 3, Module: "tests"}
-		const want = "t (function in tests) src/lib.rs:3"
-		if got := locationRow(l); got != want {
-			t.Errorf("plain row = %q, want %q", got, want)
+		const row = "1 affected test(s):\n  deep (function in inner) tests/t.rs:1\n"
+		plain := run(t, "affected", "src/lib.rs")
+		if !strings.HasPrefix(plain, row) {
+			t.Errorf("plain:\n%s\nwant the first rows\n%s", plain, row)
 		}
-		var b strings.Builder
-		if err := present.RenderAffected(query.AffectedResult{AffectedTests: []query.Location{l}}, present.NewPalette(true), &b); err != nil {
-			t.Fatal(err)
+		if styled := run(t, "affected", "src/lib.rs", "--color=always"); stripInstallSGR(styled) != plain || styled == plain {
+			t.Errorf("styled:\n%q\nwant the plain rows with colors:\n%q", styled, plain)
 		}
-		if got := stripInstallSGR(b.String()); got != "1 affected test(s):\n  "+want+"\n" {
-			t.Errorf("styled rows without colors = %q, want the row %q", got, want)
+		const entry = `"affectedTests":[{"name":"deep","kind":"function","filePath":"tests/t.rs","startLine":1,"module":"inner"}]`
+		if got := run(t, "affected", "src/lib.rs", "--json"); !strings.Contains(got, entry) {
+			t.Errorf("JSON:\n%s\nwant it to hold %s", got, entry)
 		}
 	})
 }
