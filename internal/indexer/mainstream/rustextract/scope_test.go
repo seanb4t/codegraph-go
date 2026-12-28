@@ -193,28 +193,39 @@ func TestRustImportHops(t *testing.T) {
 	}
 }
 
-// TestRustPathText checks that the calls of a file stop to repeat the path
-// of their module when the paths need more than maxPathText.
+// TestRustPathText checks that the names of a file stop to repeat the path
+// of a module when the paths need more than maxPathText.
 func TestRustPathText(t *testing.T) {
 	const calls = 1000
-	src := "mod " + strings.Repeat("m", 2*maxPathText/calls) + " { fn ok() {} fn f() { " + strings.Repeat("ok();", calls) + " } }\n"
-	result, err := Extract(newTestParser(t), "mylib", "src/lib.rs", []byte(src))
-	if err != nil || result.Err != nil {
-		t.Fatalf("Extract: %v, %v", err, result.Err)
+	long := strings.Repeat("m", 2*maxPathText/calls)
+	var globs strings.Builder
+	for i := range calls {
+		fmt.Fprintf(&globs, "mod g%d { use super::short::*; use a::*; fn f() { ok(); } }\n", i)
 	}
-	var size, resolved, unknown int
-	for _, ref := range result.Unresolved {
-		switch {
-		case ref.Kind != goextract.RefKindCalls:
-		case ref.PkgAlias == goextract.UnknownAlias("identifier"):
-			unknown++
-		default:
-			resolved++
-			size += len(ref.PkgAlias)
-		}
-	}
-	if resolved == 0 || resolved+unknown != calls || size > maxPathText {
-		t.Errorf("%d calls have a path, %d have none, and the paths have %d bytes; want %d calls, some with a path, and at most %d bytes", resolved, unknown, size, calls, maxPathText)
+	for name, src := range map[string]string{
+		"calls in one module": "mod " + long + " { fn ok() {} fn f() { " + strings.Repeat("ok();", calls) + " } }\n",
+		"globs of one module": "mod " + long + " { pub fn ok() {} }\nuse self::" + long + " as short;\n" + globs.String(),
+	} {
+		t.Run(name, func(t *testing.T) {
+			result, err := Extract(newTestParser(t), "mylib", "src/lib.rs", []byte(src))
+			if err != nil || result.Err != nil {
+				t.Fatalf("Extract: %v, %v", err, result.Err)
+			}
+			var size, resolved, unknown int
+			for _, ref := range result.Unresolved {
+				switch {
+				case ref.Kind != goextract.RefKindCalls:
+				case ref.PkgAlias == goextract.UnknownAlias("identifier"):
+					unknown++
+				default:
+					resolved++
+					size += len(ref.PkgAlias) + len(result.GlobNames[ref.PkgAlias].Else)
+				}
+			}
+			if resolved == 0 || resolved+unknown != calls || size > maxPathText {
+				t.Errorf("%d calls have a path, %d have none, and the paths have %d bytes; want %d calls, some with a path, and at most %d bytes", resolved, unknown, size, calls, maxPathText)
+			}
+		})
 	}
 }
 

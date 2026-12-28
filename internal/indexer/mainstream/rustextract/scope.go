@@ -520,6 +520,9 @@ func (s *scope) globbed(name string, ns namespace) place {
 	for _, module := range modules {
 		size += len(module) + len("::") + len(name)
 	}
+	if len(own) == 1 && len(modules) > 0 {
+		size += own[0].textSize()
+	}
 	ok = ok && s.fits(size)
 	var p place
 	switch {
@@ -665,6 +668,14 @@ func (p place) text() string {
 	return ""
 }
 
+// textSize returns the size of the paths in the text of p, for fits.
+func (p place) textSize() int {
+	if p.kind == itemPlace {
+		return len(p.scope.path) + len(p.path)
+	}
+	return len(p.path)
+}
+
 // noCrate returns p for a name that can name no crate, because it is a
 // function or a whole type. When p is one name that an inline module does
 // not know, it has no path. In the file scope, it stays a bare name.
@@ -686,11 +697,7 @@ func (ex *extractor) noCrate(p place) place {
 // text is the alias of the entry.
 func (ex *extractor) text(p place) string {
 	if p.kind != globPlace {
-		size := len(p.path)
-		if p.kind == itemPlace {
-			size += len(p.scope.path)
-		}
-		if !ex.scope.fits(size) {
+		if !ex.scope.fits(p.textSize()) {
 			return ""
 		}
 		return p.text()
