@@ -438,6 +438,11 @@ func (e *Engine) buildExploreResult(query string, maxFiles int) (ExploreResult, 
 	explicitMaxFiles := maxFiles
 	maxFiles = clampMaxFiles(maxFiles)
 
+	// The stages below ask for the whole edge namespace many times. They
+	// share one scan, which this call drops when it returns. This Engine
+	// has no start path, so WorktreeMismatch reports nothing on it.
+	e = NewWithRoot(shareEdgeScan(e.reader), e.repoRoot)
+
 	meta, err := e.reader.GetMeta()
 	if err != nil && !errors.Is(err, graphstore.ErrNotFound) {
 		return ExploreResult{}, err
@@ -453,21 +458,25 @@ func (e *Engine) buildExploreResult(query string, maxFiles int) (ExploreResult, 
 	symbols := extractSymbolsFromQuery(query)
 	terms := extractSearchTerms(query)
 
+	// The one scan of the nodes. It feeds the three gather channels, the
+	// definitions that H13 seeds from, and the project file count that
+	// H21 sizes its budget against.
+	ch1 := gatherChannel1(symbols, 0)
+	ch2 := gatherChannel2(symbols)
+	ch3 := gatherChannel3(terms, "")
+	defs := newDefsByName(query)
+	indexedFiles := make(map[string]bool)
+	if err := scanNodes(e.reader, ch1.visit, ch2.visit, ch3.visit, defs.visit, func(n *schema.Node) {
+		if n.FilePath != "" {
+			indexedFiles[n.FilePath] = true
+		}
+	}); err != nil {
+		return ExploreResult{}, err
+	}
+
 	// H3-H6: hybrid gather (exact-name+co-location, titlecase
 	// definition-prefix, FTS multi-term) merged max-score-wins.
-	ch1, err := gatherChannel1(e.reader, symbols, 0)
-	if err != nil {
-		return ExploreResult{}, err
-	}
-	ch2, err := gatherChannel2(e.reader, symbols)
-	if err != nil {
-		return ExploreResult{}, err
-	}
-	ch3, err := gatherChannel3(e.reader, terms, "")
-	if err != nil {
-		return ExploreResult{}, err
-	}
-	candidates := gatherMerge(ch1, ch2, ch3)
+	candidates := gatherMerge(ch1.candidates(), ch2.candidates(), ch3.candidates())
 
 	// H7-H9: test-file dampening, core-directory boost, multi-term
 	// co-occurrence re-rank (with the H9-before-H7 exemption ordering
@@ -476,7 +485,7 @@ func (e *Engine) buildExploreResult(query string, maxFiles int) (ExploreResult, 
 
 	// H13: named-symbol seeding + per-overload disambiguation tiers.
 	projectName := filepath.Base(e.repoRoot)
-	seeds, err := seedNamedSymbols(e.reader, query, projectName)
+	seeds, err := seedNamedSymbols(e.reader, defs, query, projectName)
 	if err != nil {
 		return ExploreResult{}, err
 	}
@@ -669,11 +678,7 @@ func (e *Engine) buildExploreResult(query string, maxFiles int) (ExploreResult, 
 	// caller passed no explicit --max-files, i.e. explicitMaxFiles<=0);
 	// an explicit value's validate+clamp above stays verbatim.
 	if explicitMaxFiles <= 0 {
-		fileCount, cerr := e.countIndexedFiles()
-		if cerr != nil {
-			return ExploreResult{}, cerr
-		}
-		maxFiles = clampExploreBudget(getExploreOutputBudget(fileCount))
+		maxFiles = clampExploreBudget(getExploreOutputBudget(len(indexedFiles)))
 	}
 
 	// matchedByFile: the query's actual gather+seed candidates, per file —

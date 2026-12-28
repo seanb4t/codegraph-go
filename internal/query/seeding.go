@@ -9,8 +9,9 @@
 // H13's rule set, transcribed from the RESEARCH §C.2 row:
 //   - tokenize the query again (H1), keep only tokens >=3 chars, capped
 //     at the first 16 (in scan order)
-//   - resolve each token via a full-scan exact-name lookup (getNodesByName
-//     — NOT the FTS/gather channels H3-H6 use)
+//   - resolve each token by exact name (getNodesByName — NOT the
+//     FTS/gather channels H3-H6 use), from the definitions that the
+//     caller's node scan collected (defsByName)
 //   - <=3 defs for a name: INJECT ALL of them into the RWR seed set; the
 //     "seed tier" (the subset plan 13's +50 named-seed file score keys
 //     off) is def0 (the D-04 lowest-Id def, substituting for the
@@ -51,8 +52,10 @@
 package query
 
 import (
+	"cmp"
 	"errors"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -75,7 +78,7 @@ const (
 // individual identifier-shaped tokens by the time this runs).
 var pascalCaseTokenPattern = regexp.MustCompile(`^[A-Z][a-zA-Z0-9]*$`)
 
-// seedName is one query token's full-scan resolution + disambiguation-tier
+// seedName is one query token's exact-name resolution + disambiguation-tier
 // result.
 type seedName struct {
 	// Name is the resolved query token.
@@ -148,34 +151,34 @@ func pascalCaseTypeTokens(query, projectName string) []string {
 	return out
 }
 
-// resolveDefsByName is H13's getNodesByName-equivalent: a full
-// IterateNodes() scan (NOT the FTS/gather channels of H3-H6) collecting
-// every node whose Name exactly equals name. The documented SELECT has no
+// defsByName is H13's getNodesByName-equivalent: the definitions of each
+// seed token of one query (seedQueryTokens), by exact name and not through
+// the FTS/gather channels of H3-H6. A node scan fills it through visit.
+type defsByName map[string][]*schema.Node
+
+func newDefsByName(query string) defsByName {
+	defs := make(defsByName)
+	for _, t := range seedQueryTokens(query) {
+		defs[t] = nil
+	}
+	return defs
+}
+
+func (d defsByName) visit(n *schema.Node) {
+	if defs, wanted := d[n.Name]; wanted {
+		d[n.Name] = append(defs, n)
+	}
+}
+
+// sorted returns the definitions of name. The documented SELECT has no
 // ORDER BY (Assumption A3, RESEARCH); this substitutes the codebase-wide
 // D-04 lowest-Id-first convention as a deterministic, reproducible order.
-func resolveDefsByName(r graphstore.Reader, name string) ([]*schema.Node, error) {
-	it, err := r.IterateNodes()
-	if err != nil {
-		return nil, err
-	}
-	defer it.Close()
-
-	var defs []*schema.Node
-	for it.Next() {
-		n := it.Node()
-		if n.Name == name {
-			defs = append(defs, n)
-		}
-	}
-	if err := it.Err(); err != nil {
-		return nil, err
-	}
-	sort.Slice(defs, func(i, j int) bool { return defs[i].Id < defs[j].Id })
-	return defs, nil
+func (d defsByName) sorted(name string) []*schema.Node {
+	return slices.SortedFunc(slices.Values(d[name]), func(a, b *schema.Node) int { return cmp.Compare(a.Id, b.Id) })
 }
 
 // smallOverloadSeed implements H13's <=3-defs branch: inject every def
-// (already Id-sorted by resolveDefsByName) into the seed set, and compute
+// (already Id-sorted by defsByName.sorted) into the seed set, and compute
 // the seed tier as def0 (defs[0], the lowest-Id def) plus any OTHER def
 // whose caller count (via BuildReverseAdjacency) is >= 0.25*maxCallers
 // among defs' own caller counts. When every def has zero callers,
@@ -228,8 +231,8 @@ func bodySubstance(n *schema.Node) int {
 }
 
 // topBySubstance returns the id of the def with the greatest bodySubstance
-// among defs. defs is assumed already Id-sorted (resolveDefsByName's
-// contract); ties are resolved by keeping the first (lowest-Id) def seen
+// among defs. defs is assumed already Id-sorted (the contract
+// of defsByName.sorted); ties are resolved by keeping the first (lowest-Id) def seen
 // with the max substance, matching the codebase-wide D-04 tie-break.
 func topBySubstance(defs []*schema.Node) string {
 	best := defs[0]
@@ -304,16 +307,16 @@ func largeOverloadSeed(r graphstore.Reader, defs []*schema.Node, typeTokens []st
 }
 
 // seedNamedSymbols is H13 end-to-end: re-tokenize query (seedQueryTokens),
-// resolve each token via a full-scan exact-name lookup
-// (resolveDefsByName), and apply the small-overload (<=3 defs) or
-// large-overload (>3 defs) disambiguation tier per name — a token that
+// look up the definitions of each token in defsOf, which a complete node
+// scan must have filled for the same query, and apply the small-overload
+// (<=3 defs) or large-overload (>3 defs) tier per name — a token that
 // resolves to zero defs is silently skipped (not every query token names
 // an existing symbol). projectName (typically filepath.Base(repoRoot))
 // is excluded from the PascalCase type-token bias set before large-overload
 // corroboration runs. Deterministic throughout (D-04): tokens are
 // processed in first-seen scan order, each name's defs are Id-sorted, and
 // the returned SeedIDs union is lexicographically sorted.
-func seedNamedSymbols(r graphstore.Reader, query, projectName string) (seedResult, error) {
+func seedNamedSymbols(r graphstore.Reader, defsOf defsByName, query, projectName string) (seedResult, error) {
 	tokens := seedQueryTokens(query)
 	if len(tokens) == 0 {
 		return seedResult{}, nil
@@ -323,15 +326,13 @@ func seedNamedSymbols(r graphstore.Reader, query, projectName string) (seedResul
 	var names []seedName
 	seedSet := make(map[string]bool)
 	for _, tok := range tokens {
-		defs, err := resolveDefsByName(r, tok)
-		if err != nil {
-			return seedResult{}, err
-		}
+		defs := defsOf.sorted(tok)
 		if len(defs) == 0 {
 			continue
 		}
 
 		var injected, primary []string
+		var err error
 		if len(defs) <= smallOverloadMaxDefs {
 			injected, primary, err = smallOverloadSeed(r, defs)
 		} else {
