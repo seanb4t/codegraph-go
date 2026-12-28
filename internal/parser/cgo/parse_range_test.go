@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	tree_sitter "github.com/tree-sitter/go-tree-sitter"
+	tree_sitter_rust "github.com/tree-sitter/tree-sitter-rust/bindings/go"
 
 	"github.com/seanb4t/codegraph-go/internal/parser"
 )
@@ -87,10 +88,14 @@ func TestCGoParseRange(t *testing.T) {
 		wantWhole(t, p)
 	})
 	t.Run("a whole parse after a range parse that fails", func(t *testing.T) {
-		p := newParser(t)
-		r := callRange()
-		if _, err := p.ParseRange([]byte(rangeSource)[:r.EndByte-1], r); err == nil {
-			t.Fatal("the range parse gives no error")
+		// A parser with no language sets the range, and then its parse fails.
+		p := &CGoParser{inner: tree_sitter.NewParser()}
+		t.Cleanup(func() { p.Close() })
+		if _, err := p.ParseRange([]byte(rangeSource), callRange()); !errors.Is(err, ErrParseFailed) {
+			t.Fatalf("ParseRange = %v, want ErrParseFailed", err)
+		}
+		if err := p.inner.SetLanguage(tree_sitter.NewLanguage(tree_sitter_rust.Language())); err != nil {
+			t.Fatal(err)
 		}
 		wantWhole(t, p)
 	})
