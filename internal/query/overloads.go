@@ -146,7 +146,8 @@ func spansDefinitions(defs []*schema.Node, setOfMember map[string]*schema.Node) 
 	return false
 }
 
-// sortDefinitions orders nodes by file, line, kind and qualified name.
+// sortDefinitions orders nodes by file, line, kind, qualified name
+// and module.
 func sortDefinitions(nodes []*schema.Node) {
 	sort.SliceStable(nodes, func(i, j int) bool {
 		a, b := nodes[i], nodes[j]

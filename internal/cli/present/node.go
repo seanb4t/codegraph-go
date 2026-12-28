@@ -60,7 +60,7 @@ func RenderNode(d query.NodeDetail, pal Palette, w io.Writer) error {
 
 // writeSingleDef mirrors internal/query/render_markdown.go's exported
 // RenderNode minus markdown syntax (D-07): name/kind, blank, Location,
-// Signature, the fixed Trail line, Calls →, Called by ← — always
+// Module when there is one, Signature, the fixed Trail line, Calls →, Called by ← — always
 // rendered, even when a list is empty (matching RenderNode's own
 // unconditional lines). A data kind adds Accessed by ← and
 // Initialized to →, also when empty.
@@ -115,7 +115,7 @@ func writeNodeRefs(pal Palette, nodes []*schema.Node, suffix func(i int) string)
 // renderNodeSection minus markdown syntax exactly, including its Trail
 // block being OMITTED ENTIRELY when both calls and calledBy are empty
 // (unlike writeSingleDef, which always renders it): name/kind, blank,
-// Location, Signature, blank, the numbered [StartLine,EndLine] range
+// Location, Module when there is one, Signature, blank, the numbered [StartLine,EndLine] range
 // (trailing newline trimmed, matching the plain "parts" join having no
 // trailing newline of its own). The data lines print only when their list
 // has an entry, and any non-empty list of the four prints the Trail line.

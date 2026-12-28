@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -113,6 +114,30 @@ func TestNodeFileOutsideModules(t *testing.T) {
 		out, _, err := execCmd("node", fmt.Sprintf("f%d", i), "--file", "src/lib.rs", "-p", dir)
 		if want := fmt.Sprintf("**Location:** src/lib.rs:%d\n", i+1); err != nil || !strings.Contains(out, want) {
 			t.Errorf("node f%d: %v\n%s\nwant it to hold %q", i, err, out, want)
+		}
+	}
+}
+
+// TestRowsInModuleOrder checks the order of rows that differ in their module
+// only: the callers of one function, and the definitions of one name.
+func TestRowsInModuleOrder(t *testing.T) {
+	const modules = "hdbfaceg"
+	line := "fn target() {} "
+	for _, m := range modules {
+		line += fmt.Sprintf("mod %c { fn run() { super::target(); } } ", m)
+	}
+	dir := initTree(t, map[string]string{"src/lib.rs": line + "\n"})
+	for _, symbol := range []string{"target", "run"} {
+		out, _, err := execCmd("callers", symbol, "--json", "-p", dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got strings.Builder
+		for _, m := range regexp.MustCompile(`"module": ?"([a-h])"`).FindAllStringSubmatch(out, -1) {
+			got.WriteString(m[1])
+		}
+		if got.String() != "abcdefgh" {
+			t.Errorf("callers %s lists the modules %q, want them in order:\n%s", symbol, got.String(), out)
 		}
 	}
 }

@@ -228,7 +228,7 @@ const (
 type nodeSectionFetch func(n *schema.Node) (*DefinitionDetail, error)
 
 // renderNodeSection renders one multi-def candidate's full detail
-// (name/kind, Location, Signature, verbatim source, and — only when
+// (name/kind, Location, Module when there is one, Signature, verbatim source, and — only when
 // non-empty — the Trail/Calls/CalledBy lines): the documented
 // renderNodeSection(cg, n, true) (RESEARCH §8). d.Source is the
 // definition's ENCLOSING FILE's full content — renderNodeSection slices

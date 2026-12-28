@@ -9,11 +9,8 @@ import (
 	"github.com/seanb4t/codegraph-go/internal/schema"
 )
 
-// Location is the lightweight locations-only projection Search returns
-// (D-06) — name/kind/filePath/startLine only, no source body/signature.
-// It is exported so 03-04's callers/callees/impact commands can reuse the
-// same shape (callers.json/callees.json/impact.json all wrap this exact
-// field set, per RESEARCH's Code Examples).
+// Location is the row that search, callers, callees, impact and affected
+// return: a declaration and its place, with no source body.
 type Location struct {
 	Name      string `json:"name"`
 	Kind      string `json:"kind"`
