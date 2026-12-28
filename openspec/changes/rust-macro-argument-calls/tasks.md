@@ -26,7 +26,7 @@
 - [x] 4.2 Run the golden suite. It passes with no change to a golden file, because no Rust fixture holds a macro invocation. If a golden file differs, read each difference: it is a new call edge from a Rust function, method or file to a target that its source line calls inside macro arguments, or an edge of before that cites an earlier call in macro arguments. No call edge changes its target and none goes away. Verify with `mise exec -- task test:golden`. Covers: none
 - [ ] 4.3 Run `mise exec -- task corpora:measure` over the fetched corpora, read the difference, and commit `corpora/observations.json` and `docs/CORPUS-MEASUREMENT.md`. Only the call edges of pydantic change, because it is the one locked corpus with Rust files. Verify with `mise exec -- task corpora:drift` after the commit. Covers: none
 - [x] 4.4 Run `task indexer:revision` after the last edit of a file under `internal/indexer` or `internal/parser`, and commit the record. Verify with `mise exec -- task indexer:revision:drift`. Covers: none
-- [ ] 4.5 Run the whole suite and the linters. Verify with `mise exec -- task test lint`. Covers: none
+- [x] 4.5 Run the whole suite and the linters. Verify with `mise exec -- task test lint`. Covers: none
 - [x] 4.6 Add the changelog fragment: `task changie -- new --interactive=false -k Features -b "Rust calls inside macro arguments, such as assert_eq!(free(), 1), now get their call edges, and a call in a macro at the top level of a file has the file as its caller."` Verify with `git status --short .changes/unreleased`. Covers: none
 
 ## Workflow follow-up
