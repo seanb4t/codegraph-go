@@ -68,7 +68,7 @@ A path starts at the root of the crate for `crate`, at the scope for `self`, and
 
 The extractor reads inline modules up to a depth of 64 and skips a deeper block. `Parent` of tree-sitter walks down from the root, and the shared code calls it for each ancestor of a declaration, so the time grows with about the third power of the depth. In the prototype, which has no limit, 200 modules take 0.7 s, 400 take 5 s, and 800 do not end in 30 s. Java, C# and TypeScript have the same growth today (#609).
 
-Other limits keep the time and the memory in proportion to the size of a file, because a repository can hold a file that somebody wrote to exhaust an indexer. The lookup of a path calls itself for each name, and Go ends the process when a stack is full. So a path has at most 128 names, and one name follows at most 64 `use` declarations in a row. A number of names does not limit the memory, because one name can be as long as the file, and each node and each reference repeats the path of its module. So all paths of one file together have a budget of 16 times the largest file. A module whose declarations need more than the rest of it is skipped like one below the depth limit, and a name that needs more gets no edge. The glob lookups of one file have a budget for the number of globs that they read. The constants are in `scope.go`.
+Other limits keep the time and the memory in proportion to the size of a file, because a repository can hold a file that somebody wrote to exhaust an indexer. The lookup of a path calls itself for each name, and Go ends the process when a stack is full. So a path has at most 128 names, one name follows at most 64 `use` declarations in a row, and the names inside more than 128 `use` lists are not read. A number of names does not limit the memory, because one name can be as long as the file, and each node and each reference repeats the path of its module. So all paths of one file together have a budget of 16 times the largest file. A module whose declarations need more than the rest of it is skipped like one below the depth limit, and a name that needs more gets no edge. The lookups of one file have a budget for the number of globs and one for the number of `use` leaves that they read. The result of a lookup inside another one that ended early, at a cycle or at a limit, is not kept. So a name gives the same result whatever the code before it names. The constants are in `scope.go`.
 
 A name that an inline module does not know gets an alias that matches no declaration. So it never reaches a declaration of the file around the module. At the top level of a file, an unknown name stays a bare name, as today.
 
@@ -96,7 +96,7 @@ Alternatives:
 
 ### D5: A type of an inline module
 
-The type of a receiver, a field, a parameter or an `impl` block goes through the same lookup, in the type namespace. The struct fields and the ids of the types are kept for each scope, so two structs with one name in two modules stay apart. An `impl` block in one module for a type of another module of the file gives its methods to that type. The method holds the module that its `impl` block is in.
+The type of a receiver, a field, a parameter or an `impl` block goes through the same lookup, in the type namespace. The struct fields and the ids of the types are kept for each scope, so two structs with one name in two modules stay apart. An `impl` block in one module for a type of another module of the file gives its methods to that type. The method holds the module that its `impl` block is in. A type parameter of a function, an `impl` block or a struct hides a type of its name.
 
 ### D6: A macro at the top level of an inline module
 
@@ -123,7 +123,7 @@ Modules can glob each other in a circle. One lookup visits each module once, and
 
 A new function in `internal/query`, `KindLabel(kind, module)`, gives `function` or `function in tests`. Each place that prints the kind of a declaration in parentheses, or in the column Kind, calls it: the plain rows in `internal/cli`, the styled rows in `internal/cli/present`, the table in `render_results.go`, and the list of the other definitions in `render_markdown.go`. `Location` gets the field `Module` with the JSON key `module`, which is left out when it is empty. `nodeLocation` in `internal/query/traverse.go` sets it, and `search` calls `nodeLocation` instead of its own literal. The node JSON of `search --full --json` gets the same key.
 
-`node` prints `**Module:** tests` after the location line, in both forms of a definition. The styled form does the same.
+`node` prints `**Module:** tests` after the location line, in both forms of a definition. The styled form does the same. `node <name> --file` shows one definition. A definition outside every inline module comes first there, because a test function often has the name of the function that it tests. The module is the last key of the order of rows and definitions, so two modules on one line have a fixed order.
 
 The start of a row, the name, stays a name that the next command accepts. The brackets at the end of a row already hold the signature of an overload, so the module does not go there.
 

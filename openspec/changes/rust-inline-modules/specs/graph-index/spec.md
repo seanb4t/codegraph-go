@@ -164,7 +164,7 @@ WHEN a glob import names a module of the repository, a name that no declaration 
 
 ### Requirement: A declaration and a named import come before a glob name
 
-WHEN a module declares a name, or a named import or a name of the calling function gives it, a glob import SHALL NOT give another declaration for that name. This SHALL hold too when the named import goes to a crate outside the repository.
+WHEN a module declares a name, or a named import or a name of the calling function gives it, a glob import SHALL NOT give another declaration for that name. This SHALL hold too when the named import goes to a crate outside the repository. A function of an `extern` block is a declaration of its module, and a type parameter is a name of its function, `impl` block or struct.
 
 #### Scenario: A declaration of the file
 
@@ -175,6 +175,16 @@ WHEN a module declares a name, or a named import or a name of the calling functi
 
 - **WHEN** `src/util.rs` and `src/other.rs` each declare `pub fn helper() {}`, and `src/lib.rs` holds `use crate::util::*;`, `use crate::other::helper;` and `fn run() { helper(); }`
 - **THEN** `run` has one call edge, to the `helper` of `src/other.rs`
+
+#### Scenario: A function of an extern block
+
+- **WHEN** `src/util.rs` declares `pub fn helper() {}`, and `src/lib.rs` holds `use crate::util::*;`, `extern "C" { fn helper(); }` and `fn run() { helper(); }`
+- **THEN** `run` has no call edge
+
+#### Scenario: A type parameter
+
+- **WHEN** `src/regs.rs` declares `pub struct R;` with a method `go`, and `src/lib.rs` holds `use crate::regs::*;` and `fn run<R>(r: &R) { r.go(); }`
+- **THEN** `run` has no call edge
 
 #### Scenario: A named import from outside the repository
 

@@ -20,7 +20,7 @@ func bindGlobs(view symbols.View, r goextract.FileResult) (bound goextract.FileR
 		return r, nil
 	}
 	rs := newResolver(view, symbols.Hierarchy{})
-	b := globBinder{paths: make(map[string]string, len(r.GlobNames)), imports: maps.Clone(r.Imports)}
+	b := globBinder{paths: make(map[string]string, len(r.GlobNames)), imports: maps.Clone(r.Imports), types: make(map[string]string)}
 	for _, alias := range slices.Sorted(maps.Keys(r.GlobNames)) {
 		name := r.GlobNames[alias]
 		b.paths[alias] = rs.globPath(r, name)
@@ -91,6 +91,9 @@ type globBinder struct {
 	// imports is the import map of the file, with each module that a bound
 	// reference names.
 	imports map[string]string
+	// types maps each type that typ read to its result, so that all
+	// references with one type share the text.
+	types map[string]string
 }
 
 func (b globBinder) bind(ref *goextract.UnresolvedRef) {
@@ -116,10 +119,10 @@ func (b globBinder) bind(ref *goextract.UnresolvedRef) {
 		}
 		ref.PkgAlias, ref.Name = b.module(module), name
 	}
-	for i, typ := range ref.ArgTypes {
-		if bound := b.typ(typ); bound != typ {
-			ref.ArgTypes = slices.Clone(ref.ArgTypes)
-			ref.ArgTypes[i] = bound
+	if slices.ContainsFunc(ref.ArgTypes, func(typ string) bool { return b.typ(typ) != typ }) {
+		ref.ArgTypes = slices.Clone(ref.ArgTypes)
+		for i, typ := range ref.ArgTypes {
+			ref.ArgTypes[i] = b.typ(typ)
 		}
 	}
 }
@@ -139,9 +142,12 @@ func (b globBinder) typ(typ string) string {
 	if !ok {
 		return typ
 	}
-	path := b.paths[alias]
-	if path == "" {
-		return ""
+	bound, ok := b.types[typ]
+	if !ok {
+		if path := b.paths[alias]; path != "" {
+			bound = before + path + after
+		}
+		b.types[typ] = bound
 	}
-	return before + path + after
+	return bound
 }

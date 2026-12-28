@@ -170,13 +170,16 @@ func TestRustPathNames(t *testing.T) {
 // TestRustImportHops checks the longest chain of use declarations that a
 // name follows.
 func TestRustImportHops(t *testing.T) {
-	for hops, want := range map[int][]string{maxImportHops: {"a"}, maxImportHops + 1: nil} {
+	// near is a call of a name in the middle of the chain. It comes after the
+	// call past the limit.
+	const near = "fn g() { n2(); }\n"
+	for hops, want := range map[int][]string{maxImportHops: {"a", "a"}, maxImportHops + 1: {"a"}} {
 		var src strings.Builder
 		src.WriteString("use a::ok as n1;\n")
 		for i := 1; i < hops; i++ {
 			fmt.Fprintf(&src, "use n%d as n%d;\n", i, i+1)
 		}
-		fmt.Fprintf(&src, "fn f() { n%d(); }\n", hops)
+		fmt.Fprintf(&src, "fn f() { n%d(); }\n"+near, hops)
 		result, err := Extract(newTestParser(t), "mylib", "src/lib.rs", []byte(src.String()))
 		if err != nil || result.Err != nil {
 			t.Fatalf("Extract: %v, %v", err, result.Err)
@@ -283,6 +286,47 @@ func TestRustNameLimits(t *testing.T) {
 			src: "use a::ok;\nmod m { pub use super::m; }\nfn f() { ok(); " +
 				strings.Repeat("m::", parser.MaxSourceBytes/len("m::")-32) + "near(); }\n",
 			aliases: []string{"a", goextract.UnknownAlias("scoped_identifier")},
+		},
+		{
+			name: "a long path of a glob",
+			src: fill("use a::ok;\nuse "+strings.Repeat("z", parser.MaxSourceBytes/2)+"::*;\nfn f() { ok(); }\n", func(i int) string {
+				return fmt.Sprintf("fn g%d() { n%d(); }\n", i, i)
+			}),
+			aliases: []string{"a"},
+		},
+		{
+			name: "many imports of one name",
+			src: "use a::ok;\nuse b::{" + strings.Repeat("self,", parser.MaxSourceBytes/12) + "};\nfn f() { ok(); " +
+				strings.Repeat("b();", parser.MaxSourceBytes/12) + " }\n",
+			aliases: []string{"a"},
+		},
+		{
+			name: "many imports and calls of many names",
+			src: fill("use a::ok;\nuse b::{"+strings.Repeat("c,", parser.MaxSourceBytes/4)+"};\nfn f() { ok(); }\n", func(i int) string {
+				return fmt.Sprintf("fn g%d() { n%d(); }\n", i, i)
+			}),
+			aliases: []string{"a"},
+		},
+		{
+			name: "a chain of imports and calls of each name",
+			src: fill("use a::ok;\nuse a::x as n0;\nfn f() { ok(); }\n", func(i int) string {
+				return fmt.Sprintf("use n%d as n%d;\nfn g%d() { n%d(); }\n", i, i+1, i, i+1)
+			}),
+			aliases: []string{"a"},
+		},
+		{
+			// The lookup of each name reads the one before it twice.
+			name: "imports whose path names one import twice",
+			src: fill("use a::ok;\nfn f() { ok(); }\nmod m0 { pub use super::m0; }\nfn g() { m90(); }\n", func(i int) string {
+				return fmt.Sprintf("mod p%d { pub use super::m%d as q; pub use super::m%d as r; }\nuse p%d::q::r as m%d;\n", i, i, i, i, i+1)
+			}),
+			aliases: []string{"a"},
+		},
+		{
+			name: "lists inside lists",
+			src: "use a::ok;\nfn f() { ok(); }\nuse " + strings.Repeat("{", parser.MaxSourceBytes/3) + "b" +
+				strings.Repeat("}", parser.MaxSourceBytes/3) + ";\n",
+			aliases: []string{"a"},
 		},
 		{
 			name: "globs of many modules that declare one name",

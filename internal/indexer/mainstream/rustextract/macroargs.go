@@ -10,7 +10,7 @@ import (
 )
 
 // maxMacroDepth is the number of macro invocations that the extractor
-// follows from a function body, or from the top level of a file, into the
+// follows from a function body, or from the top level of a module, into the
 // arguments of each other.
 const maxMacroDepth = 8
 

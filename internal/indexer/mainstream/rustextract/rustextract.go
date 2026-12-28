@@ -249,9 +249,10 @@ func (ex *extractor) emitImpl(impl *tree_sitter.Node) {
 		return
 	}
 
-	// implID is "" for a type that the file does not declare.
+	// implID is "" for a type with no node in the file: one of another
+	// file, a union or a type alias.
 	implID := ""
-	if own := ex.implOwnType(typeNode); own.kind == itemPlace {
+	if own := ex.implOwnType(impl, typeNode); own.kind == itemPlace {
 		implID = own.scope.typeIDs[own.path]
 	}
 
@@ -279,17 +280,23 @@ func (ex *extractor) emitImpl(impl *tree_sitter.Node) {
 	}
 }
 
-// implOwnType returns the place of n, the type of an impl block, when it
-// is a type of the file, and the zero place for each other type:
-// `std::io::Error` is no type of a file that declares its own `Error`.
-func (ex *extractor) implOwnType(n *tree_sitter.Node) place {
+// implOwnType returns the place of n, the type of the impl block impl, when
+// it is a type of the file, and the zero place for each other type:
+// `std::io::Error` is no type of a file that declares its own `Error`, and
+// neither is a type parameter of the block.
+func (ex *extractor) implOwnType(impl, n *tree_sitter.Node) place {
 	if n.Kind() == "generic_type" {
 		n = n.ChildByFieldName("type")
 	}
 	if n == nil {
 		return place{}
 	}
-	switch p := ex.scope.find(pathNames(n, ex.src), typeNames, false); p.kind {
+	params, names := newBodyNames(nil), pathNames(n, ex.src)
+	params.addTypeParameters(impl, ex.src)
+	if len(names) == 1 && params.hasItem(names[0]) {
+		return place{}
+	}
+	switch p := ex.scope.find(names, typeNames, false); p.kind {
 	case itemPlace:
 		return p
 	case globPlace:
@@ -351,7 +358,7 @@ func rustTypeName(n *tree_sitter.Node, src []byte) (string, bool) {
 }
 
 // emitMethod emits the method decl of the type implType. implID is the
-// node of the type, or "" when the file does not declare it.
+// node of the type, or "" when the file has none.
 func (ex *extractor) emitMethod(implType, implID string, decl *tree_sitter.Node) {
 	nameNode := decl.ChildByFieldName("name")
 	if nameNode == nil {
@@ -363,8 +370,8 @@ func (ex *extractor) emitMethod(implType, implID string, decl *tree_sitter.Node)
 
 	ex.result.Nodes = append(ex.result.Nodes, goextract.ExtractedNode{Node: ex.buildFuncNode(goextract.KindMethod, id, name, qualifiedName, decl)})
 
-	// A method of a type that the file does not declare has no contains
-	// edge. The bare name of its type names nothing in another file.
+	// A method of a type with no node in the file has no contains edge. The
+	// bare name of its type names nothing in another file.
 	if implID != "" {
 		ex.result.IntraEdges = append(ex.result.IntraEdges, goextract.IntraEdge{Edge: &schema.Edge{
 			Source: implID, Target: id, Kind: "contains", Provenance: "ast",
@@ -447,6 +454,10 @@ func (ex *extractor) buildFuncNode(kind, id, name, qualifiedName string, decl *t
 func (ex *extractor) collectBody(fromID string, decl, body *tree_sitter.Node) {
 	ex.body = newBodyNames(nil)
 	ex.body.add(decl, ex.src)
+	if around := decl.Parent(); around != nil && around.Parent() != nil {
+		// The impl block of a method. A module has no type parameters.
+		ex.body.addTypeParameters(around.Parent(), ex.src)
+	}
 	ex.env = ex.bodyEnv(decl)
 	ex.readCalls(fromID, body)
 	ex.env, ex.body = nil, nil

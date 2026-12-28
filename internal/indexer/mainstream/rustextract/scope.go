@@ -29,6 +29,9 @@ const (
 	// maxGlobReads is the number of times that the lookups of one file read
 	// a glob import.
 	maxGlobReads = 1 << 23
+	// maxLeafReads is the number of times that the lookups of one file read
+	// a leaf of a use declaration.
+	maxLeafReads = 1 << 21
 	// maxPathText is the length of all paths of one file together. Each
 	// declaration of a module and each use of a name repeats a path, and
 	// one name can be as long as the file. A module whose declarations
@@ -73,24 +76,30 @@ type scope struct {
 
 	// leaves are the leaves of the use declarations of the module, and
 	// imported maps a local name to its leaves. A `self` in a list comes
-	// first there, because it gives a module.
+	// first there, because it gives a module. Of the leaves that name skips
+	// for one reason, only the first is there.
 	leaves   []useLeaf
 	imported map[string][]int
-	// places holds the place that a leaf gives in each namespace, and open
-	// the imported names whose lookup has not ended. globs holds the place
-	// that the globs of the module give a name, and ownGlobs the one from
-	// the modules of this file alone (ownGlobbed).
+	// globLeaves holds the leaves that are globs.
+	globLeaves []globLeaf
+	// places holds the place that a leaf gives in each namespace. open holds
+	// the imported names, and reading the leaves, whose lookup has not
+	// ended. globs holds the place that the globs of the module give a name,
+	// and ownGlobs the one from the modules of this file alone (ownGlobbed).
 	places          map[leafKey]place
 	open            map[nameKey]bool
+	reading         map[leafKey]bool
 	globs, ownGlobs map[nameKey]place
-	// hops is the number of leaves whose lookup has not ended, globReads
-	// the number of globs that the lookups read, and pathText the length of
-	// the paths that they made. Only the scope of the file counts them, for
-	// all its modules.
-	hops, globReads, pathText int
+	// hops is the number of leaves whose lookup has not ended, leafReads and
+	// globReads the numbers of leaves and globs that the lookups read, and
+	// pathText the length of the paths of the declarations and of the
+	// lookups. cuts counts the lookups that ended early, at a lookup that
+	// had not ended or at maxImportHops (final). Only the scope of the file
+	// counts them, for all its modules.
+	hops, leafReads, globReads, pathText, cuts int
 
-	// typeIDs maps each type to the node of its first declaration, and
-	// fields each struct to the environment of its fields.
+	// typeIDs maps each struct, enum and trait to the node of its first
+	// declaration, and fields each struct to the environment of its fields.
 	typeIDs map[string]string
 	fields  map[string]*goextract.TypeEnv
 }
@@ -101,9 +110,17 @@ type namespace int
 const (
 	// typeNames holds the modules, the crates and the types.
 	typeNames namespace = iota
-	// valueNames holds the functions, the constants and the statics.
+	// valueNames holds the functions, the tuple structs, the constants and
+	// the statics.
 	valueNames
 )
+
+// globLeaf is a glob among the leaves of a scope. known marks one whose
+// first name the scope knows with no glob.
+type globLeaf struct {
+	leaf  int
+	known bool
+}
 
 type leafKey struct {
 	leaf int
@@ -142,9 +159,8 @@ const (
 	modulePlace
 	// itemPlace is a declaration of a module of the file.
 	itemPlace
-	// pathPlace is a path to another file. With no "::", it is a name
-	// that the scope does not know: a crate, or in the file scope a name
-	// that no declaration of the file gives.
+	// pathPlace is a path to another file. With no "::", it is a crate or a
+	// name that the scope does not know.
 	pathPlace
 	// globPlace is a name that a glob of another file can give.
 	globPlace
@@ -180,15 +196,15 @@ func newScopes(key, relPath string, root *tree_sitter.Node, src []byte) []*scope
 		s.readUses(src)
 		for i := uint(0); i < s.node.NamedChildCount(); i++ {
 			decl := s.node.NamedChild(i)
+			if decl.Kind() == "foreign_mod_item" {
+				s.declareForeign(decl.ChildByFieldName("body"), src)
+				continue
+			}
 			name := decl.ChildByFieldName("name")
 			if name == nil {
 				continue
 			}
 			text := name.Utf8Text(src)
-			if rustVisibility(decl) == "public" {
-				s.public[nameKey{text, typeNames}] = true
-				s.public[nameKey{text, valueNames}] = true
-			}
 			body, module := decl.ChildByFieldName("body"), modulePath(text)
 			if decl.Kind() != "mod_item" || body == nil || depth == maxModuleDepth ||
 				!s.fits((len(s.path)+len("::")+len(module))*declarationsIn(body)) {
@@ -202,7 +218,13 @@ func newScopes(key, relPath string, root *tree_sitter.Node, src []byte) []*scope
 			if s.children[text] == nil {
 				s.children[text] = child
 			}
+			s.publish(decl, text, typeNames)
 			add(child, depth+1)
+		}
+		for i, l := range s.leaves {
+			if l.glob {
+				s.globLeaves = append(s.globLeaves, globLeaf{leaf: i, known: len(l.path) > 0 && s.knows(l.path[0])})
+			}
 		}
 	}
 	add(&scope{node: root, key: key, crate: crate, base: base, root: isRoot}, 0)
@@ -235,12 +257,46 @@ func (s *scope) fits(size int) bool {
 // readUses reads the use declarations of s.
 func (s *scope) readUses(src []byte) {
 	s.leaves = useLeaves(s.node, src)
-	s.imported, s.places, s.open = make(map[string][]int), make(map[leafKey]place), make(map[nameKey]bool)
+	s.imported, s.places = make(map[string][]int), make(map[leafKey]place)
+	s.open, s.reading = make(map[nameKey]bool), make(map[leafKey]bool)
 	for _, self := range []bool{true, false} {
 		for i, l := range s.leaves {
-			if l.self == self && l.local != "" && l.local != "_" {
+			if l.self != self || l.local == "" || l.local == "_" {
+				continue
+			}
+			if !slices.ContainsFunc(s.imported[l.local], func(first int) bool {
+				return s.leaves[first].self == self && s.leaves[first].startsWithLocal() == l.startsWithLocal()
+			}) {
 				s.imported[l.local] = append(s.imported[l.local], i)
 			}
+		}
+	}
+}
+
+// startsWithLocal reports whether the path of l starts with the name that l
+// gives, as in `use a` and `use a::a`.
+func (l useLeaf) startsWithLocal() bool {
+	return len(l.path) > 0 && l.path[0] == l.local
+}
+
+// publish notes that name, which decl gives in ns, has a visibility
+// modifier.
+func (s *scope) publish(decl *tree_sitter.Node, name string, ns namespace) {
+	if rustVisibility(decl) == "public" {
+		s.public[nameKey{name: name, ns: ns}] = true
+	}
+}
+
+// declareForeign adds the declarations of body, the body of an extern block
+// or nil. They have no node, and they hide a name that a glob gives.
+func (s *scope) declareForeign(body *tree_sitter.Node, src []byte) {
+	if body == nil {
+		return
+	}
+	for i := range body.NamedChildCount() {
+		decl := body.NamedChild(i)
+		if name := decl.ChildByFieldName("name"); name != nil {
+			s.declare(decl, name.Utf8Text(src), src)
 		}
 	}
 }
@@ -252,6 +308,7 @@ func (s *scope) declare(decl *tree_sitter.Node, name string, src []byte) {
 		if _, ok := s.modules[name]; !ok {
 			s.modules[name] = path
 		}
+		s.publish(decl, name, typeNames)
 	}
 	switch decl.Kind() {
 	case "mod_item":
@@ -260,15 +317,19 @@ func (s *scope) declare(decl *tree_sitter.Node, name string, src []byte) {
 			return
 		}
 		module(name, joinRustPath(s.base, name))
-	case "function_item", "const_item", "static_item":
+	case "function_item", "function_signature_item", "const_item", "static_item":
 		s.values[name] = true
+		s.publish(decl, name, valueNames)
 	case "struct_item":
 		s.types[name] = true
+		s.publish(decl, name, typeNames)
 		if body := decl.ChildByFieldName("body"); body != nil && body.Kind() == "ordered_field_declaration_list" {
 			s.values[name] = true
+			s.publish(decl, name, valueNames)
 		}
 	case "enum_item", "union_item", "trait_item", "type_item":
 		s.types[name] = true
+		s.publish(decl, name, typeNames)
 	case "extern_crate_declaration":
 		local := name
 		if alias := decl.ChildByFieldName("alias"); alias != nil {
@@ -297,6 +358,9 @@ func (s *scope) file() *scope {
 func (s *scope) find(names []string, ns namespace, inUse bool) place {
 	if len(names) == 0 || len(names) > maxPathNames {
 		return place{kind: blockedPlace}
+	}
+	if len(names) > 1 && names[0] == "self" && names[1] == "super" {
+		names = names[1:]
 	}
 	file, rest := s.file(), names[1:]
 	switch names[0] {
@@ -445,13 +509,14 @@ func (s *scope) name(name string, ns namespace, inUse bool) place {
 	}
 	key := nameKey{name: name, ns: ns}
 	if s.open[key] {
+		s.file().cuts++
 		return place{}
 	}
 	s.open[key] = true
 	defer delete(s.open, key)
 	for _, i := range s.imported[name] {
 		l := s.leaves[i]
-		if l.self && ns == valueNames || inUse && len(l.path) > 0 && l.path[0] == name {
+		if l.self && ns == valueNames || inUse && l.startsWithLocal() {
 			continue
 		}
 		return s.leafPlace(i, ns)
@@ -459,22 +524,48 @@ func (s *scope) name(name string, ns namespace, inUse bool) place {
 	return place{}
 }
 
+// final reports whether a lookup that started at cuts can be kept. A lookup
+// inside another one that ended early can have another result on its own,
+// so it is not kept: the place of a name does not depend on the names that
+// the code uses before it.
+func (s *scope) final(cuts int) bool {
+	file := s.file()
+	return file.hops == 0 || file.cuts == cuts
+}
+
 // leafPlace returns the place that leaf i of s gives in ns, and for a glob
-// the module that it names.
+// the module that it names, with a path that modulePath gives. A glob that
+// leads back to itself gives the zero place, and a leaf past one of the
+// limits (maxImportHops, maxLeafReads) a blockedPlace.
 func (s *scope) leafPlace(i int, ns namespace) place {
 	key := leafKey{leaf: i, ns: ns}
 	if p, ok := s.places[key]; ok {
 		return p
 	}
-	file, p := s.file(), place{kind: blockedPlace}
-	if file.hops < maxImportHops {
-		// A glob can lead back to itself. It gives nothing then.
-		s.places[key] = p
-		file.hops++
-		p = s.find(s.leaves[i].path, ns, true)
-		file.hops--
+	file := s.file()
+	if file.leafReads++; file.leafReads > maxLeafReads {
+		return place{kind: blockedPlace}
 	}
-	s.places[key] = p
+	if file.hops == maxImportHops {
+		file.cuts++
+		return place{kind: blockedPlace}
+	}
+	if s.reading[key] {
+		file.cuts++
+		return place{}
+	}
+	s.reading[key] = true
+	file.hops++
+	cuts := file.cuts
+	p := s.find(s.leaves[i].path, ns, true)
+	file.hops--
+	delete(s.reading, key)
+	if s.leaves[i].glob && p.kind == pathPlace {
+		p.path = modulePath(p.path)
+	}
+	if s.final(cuts) {
+		s.places[key] = p
+	}
 	return p
 }
 
@@ -519,12 +610,8 @@ func (s *scope) globbed(name string, ns namespace) place {
 	if p, ok := s.globs[key]; ok {
 		return p
 	}
-	own, modules, ok := s.readGlobs(name, ns, func(*scope, useLeaf) bool { return true })
-	size := 0
-	for _, module := range modules {
-		size += len(module) + len("::") + len(name)
-	}
-	ok = ok && s.fits(size)
+	cuts := s.file().cuts
+	own, modules, ok := s.readGlobs(name, ns, false)
 	ownText := ""
 	if ok && len(own) == 1 && len(modules) > 0 {
 		ownText, ok = s.textOf(own[0])
@@ -548,22 +635,21 @@ func (s *scope) globbed(name string, ns namespace) place {
 			})
 		}
 	}
-	s.globs[key] = p
+	if s.final(cuts) {
+		s.globs[key] = p
+	}
 	return p
 }
 
 // ownGlobbed is globbed for a name in a path that leads to a module. It
-// takes a declaration of a module of this file only. It reads only the
-// globs whose first name needs no other glob, so that the lookup of the
-// path of one glob does not go through every other one.
+// takes a declaration of a module of this file only.
 func (s *scope) ownGlobbed(name string, ns namespace) place {
 	key := nameKey{name: name, ns: ns}
 	if p, ok := s.ownGlobs[key]; ok {
 		return p
 	}
-	own, _, ok := s.readGlobs(name, ns, func(around *scope, l useLeaf) bool {
-		return len(l.path) > 0 && around.knows(l.path[0])
-	})
+	cuts := s.file().cuts
+	own, _, ok := s.readGlobs(name, ns, true)
 	var p place
 	switch {
 	case !ok, len(own) > 1:
@@ -571,7 +657,9 @@ func (s *scope) ownGlobbed(name string, ns namespace) place {
 	case len(own) == 1:
 		p = own[0]
 	}
-	s.ownGlobs[key] = p
+	if s.final(cuts) {
+		s.ownGlobs[key] = p
+	}
 	return p
 }
 
@@ -582,33 +670,42 @@ func (s *scope) knows(name string) bool {
 	return name == "" || !isType(name) || isModule || s.types[name] || s.children[name] != nil || len(s.imported[name]) > 0
 }
 
-// readGlobs reads the globs of s that want accepts, and those of each
-// module of this file that they name and that does not give name. own holds
-// the declarations and the imports that these modules give for name, and
-// modules the paths of the modules of other files. The read ends at the
-// second declaration. ok is false when the file has no reads left
-// (maxGlobReads).
-func (s *scope) readGlobs(name string, ns namespace, want func(around *scope, l useLeaf) bool) (own []place, modules []string, ok bool) {
+// readGlobs reads the globs of s, and those of each module of this file
+// that they name and that does not give name. own holds the declarations
+// and the imports that these modules give for name, and modules the paths
+// of the modules of other files. The read ends at the second declaration.
+// ok is false past one of the limits: a glob that has no place can give any
+// name.
+//
+// With ownOnly, modules is empty. The read then takes only the globs whose
+// first name needs no other glob, so that the lookup of the path of one
+// glob does not go through every other one.
+func (s *scope) readGlobs(name string, ns namespace, ownOnly bool) (own []place, modules []string, ok bool) {
 	queue, seen := []*scope{s}, map[*scope]bool{s: true}
 	seenPaths := map[string]bool{}
 	file := s.file()
 	for next := 0; next < len(queue); next++ {
 		around := queue[next]
-		for i, l := range around.leaves {
-			if !l.glob {
-				continue
-			}
+		for _, l := range around.globLeaves {
 			if file.globReads++; file.globReads > maxGlobReads {
 				return own, modules, false
 			}
-			if !want(around, l) {
+			if ownOnly && !l.known {
 				continue
 			}
-			switch g := around.leafPlace(i, typeNames); g.kind {
+			switch g := around.leafPlace(l.leaf, typeNames); g.kind {
+			case blockedPlace:
+				return own, modules, false
 			case pathPlace:
-				if module := modulePath(g.path); !seenPaths[module] {
-					seenPaths[module] = true
-					modules = append(modules, module)
+				if ownOnly {
+					continue
+				}
+				if !s.fits(len(g.path) + len("::") + len(name)) {
+					return own, modules, false
+				}
+				if !seenPaths[g.path] {
+					seenPaths[g.path] = true
+					modules = append(modules, g.path)
 				}
 			case modulePlace:
 				if seen[g.scope] {
@@ -618,7 +715,8 @@ func (s *scope) readGlobs(name string, ns namespace, want func(around *scope, l 
 				p, hidden := g.scope.seenFrom(s, name, ns)
 				switch {
 				case hidden:
-				case p.kind == noPlace:
+				case p.kind == noPlace, ns == valueNames && p.unknown():
+					// A path of one name is a crate, which is no value.
 					queue = append(queue, g.scope)
 				case !slices.Contains(own, p):
 					if own = append(own, p); len(own) > 1 {
@@ -728,7 +826,8 @@ func (ex *extractor) isGlobAlias(path string) bool {
 	return ok
 }
 
-// unknown reports whether p is one name that no scope knows.
+// unknown reports whether p is a path of one name: a crate, or a name that
+// the scope does not know.
 func (p place) unknown() bool {
 	return p.kind == pathPlace && !strings.Contains(p.path, "::")
 }

@@ -55,6 +55,16 @@ func TestRustModuleSyncEquivalence(t *testing.T) {
 			util: "pub mod inner { #[cfg(unix)] pub fn f(a: u8) {} }\n", lib: "mod util;\nfn run() { crate::util::inner::f(1); }\n",
 		}), []syncStep{edit(util, "pub mod inner { #[cfg(unix)] pub fn f(a: u8) {}\n#[cfg(windows)] pub fn f(a: u16) {} }\n")},
 			hasEdges(goextract.RefKindCalls, map[string][]string{run: {"src/util.rs:inner::f"}})},
+		{"a type gets a supertype through a glob", inLib(map[string]string{
+			util: "pub trait Area {}\nimpl Area { pub fn x(&self) {} }\n", other: "use crate::util::*;\npub struct Sq;\n",
+			lib: "mod util;\nmod other;\nuse crate::other::Sq;\nfn run(s: &Sq) { s.x(); }\n",
+		}), []syncStep{edit(other, "use crate::util::*;\npub struct Sq;\nimpl Area for Sq {}\n")},
+			hasEdges(goextract.RefKindCalls, map[string][]string{run: {"src/util.rs:Area.x"}})},
+		{"a type gets a supertype of an inline module", inLib(map[string]string{
+			util: "pub mod inner { pub trait Area {} impl Area { pub fn x(&self) {} } }\npub struct Sq;\n",
+			lib:  "mod util;\nuse crate::util::Sq;\nfn run(s: &Sq) { s.x(); }\n",
+		}), []syncStep{edit(util, "pub mod inner { pub trait Area {} impl Area { pub fn x(&self) {} } }\npub struct Sq;\nimpl inner::Area for Sq {}\n")},
+			hasEdges(goextract.RefKindCalls, map[string][]string{run: {"src/util.rs:inner::Area.x"}})},
 		{"a second glob gives a trait", inLib(map[string]string{
 			util: "pub trait Area {}\n", other: "\n", lib: both + "struct Sq;\nimpl Area for Sq {}\n",
 		}), []syncStep{edit(other, "pub trait Area {}\n")}, hasEdges("implements", none)},
@@ -68,13 +78,13 @@ func TestRustModuleSyncEquivalence(t *testing.T) {
 // that three callers glob, from each state of the pair. After each step, the store must be the store of
 // a fresh index, and it must hold no alias of a glob name.
 func TestRustGlobSyncSteps(t *testing.T) {
-	const private = "fn f() {}\nstruct T;\nimpl T { fn go(&self) {} }\ntrait Area {}\n"
+	const private = "fn f(t: &T) {}\nstruct T;\nimpl T { fn go(&self) {} }\ntrait Area {}\n"
 	public := strings.NewReplacer("fn ", "pub fn ", "struct ", "pub struct ", "trait ", "pub trait ").Replace(private)
 	// states holds the text of a module, or "" for no file.
 	states := []string{"", "\n", private, public, "pub mod inner {\n" + public + "}\n"}
 	const globs = "use crate::a::*;\nuse crate::b::*;\n"
 	caller := func(globs string) string {
-		return globs + "struct H { t: T }\nfn run(t: &T, h: &H) { f(); t.go(); h.t.go(); }\nstruct Sq;\nimpl Area for Sq {}\n"
+		return globs + "struct H { t: T }\nfn run(t: &T, h: &H) { f(t); t.go(); h.t.go(); }\nstruct Sq;\nimpl Area for Sq {}\n"
 	}
 	files := inLib(map[string]string{
 		"src/lib.rs":     "mod a;\nmod b;\n" + caller(globs) + "mod inner {\n" + caller(globs) + "}\n",
@@ -128,7 +138,7 @@ func TestRustGlobSyncSteps(t *testing.T) {
 			_, storeDir := index(t, p)
 			pairs = append(pairs, p)
 			fresh[p] = storetest.ExportNormalized(t, storeDir, true)
-			if bytes.Contains(fresh[p], []byte("glob:")) {
+			if bytes.Contains(fresh[p], []byte("glob#")) {
 				t.Errorf("the store of the state %v holds the alias of a glob name", p)
 			}
 			g := readGraph(t, storeDir)

@@ -44,7 +44,8 @@ func useLeaves(root *tree_sitter.Node, src []byte) []useLeaf {
 }
 
 // leavesOf returns the leaves of one use declaration, which can hold
-// lists inside lists.
+// lists inside lists. It leaves out what is inside more than maxPathNames
+// lists.
 func leavesOf(decl *tree_sitter.Node, src []byte) []useLeaf {
 	arg := decl.ChildByFieldName("argument")
 	if arg == nil {
@@ -59,8 +60,12 @@ func leavesOf(decl *tree_sitter.Node, src []byte) []useLeaf {
 		l.line, l.col = int32(pos.Row)+1, int32(pos.Column)
 		out = append(out, l)
 	}
-	var walk func(written string, prefix []string, n *tree_sitter.Node)
-	walk = func(written string, prefix []string, n *tree_sitter.Node) {
+	// lists is the number of lists around n.
+	var walk func(written string, prefix []string, n *tree_sitter.Node, lists int)
+	walk = func(written string, prefix []string, n *tree_sitter.Node, lists int) {
+		if lists > maxPathNames {
+			return
+		}
 		// under returns the path of c below the lists around it.
 		under := func(c *tree_sitter.Node) useLeaf {
 			text := c.Utf8Text(src)
@@ -97,7 +102,7 @@ func leavesOf(decl *tree_sitter.Node, src []byte) []useLeaf {
 			add(l)
 		case "use_list":
 			for i := uint(0); i < n.NamedChildCount(); i++ {
-				walk(written, prefix, n.NamedChild(i))
+				walk(written, prefix, n.NamedChild(i), lists+1)
 			}
 		case "scoped_use_list":
 			if p := n.ChildByFieldName("path"); p != nil {
@@ -108,11 +113,11 @@ func leavesOf(decl *tree_sitter.Node, src []byte) []useLeaf {
 				written, prefix = "::", []string{""}
 			}
 			if list := n.ChildByFieldName("list"); list != nil {
-				walk(written, prefix, list)
+				walk(written, prefix, list, lists)
 			}
 		}
 	}
-	walk("", nil, arg)
+	walk("", nil, arg, 0)
 	return out
 }
 
@@ -190,14 +195,15 @@ func rootPaths(key, relPath string) (crate, base string, root bool) {
 // nil bodyNames holds no name.
 type bodyNames struct {
 	// parent holds the names around the arguments of a macro. It is nil
-	// for a function body, and for a macro at the top level of a file.
+	// for a function body, and for a macro at the top level of a module.
 	parent *bodyNames
 	// values are the names that a pattern binds, and the names of nested
 	// functions. They hide an imported function, and no module. A function
-	// that the file declares stays the target of its name.
+	// that the module under extraction declares stays the target of its name.
 	values map[string]bool
-	// items are the names of the imports, the types and the modules of the
-	// body. They hide both slots.
+	// items are the names of the imports, the types, the modules and the type
+	// parameters of the body. They hide a name of the module in both
+	// namespaces.
 	items map[string]bool
 }
 
@@ -227,6 +233,13 @@ func (b *bodyNames) hasItem(name string) bool {
 	return false
 }
 
+// addTypeParameters adds the names of the type parameters of decl.
+func (b *bodyNames) addTypeParameters(decl *tree_sitter.Node, src []byte) {
+	if params := decl.ChildByFieldName("type_parameters"); params != nil {
+		b.add(params, src)
+	}
+}
+
 // add adds the names that the code at root and below it gives. The
 // parameters of a function count, and so do the names of nested functions
 // and closures. The name of a function item that is root itself does not.
@@ -250,7 +263,7 @@ func (b *bodyNames) add(root *tree_sitter.Node, src []byte) {
 			if name := n.ChildByFieldName("name"); name != nil && n.Id() != root.Id() {
 				b.values[name.Utf8Text(src)] = true
 			}
-		case "struct_item", "enum_item", "union_item", "trait_item", "type_item", "mod_item":
+		case "struct_item", "enum_item", "union_item", "trait_item", "type_item", "mod_item", "type_parameter", "const_parameter":
 			if name := n.ChildByFieldName("name"); name != nil {
 				b.items[name.Utf8Text(src)] = true
 			}

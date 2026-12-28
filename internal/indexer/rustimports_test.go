@@ -377,7 +377,8 @@ func TestRustManifestCrates(t *testing.T) {
 	})
 }
 
-// TestRustImportsNotFollowed checks the forms that give no edge. In each
+// TestRustImportsNotFollowed checks the forms that give no edge to the
+// declaration of another file. In each
 // case a second function shows that a form that the indexer follows does
 // give the edge.
 func TestRustImportsNotFollowed(t *testing.T) {

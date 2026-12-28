@@ -551,9 +551,9 @@ func syncIncremental(repoRoot, storeDir string, opts Options, start time.Time) (
 		return slices.Compact(out), nil
 	}
 
-	// A file whose reference did not resolve when it was last indexed is
-	// re-extracted when this sync adds a symbol it names, so the
-	// reference resolves now. Its owned edges are pruned like a
+	// A file that waits on a name is re-extracted when this sync adds the
+	// name, and for Rust also when it removes a declaration of the name or
+	// changes its visibility. Its owned edges are pruned like a
 	// dependent's, before any edge below is staged.
 	addedNames, err := newNames(r0, results)
 	if err != nil {
@@ -1309,7 +1309,8 @@ const anyRustModule = "\x00rust"
 // goneRustNames adds to names each function and type of a Rust file that
 // this sync removes: the ids of gone that results do not declare again. A
 // name that two glob imports gave has one declaration after that, and the
-// file that waits on the name has no edge to the one that went away.
+// file that waits on the name has no edge to the one that went away. The
+// index of a file can name a node that r0 does not hold.
 func goneRustNames(r0 graphstore.Reader, gone map[string]struct{}, results []goextract.FileResult, names map[unresolvedKey]struct{}) error {
 	kept := make(map[string]bool)
 	for _, r := range results {
@@ -1322,6 +1323,9 @@ func goneRustNames(r0 graphstore.Reader, gone map[string]struct{}, results []goe
 			continue
 		}
 		n, err := r0.GetNode(id)
+		if errors.Is(err, graphstore.ErrNotFound) {
+			continue
+		}
 		if err != nil {
 			return err
 		}
@@ -1338,10 +1342,9 @@ func goneRustNames(r0 graphstore.Reader, gone map[string]struct{}, results []goe
 // or exports, the declarations of a JavaScript file that loses its last
 // export, and under resolve.IncludeModule the path of each C or C++ file
 // it adds. A Rust declaration counts when its visibility changes in either
-// direction, because one that other files no longer see can leave a glob
-// name with one declaration. A new Rust method is there under
-// anyRustModule too, because its impl block can be in another module than
-// its type, which is the module that a call waits on.
+// direction: without it, a glob name can have one declaration. A new Rust
+// method is there under anyRustModule too, because its impl block can be in
+// another module than its type, which is the module that a call waits on.
 func newNames(r0 graphstore.Reader, results []goextract.FileResult) (map[unresolvedKey]struct{}, error) {
 	names := make(map[unresolvedKey]struct{})
 	for _, r := range results {

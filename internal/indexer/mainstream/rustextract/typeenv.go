@@ -26,7 +26,7 @@ func (ex *extractor) enclosingImplType(decl *tree_sitter.Node) string {
 			if !ok || !inModule && ex.body.hasItem(name) {
 				return ""
 			}
-			return ex.text(ex.implOwnType(t))
+			return ex.text(ex.implOwnType(p, t))
 		}
 		if p.Kind() == "function_item" {
 			return ""
@@ -43,6 +43,9 @@ func (ex *extractor) structFieldsOf(structItem *tree_sitter.Node) *goextract.Typ
 	if body == nil {
 		return env
 	}
+	ex.body = newBodyNames(nil)
+	defer func() { ex.body = nil }()
+	ex.body.addTypeParameters(structItem, ex.src)
 	if body.Kind() == "ordered_field_declaration_list" {
 		index := 0
 		goextract.ForEachChild(body, func(c *tree_sitter.Node, field string) {

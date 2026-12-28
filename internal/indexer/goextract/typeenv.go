@@ -328,17 +328,18 @@ func UnknownAlias(kind string) string {
 
 // OwnModule starts the module path of a declaration in an inline module of
 // the file that a reference is in: the declaration f of the module a::b is
-// `self::a::b::f`. Pass 2 looks for it in that file only. No other path
-// starts with it, because pass 1 replaces the `self` of a source path.
+// `self::a::b::f`. Pass 2 looks for it in that file only. A
+// return type keeps its path as written and can start with it too.
 const OwnModule = "self::"
 
-// globPrefix starts each alias of FileResult.GlobNames.
-const globPrefix = "<glob:"
+// globPrefix starts each alias of FileResult.GlobNames. A receiver type can
+// hold the type arguments as written, and "#" follows no name there but in
+// the arguments of a macro: `Wrap<glob::Pattern>` holds no alias.
+const globPrefix = "<glob#"
 
 // GlobAlias is the alias of entry n of FileResult.GlobNames. It stands for
 // the path of the name in the alias, the receiver type and the argument
-// types of a reference, and pass 2 puts a path in its place. No path holds
-// it, as with UnknownAlias.
+// types of a reference, and pass 2 puts a path in its place.
 func GlobAlias(n int) string {
 	return globPrefix + strconv.Itoa(n) + ">"
 }

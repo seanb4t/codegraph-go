@@ -54,7 +54,7 @@ type hierarchy struct {
 // NewHierarchy reads the supertype and ownership edges of typeEdges and
 // of the view's stored edges, then declares the overload set of every
 // overloaded name in view: the members of each type and the functions of
-// each file. A set exists even when no call is ambiguous (D14).
+// each module of a file. A set exists even when no call is ambiguous (D14).
 func NewHierarchy(view View, typeEdges []*schema.Edge) Hierarchy {
 	h := &hierarchy{
 		view:           view,
@@ -354,7 +354,8 @@ func (h Hierarchy) Set(id string) (*OverloadSet, bool) {
 // the set of their name under their shared owner. It makes no set
 // itself, so a call never creates a set that a fresh index would not
 // hold. It returns nil when the candidates have no shared owner, when
-// one of them is nested, or when no set exists for them.
+// one of them is nested, when they are functions of different modules of
+// the file, or when no set exists for them.
 func (h Hierarchy) SetFor(cands []Candidate) *OverloadSet {
 	owner, ok := h.h.groupOwner(cands)
 	if !ok {

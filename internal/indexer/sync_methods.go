@@ -3,6 +3,7 @@ package indexer
 import (
 	"maps"
 	"slices"
+	"strings"
 
 	"github.com/seanb4t/codegraph-go/internal/bfs"
 	"github.com/seanb4t/codegraph-go/internal/indexer/goextract"
@@ -299,14 +300,16 @@ func (t *classTable) addMembers(idx *storeIndex, r *goextract.FileResult) {
 		}
 	}
 	for _, ref := range r.Unresolved {
-		key := unresolvedKey{r.ImportPath, ref.Name}
-		if ref.PkgAlias != "" {
-			key.moduleKey = r.Imports[ref.PkgAlias]
-		}
 		switch ref.Kind {
 		case goextract.RefKindEmbeds:
-			t.class(ref.FromID).supers[key] = true
+			for _, key := range superKeys(r, ref) {
+				t.class(ref.FromID).supers[key] = true
+			}
 		case goextract.RefKindContains:
+			key := unresolvedKey{r.ImportPath, ref.Name}
+			if ref.PkgAlias != "" {
+				key.moduleKey = r.Imports[ref.PkgAlias]
+			}
 			for _, ids := range [][]string{idx.classes[key], t.classes[key]} {
 				for _, id := range ids {
 					own(id, ref.FromID)
@@ -314,6 +317,41 @@ func (t *classTable) addMembers(idx *storeIndex, r *goextract.FileResult) {
 			}
 		}
 	}
+}
+
+// superKeys returns the keys that the supertype ref of the file r can have.
+// A name of a glob import has one for each path that can give it.
+func superKeys(r *goextract.FileResult, ref goextract.UnresolvedRef) []unresolvedKey {
+	if ref.PkgAlias == "" {
+		return []unresolvedKey{{r.ImportPath, ref.Name}}
+	}
+	glob, ok := r.GlobNames[ref.PkgAlias]
+	if !ok {
+		return []unresolvedKey{{ownModuleKey(r, r.Imports[ref.PkgAlias]), ref.Name}}
+	}
+	keys := []unresolvedKey{pathKey(r, glob.Else)}
+	for _, p := range glob.Paths {
+		keys = append(keys, pathKey(r, p.Path))
+	}
+	return keys
+}
+
+// pathKey returns the key of path, a path of pass 1 in r.
+func pathKey(r *goextract.FileResult, path string) unresolvedKey {
+	module, name, ok := strings.CutLast(path, "::")
+	if !ok {
+		return unresolvedKey{r.ImportPath, path}
+	}
+	return unresolvedKey{ownModuleKey(r, module), name}
+}
+
+// ownModuleKey returns the module key of module, which can be an inline
+// module of the file r (goextract.OwnModule).
+func ownModuleKey(r *goextract.FileResult, module string) string {
+	if own, ok := strings.CutPrefix(module, goextract.OwnModule); ok {
+		return r.ImportPath + "::" + own
+	}
+	return module
 }
 
 func (t *classTable) class(id string) *classFacts {
