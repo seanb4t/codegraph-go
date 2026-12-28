@@ -101,6 +101,16 @@ func (s *SkippedSources) Summary() string {
 		formatNumber(s.SourceFiles), pluralize(int(s.SourceFiles), "file"), strings.Join(reasons, ", "))
 }
 
+// testNote is the note of Affected about the skipped test files. It is empty
+// when there is none, and when the store does not record them.
+func (s *SkippedSources) testNote() string {
+	if s == nil || s.TestFiles == 0 {
+		return ""
+	}
+	return fmt.Sprintf("the index skipped %s test %s, so a test can be missing; see codegraph status --skipped",
+		formatNumber(s.TestFiles), pluralize(int(s.TestFiles), "file"))
+}
+
 // Text says why the index left the file out.
 func (f SkippedFile) Text() string {
 	switch f.Reason {

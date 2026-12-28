@@ -62,11 +62,15 @@ at a Go test file, so a test behind a helper in that file is not listed.
 In the other languages it goes on. The names of each language are in
 https://github.com/seanb4t/codegraph-go/blob/main/docs/LANGUAGE-CAPABILITY-MATRIX.md
 
-In every language but Go, a note in the output says why a test can be
-missing. --quiet prints only paths, so it prints no note. --json has the
-notes. In Go, a test in a function literal of a package variable, as
-Ginkgo has it, is not listed. A given file that the index does not hold
-gives no test, and a chain longer than --depth gives none.
+In every language but Go, a note in the output names a limit of the
+language that can hide a test. In every language, a note gives the number
+of test files that the index skipped, for a build constraint or for their
+size. codegraph status --skipped lists them. --quiet prints only paths, so
+it prints no note. --json has the notes.
+
+In Go, a test in a function literal of a package variable, as Ginkgo has
+it, is not listed. A given file that the index does not hold gives no
+test, and a chain longer than --depth gives none.
 
 A call through a value of an interface type is no call of a type that
 implements the interface. So a test that reaches a changed file only

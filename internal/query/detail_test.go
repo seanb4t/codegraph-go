@@ -425,20 +425,6 @@ func TestNodeErrorStringsAreUnchanged(t *testing.T) {
 	}
 }
 
-// zeroMetaFakeReader wraps traverseFakeReader with a GetMeta that returns
-// graphstore.ErrNotFound rather than traverseFakeReader's own "not
-// implemented" error — buildExploreResult's GetMeta call tolerates
-// ErrNotFound (a pre-upgrade/never-synced graph) but treats any other
-// error as fatal, so an explore-pipeline fixture needs this override
-// where a node-only fixture (newDetailFixtureEngine) never did.
-type zeroMetaFakeReader struct {
-	*traverseFakeReader
-}
-
-func (f *zeroMetaFakeReader) GetMeta() (*schema.Meta, error) {
-	return nil, graphstore.ErrNotFound
-}
-
 // TestExploreResultCarriesRenderInputsUnchanged pins D-01's "the view
 // model is the argument tuple RenderExplore already takes": a populated
 // ExploreDetail result, fed into RenderExplore in the exact argument order
@@ -590,7 +576,7 @@ func TestExploreResultZeroMatchModeCoversEveryBranch(t *testing.T) {
 		nodes := map[string]*schema.Node{
 			"tf1": {Id: "tf1", Name: "IsolatedFunc", Kind: "function", FilePath: "pkg/handler_test.go", StartLine: 1, EndLine: 1, Signature: "func IsolatedFunc()"},
 		}
-		e := NewWithRoot(&zeroMetaFakeReader{&traverseFakeReader{nodes: nodes}}, dir)
+		e := NewWithRoot(&traverseFakeReader{nodes: nodes}, dir)
 
 		// IsolatedFunc's only definition lives in a _test.go file with no
 		// edges to any other file. H15's hard exclusion drops it — it is
