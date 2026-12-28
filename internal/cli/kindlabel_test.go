@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -64,6 +65,8 @@ func TestKindLabelRows(t *testing.T) {
 	t.Run("search --full", func(t *testing.T) {
 		if got, want := run(t, "search", "backslash", "--full"), "backslash (function in tests) src/lib.rs:3\n"; !strings.HasPrefix(got, want) {
 			t.Errorf("plain:\n%s\nwant the first row %q", got, want)
+		} else if styled := run(t, "search", "backslash", "--full", "--color=always"); stripInstallSGR(styled) != got || styled == got {
+			t.Errorf("styled:\n%q\nwant the plain rows with colors:\n%q", styled, got)
 		}
 		if got, want := run(t, "search", "backslash", "--full", "--json"), `"qualifiedName":"backslash","module":"tests",`; !strings.Contains(got, want) {
 			t.Errorf("JSON:\n%s\nwant it to hold %s", got, want)
@@ -96,4 +99,22 @@ func TestKindLabelRows(t *testing.T) {
 			t.Errorf("styled rows without colors = %q, want the row %q", got, want)
 		}
 	})
+}
+
+// TestNodeFileOutsideModules checks that `node <name> --file` shows the
+// declaration outside every inline module. The ids have no known order, so
+// the tree has eight pairs.
+func TestNodeFileOutsideModules(t *testing.T) {
+	var top, tests strings.Builder
+	for i := range 8 {
+		fmt.Fprintf(&top, "fn f%d() {}\n", i)
+		fmt.Fprintf(&tests, "fn f%d() {}\n", i)
+	}
+	dir := initTree(t, map[string]string{"src/lib.rs": top.String() + "mod tests {\n" + tests.String() + "}\n"})
+	for i := range 8 {
+		out, _, err := execCmd("node", fmt.Sprintf("f%d", i), "--file", "src/lib.rs", "-p", dir)
+		if want := fmt.Sprintf("**Location:** src/lib.rs:%d\n", i+1); err != nil || !strings.Contains(out, want) {
+			t.Errorf("node f%d: %v\n%s\nwant it to hold %q", i, err, out, want)
+		}
+	}
 }

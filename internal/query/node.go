@@ -351,7 +351,15 @@ func (e *Engine) resolveNodeForDetail(symbol, file string) (*schema.Node, error)
 		return nil, notFoundf("query: symbol %q not found in file %q", symbol, file)
 	}
 
-	sort.Slice(candidates, func(i, j int) bool { return candidates[i].Id < candidates[j].Id })
+	// A declaration outside every inline module comes first, so a test
+	// function does not take the place of the function that it tests.
+	sort.Slice(candidates, func(i, j int) bool {
+		a, b := candidates[i], candidates[j]
+		if (a.Module == "") != (b.Module == "") {
+			return a.Module == ""
+		}
+		return a.Id < b.Id
+	})
 	return candidates[0], nil
 }
 

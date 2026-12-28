@@ -159,7 +159,10 @@ func sortDefinitions(nodes []*schema.Node) {
 		if a.Kind != b.Kind {
 			return a.Kind < b.Kind
 		}
-		return a.QualifiedName < b.QualifiedName
+		if a.QualifiedName != b.QualifiedName {
+			return a.QualifiedName < b.QualifiedName
+		}
+		return a.Module < b.Module
 	})
 }
 
