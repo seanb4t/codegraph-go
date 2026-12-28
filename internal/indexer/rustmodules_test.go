@@ -176,6 +176,9 @@ func TestRustInlineModuleNames(t *testing.T) {
 			map[string][]string{b: {"src/lib.rs:Q.go"}, "src/lib.rs:out": {"src/lib.rs:P.go"}}},
 		{"a method call on the result of a function", inOneFile(typeT + "\nmod inner { " + typeT + " fn make() -> T { T } fn b() { make().go(); } }\n"),
 			map[string][]string{b: {"src/lib.rs:inner::T.go", "src/lib.rs:inner::make"}}},
+		{"a method call on the result of a method with two copies", inOneFile("struct T; impl T { fn end(&self) {} }\nmod inner { struct T; impl T { fn end(&self) {} } struct S;\n" +
+			"impl S { #[cfg(unix)] fn make(a: u8) -> T { T }\n#[cfg(windows)] fn make(a: u16) -> T { T } } fn b() { S::make(other()).end(); } }\n"),
+			map[string][]string{b: {"src/lib.rs:inner::S.make", "src/lib.rs:inner::T.end"}}},
 		{"a function of the module with the name of a local", inOneFile("mod inner { fn helper() {} fn b() { let helper = |x: u8| x; helper(1); } }\n"),
 			map[string][]string{b: {"src/lib.rs:inner::helper"}}},
 		{"an impl block for a type of the module around", inOneFile(
@@ -197,6 +200,19 @@ func TestRustInlineModuleNames(t *testing.T) {
 			map[string][]string{"src/lib.rs:plain": {"src/lib.rs:T.go"}}},
 		{"a function in an inline module", inOneFile("mod inner { pub fn helper() {} }\nfn plain() { inner::helper(); }\nfn out() { helper(); }\n"),
 			map[string][]string{"src/lib.rs:plain": {"src/lib.rs:inner::helper"}}},
+	})
+
+	t.Run("the methods of a type in two other modules", func(t *testing.T) {
+		g := indexTree(t, inOneFile("mod a { pub struct T; }\nmod b { impl super::a::T { fn go(&self) {} } }\nmod c { impl super::a::T { fn go(&self, x: u8) {} } }\n"))
+		var sets []string
+		for _, n := range g.nodes {
+			if n.Kind == goextract.KindOverloadSet {
+				sets = append(sets, n.Module+"::"+n.QualifiedName)
+			}
+		}
+		if want := []string{"a::T.go"}; !slices.Equal(sets, want) {
+			t.Errorf("sets %q, want %q", sets, want)
+		}
 	})
 
 	t.Run("one function name in two inline modules", func(t *testing.T) {
@@ -347,6 +363,21 @@ func TestRustGlobOrder(t *testing.T) {
 			"src/util.rs": utilHelper,
 			"src/lib.rs":  "use std::io::*;\nfn run() { helper(); }\nfn ok() { crate::util::helper(); }\n",
 		}), map[string][]string{"src/lib.rs:ok": {helper}}},
+		{"a type of the file that the inline module does not see", inOneFile("struct Line;\nimpl Line { fn new() {} }\n" +
+			"mod a { use std::io::*; fn hidden() { Line::new(); } }\nmod b { use super::*; use std::io::*; fn seen() { Line::new(); } }\n"),
+			map[string][]string{"src/lib.rs:b::seen": {"src/lib.rs:Line.new"}}},
+		{"a type of the file beside a glob from outside the repository", inOneFile("struct Inner;\nimpl Inner { fn go(&self) {} }\nstruct Line { inner: Inner }\nimpl Line { fn width(&self) {} }\n" +
+			"mod tests { use super::*; use proptest::prelude::*; impl Line { fn extra(&self) { self.width(); } } fn t(l: &Line) { l.extra(); l.inner.go(); } }\n"),
+			map[string][]string{"src/lib.rs:tests::Line.extra": {"src/lib.rs:Line.width"}, "src/lib.rs:tests::t": {"src/lib.rs:Inner.go", "src/lib.rs:tests::Line.extra"}}},
+		{"a type and a function of two globs", inLib(map[string]string{
+			"src/util.rs":  "pub fn T() {}\n",
+			"src/other.rs": "pub struct T;\nimpl T { pub fn go(&self) {} }\n",
+			"src/lib.rs":   "use crate::util::*;\nuse crate::other::*;\nfn run(t: &T) { t.go(); }\n",
+		}), map[string][]string{run: {"src/other.rs:T.go"}}},
+		{"a re-export of a module of the file", inLib(map[string]string{
+			"src/util.rs": utilHelper,
+			"src/lib.rs":  "mod util;\nmod a { pub use crate::util::helper; }\nfn run() { a::helper(); }\n",
+		}), map[string][]string{run: {helper}}},
 		{"a module that a glob of another file gives", inLib(map[string]string{
 			"src/a/b.rs": "pub fn f() {}\n",
 			"src/a.rs":   "pub mod b;\npub fn g() {}\n",

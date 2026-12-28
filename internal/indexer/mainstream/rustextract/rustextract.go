@@ -289,8 +289,15 @@ func (ex *extractor) implOwnType(n *tree_sitter.Node) place {
 	if n == nil {
 		return place{}
 	}
-	if p := ex.scope.find(pathNames(n, ex.src), typeNames, false); p.kind == itemPlace {
+	switch p := ex.scope.find(pathNames(n, ex.src), typeNames, false); p.kind {
+	case itemPlace:
 		return p
+	case globPlace:
+		// Code that compiles has one glob with the name, so a type that a
+		// module of the file gives is the type.
+		if s, name := ex.ownType(p.path); s != nil && s.types[name] {
+			return place{kind: itemPlace, scope: s, path: name}
+		}
 	}
 	return place{}
 }

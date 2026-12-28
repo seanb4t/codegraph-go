@@ -104,6 +104,8 @@ func (b globBinder) bind(ref *goextract.UnresolvedRef) {
 	switch {
 	case unknown:
 		ref.PkgAlias = goextract.UnknownAlias("use_wildcard")
+	case isGlob && strings.HasPrefix(path, "::"):
+		ref.PkgAlias, ref.ReceiverType = b.module(strings.TrimPrefix(path, "::")), ""
 	case isGlob && isPath:
 		// The alias of a call through a path is the whole path.
 		ref.PkgAlias = b.module(path)

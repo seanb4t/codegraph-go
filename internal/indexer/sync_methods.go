@@ -236,7 +236,8 @@ func (x *storeIndex) classFacts(id string, inBatch map[string]bool) *classFacts 
 func (x *storeIndex) classKeys(id string) []unresolvedKey {
 	var keys []unresolvedKey
 	for _, p := range x.classFiles[id] {
-		keys = append(keys, unresolvedKey{x.modules[p], x.className[id]})
+		n := x.class[id]
+		keys = append(keys, unresolvedKey{symbols.ModuleKeyOf(x.modules[p], n), n.GetName()})
 	}
 	return keys
 }
@@ -263,7 +264,7 @@ func newClassTable(idx *storeIndex, results []goextract.FileResult) *classTable 
 		r := &results[i]
 		for _, en := range r.Nodes {
 			if n := en.Node; symbols.IsTypeKind(n.Kind) {
-				key := unresolvedKey{r.ImportPath, n.Name}
+				key := unresolvedKey{symbols.ModuleKeyOf(r.ImportPath, n), n.Name}
 				t.class(n.Id).declared = true
 				t.classes[key] = append(t.classes[key], n.Id)
 				t.keys[n.Id] = append(t.keys[n.Id], key)

@@ -61,10 +61,10 @@ func Reachable(n *schema.Node, fileExports bool) bool {
 // key that it has in a module file of that path. Every other declaration
 // has the key of its file.
 func ModuleKeyOf(fileKey string, n *schema.Node) string {
-	if n.Language != "rust" || n.Module == "" {
+	if n.GetLanguage() != "rust" || n.GetModule() == "" {
 		return fileKey
 	}
-	return fileKey + "::" + n.Module
+	return fileKey + "::" + n.GetModule()
 }
 
 // Pick chooses the id that a name resolves to (WR-01, design D3), as a

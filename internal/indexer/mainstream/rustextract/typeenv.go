@@ -216,6 +216,9 @@ func (ex *extractor) fieldType(env *goextract.TypeEnv, n *tree_sitter.Node) stri
 	typ := ex.exprType(env, n)
 	for _, field := range slices.Backward(fields) {
 		owner, _, _ := strings.Cut(typ, "<")
+		if before, alias, _, ok := goextract.CutGlobAlias(typ); ok && before == owner {
+			owner = ex.result.GlobNames[alias].Else
+		}
 		if owner == "Self" {
 			owner, _ = env.Lookup("self")
 		}

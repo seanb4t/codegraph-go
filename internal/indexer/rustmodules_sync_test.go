@@ -46,6 +46,15 @@ func TestRustModuleSyncEquivalence(t *testing.T) {
 			util: "pub struct T;\n", lib: "mod util;\nuse util::*;\nfn run(t: &T) { t.go(); }\n",
 		}), []syncStep{edit(util, "pub struct T;\nmod ext { impl super::T { pub fn go(&self) {} } }\n")},
 			hasEdges(goextract.RefKindCalls, map[string][]string{run: {"src/util.rs:ext::T.go"}})},
+		{"a type arrives after its impl block in another module", inLib(map[string]string{
+			util: "pub mod inner {}\nmod ext { impl super::inner::T { pub fn go(&self) {} } }\n",
+			lib:  "mod util;\nuse crate::util::inner::T;\nfn run(t: &T) { t.go(); }\n",
+		}), []syncStep{edit(util, "pub mod inner { pub struct T; }\nmod ext { impl super::inner::T { pub fn go(&self) {} } }\n")},
+			hasEdges(goextract.RefKindCalls, map[string][]string{run: {"src/util.rs:ext::T.go"}})},
+		{"a function of an inline module gets a second form", inLib(map[string]string{
+			util: "pub mod inner { #[cfg(unix)] pub fn f(a: u8) {} }\n", lib: "mod util;\nfn run() { crate::util::inner::f(1); }\n",
+		}), []syncStep{edit(util, "pub mod inner { #[cfg(unix)] pub fn f(a: u8) {}\n#[cfg(windows)] pub fn f(a: u16) {} }\n")},
+			hasEdges(goextract.RefKindCalls, map[string][]string{run: {"src/util.rs:inner::f"}})},
 		{"a second glob gives a trait", inLib(map[string]string{
 			util: "pub trait Area {}\n", other: "\n", lib: both + "struct Sq;\nimpl Area for Sq {}\n",
 		}), []syncStep{edit(other, "pub trait Area {}\n")}, hasEdges("implements", none)},

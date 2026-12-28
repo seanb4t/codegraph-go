@@ -1334,7 +1334,7 @@ func goneRustNames(r0 graphstore.Reader, gone map[string]struct{}, results []goe
 
 // newNames returns the (module key, name) pairs results declare under a
 // node id r0 does not hold, or under one that another file could not
-// reach in r0 and can reach now (design D15): the symbols this sync adds
+// reach in r0 and can reach now: the symbols this sync adds
 // or exports, the declarations of a JavaScript file that loses its last
 // export, and under resolve.IncludeModule the path of each C or C++ file
 // it adds. A Rust declaration counts when its visibility changes in either

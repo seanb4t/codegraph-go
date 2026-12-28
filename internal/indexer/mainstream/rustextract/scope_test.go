@@ -146,15 +146,62 @@ func fill(head string, part func(i int) string) string {
 	}
 }
 
+// TestRustPathNames checks the longest path that a lookup follows. Each
+// name m of the path is the module itself.
+func TestRustPathNames(t *testing.T) {
+	for names, want := range map[int]string{maxPathNames: "self::m", maxPathNames + 1: goextract.UnknownAlias("scoped_identifier")} {
+		src := "mod m { pub use super::m; pub fn ok() {} }\nfn f() { " + strings.Repeat("m::", names-1) + "ok(); }\n"
+		result, err := Extract(newTestParser(t), "mylib", "src/lib.rs", []byte(src))
+		if err != nil || result.Err != nil {
+			t.Fatalf("Extract: %v, %v", err, result.Err)
+		}
+		var got []string
+		for _, ref := range result.Unresolved {
+			if ref.Kind == goextract.RefKindCalls {
+				got = append(got, ref.PkgAlias)
+			}
+		}
+		if !slices.Equal(got, []string{want}) {
+			t.Errorf("a path of %d names has the aliases %q, want %q", names, got, want)
+		}
+	}
+}
+
+// TestRustImportHops checks the longest chain of use declarations that a
+// name follows.
+func TestRustImportHops(t *testing.T) {
+	for hops, want := range map[int][]string{maxImportHops: {"a"}, maxImportHops + 1: nil} {
+		var src strings.Builder
+		src.WriteString("use a::ok as n1;\n")
+		for i := 1; i < hops; i++ {
+			fmt.Fprintf(&src, "use n%d as n%d;\n", i, i+1)
+		}
+		fmt.Fprintf(&src, "fn f() { n%d(); }\n", hops)
+		result, err := Extract(newTestParser(t), "mylib", "src/lib.rs", []byte(src.String()))
+		if err != nil || result.Err != nil {
+			t.Fatalf("Extract: %v, %v", err, result.Err)
+		}
+		var got []string
+		for _, ref := range result.Unresolved {
+			if ref.Kind == goextract.RefKindCalls && ref.Name == "ok" {
+				got = append(got, ref.PkgAlias)
+			}
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("a call through %d use declarations has the aliases %q for ok, want %q", hops, got, want)
+		}
+	}
+}
+
 // TestRustNameLimits checks that the extractor reads a file of the largest
 // size whose names repeat each other's text. Without the limits of scope.go,
 // the time or the memory grows with the square of the size of the file.
 func TestRustNameLimits(t *testing.T) {
-	long := strings.Repeat("m", maxPathBytes+1)
+	long := strings.Repeat("m", 1024)
 	for _, tc := range []struct {
 		name, src string
-		// alias is the alias of each call of the name ok.
-		alias string
+		// aliases holds the aliases of the calls of ok and near.
+		aliases []string
 		// modules holds the modules of the functions named ok.
 		modules []string
 	}{
@@ -163,7 +210,7 @@ func TestRustNameLimits(t *testing.T) {
 			src: fill("use a::near; use near as ok; fn f() { ok(); n0(); }\n", func(i int) string {
 				return fmt.Sprintf("use n%d::n%d;\n", i+1, i)
 			}),
-			alias: "a",
+			aliases: []string{"a"},
 		},
 		{
 			name: "a long module name",
@@ -177,28 +224,34 @@ func TestRustNameLimits(t *testing.T) {
 			src: fill("use a::ok;\nuse a::"+long+"::b;\nfn f() { ok(); }\n", func(i int) string {
 				return fmt.Sprintf("use b::n%d;\n", i)
 			}),
-			alias: "a",
+			aliases: []string{"a"},
 		},
 		{
 			name: "globs of many files and calls of many names",
 			src: fill("use a::ok;\nfn f() { ok(); }\n", func(i int) string {
 				return fmt.Sprintf("use a::m%d::*; fn g%d() { n%d(); }\n", i, i, i)
 			}),
-			alias: "a",
+			aliases: []string{"a"},
 		},
 		{
 			name: "globs of many files and a call of a long name",
 			src: fill("use a::ok;\nfn f() { ok(); "+strings.Repeat("n", parser.MaxSourceBytes/2)+"(); }\n", func(i int) string {
 				return fmt.Sprintf("use a::m%d::*;\n", i)
 			}),
-			alias: "a",
+			aliases: []string{"a"},
+		},
+		{
+			name: "a path of many names",
+			src: "use a::ok;\nmod m { pub use super::m; }\nfn f() { ok(); " +
+				strings.Repeat("m::", parser.MaxSourceBytes/len("m::")-32) + "near(); }\n",
+			aliases: []string{"a", goextract.UnknownAlias("scoped_identifier")},
 		},
 		{
 			name: "globs of many modules that declare one name",
 			src: fill("use a::ok;\nfn f() { ok(); }\n", func(i int) string {
 				return fmt.Sprintf("mod m%d { use super::*; pub fn x() {} fn g() { y(); } }\nuse m%d::*;\n", i, i)
 			}),
-			alias: "a",
+			aliases: []string{"a"},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -219,17 +272,14 @@ func TestRustNameLimits(t *testing.T) {
 			if !slices.Equal(modules, tc.modules) {
 				t.Errorf("the functions named ok are in the modules %.80q, want %q", modules, tc.modules)
 			}
-			calls := 0
+			var aliases []string
 			for _, ref := range result.Unresolved {
 				if ref.Kind == goextract.RefKindCalls && (ref.Name == "ok" || ref.Name == "near") {
-					calls++
-					if ref.PkgAlias != tc.alias {
-						t.Errorf("the call of ok has the alias %q, want %q", ref.PkgAlias, tc.alias)
-					}
+					aliases = append(aliases, ref.PkgAlias)
 				}
 			}
-			if want := min(1, len(tc.alias)); calls != want {
-				t.Errorf("%d calls of ok, want %d", calls, want)
+			if !slices.Equal(aliases, tc.aliases) {
+				t.Errorf("the calls of ok and near have the aliases %q, want %q", aliases, tc.aliases)
 			}
 		})
 	}

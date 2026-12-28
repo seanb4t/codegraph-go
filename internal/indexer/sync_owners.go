@@ -143,7 +143,7 @@ func ownerDependents(idx *storeIndex, results []goextract.FileResult, paths []st
 	for id := range types {
 		// A step of a Go receiver can name an affected type as an
 		// embedded struct, also one that a struct between them embeds.
-		fieldNames[idx.className[id]] = true
+		fieldNames[idx.class[id].GetName()] = true
 		for _, p := range idx.readers[id] {
 			add(p)
 		}
@@ -164,7 +164,7 @@ func ownerDependents(idx *storeIndex, results []goextract.FileResult, paths []st
 		}
 	}
 	for queue := sortedBoolKeys(seen); len(queue) > 0; queue = queue[1:] {
-		named[idx.className[queue[0]]] = true
+		named[idx.class[queue[0]].GetName()] = true
 		for _, sub := range idx.subs[queue[0]] {
 			if !seen[sub] {
 				seen[sub] = true

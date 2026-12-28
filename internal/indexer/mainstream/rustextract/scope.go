@@ -19,19 +19,21 @@ const maxModuleDepth = 64
 // size, whatever its author wrote. No code that a person writes reaches
 // them. A name that needs more has no path, so it gives no edge.
 const (
-	// maxPathBytes is the length of the path of a module or of a name. Each
-	// declaration of a module and each use of a name repeats its path. A
-	// module with a longer path is skipped.
-	maxPathBytes = 1024
+	// maxPathNames is the number of names in a path. The lookup of a path
+	// calls itself for each name, and Go cannot recover from a stack that
+	// is full.
+	maxPathNames = 128
 	// maxImportHops is the number of use declarations that one name can
 	// lead through, one after the other.
 	maxImportHops = 64
 	// maxGlobReads is the number of times that the lookups of one file read
 	// a glob import.
 	maxGlobReads = 1 << 23
-	// maxGlobBytes is the length of all paths that the glob names of one
-	// file can wait on.
-	maxGlobBytes = 4 * parser.MaxSourceBytes
+	// maxPathText is the length of all paths of one file together. Each
+	// declaration of a module and each use of a name repeats a path, and
+	// one name can be as long as the file. A module whose declarations
+	// need more than what is left is skipped.
+	maxPathText = 16 * parser.MaxSourceBytes
 )
 
 // scope is a module of the file under extraction: the file itself, or an
@@ -82,10 +84,10 @@ type scope struct {
 	open            map[nameKey]bool
 	globs, ownGlobs map[nameKey]place
 	// hops is the number of leaves whose lookup has not ended, globReads
-	// the number of globs that the lookups read, and globBytes the length
-	// of the paths in globs. Only the scope of the file counts them, for
+	// the number of globs that the lookups read, and pathText the length of
+	// the paths that they made. Only the scope of the file counts them, for
 	// all its modules.
-	hops, globReads, globBytes int
+	hops, globReads, pathText int
 
 	// typeIDs maps each type to the node of its first declaration, and
 	// fields each struct to the environment of its fields.
@@ -122,7 +124,8 @@ type place struct {
 	scope *scope
 	// path is the name of an itemPlace, or the full path of a pathPlace.
 	// For a globPlace, it is the path that counts when no glob gives a
-	// declaration, or "" for none.
+	// declaration, or "" for none. A "::" at its start marks a name that
+	// can only be a crate, because an inline module does not know it.
 	path string
 	// glob is what the globs can give for a globPlace.
 	glob *globNames
@@ -187,7 +190,8 @@ func newScopes(key, relPath string, root *tree_sitter.Node, src []byte) []*scope
 				s.public[nameKey{text, valueNames}] = true
 			}
 			body, module := decl.ChildByFieldName("body"), modulePath(text)
-			if decl.Kind() != "mod_item" || body == nil || depth == maxModuleDepth || len(s.path)+len(module) > maxPathBytes {
+			if decl.Kind() != "mod_item" || body == nil || depth == maxModuleDepth ||
+				!s.fits((len(s.path)+len("::")+len(module))*declarationsIn(body)) {
 				s.declare(decl, text, src)
 				continue
 			}
@@ -203,6 +207,29 @@ func newScopes(key, relPath string, root *tree_sitter.Node, src []byte) []*scope
 	}
 	add(&scope{node: root, key: key, crate: crate, base: base, root: isRoot}, 0)
 	return all
+}
+
+// declarationsIn returns the number of declarations in body, the body of a
+// module, and in the blocks directly below it, such as an impl block.
+func declarationsIn(body *tree_sitter.Node) int {
+	total := int(body.NamedChildCount())
+	for i := range body.NamedChildCount() {
+		if block := body.NamedChild(i).ChildByFieldName("body"); block != nil {
+			total += int(block.NamedChildCount())
+		}
+	}
+	return total
+}
+
+// fits reports whether the file of s has size bytes left for the text of
+// its paths (maxPathText), and takes them.
+func (s *scope) fits(size int) bool {
+	file := s.file()
+	if size > maxPathText-file.pathText {
+		return false
+	}
+	file.pathText += size
+	return true
 }
 
 // readUses reads the use declarations of s.
@@ -268,7 +295,7 @@ func (s *scope) file() *scope {
 // name is read as crate, self or super, and else as a name of s. inUse
 // marks the path of a use declaration of s.
 func (s *scope) find(names []string, ns namespace, inUse bool) place {
-	if len(names) == 0 {
+	if len(names) == 0 || len(names) > maxPathNames {
 		return place{kind: blockedPlace}
 	}
 	file, rest := s.file(), names[1:]
@@ -281,7 +308,7 @@ func (s *scope) find(names []string, ns namespace, inUse bool) place {
 		if len(rest) == 0 {
 			return place{kind: blockedPlace}
 		}
-		return pathTo("", rest)
+		return s.pathTo("", rest)
 	case "crate":
 		if file.root {
 			return file.below(file.crate, rest, ns, inUse)
@@ -304,19 +331,19 @@ func (s *scope) find(names []string, ns namespace, inUse bool) place {
 		if around != nil {
 			return around.below(key, rest, ns, inUse)
 		}
-		return pathTo(key, rest)
+		return s.pathTo(key, rest)
 	}
 	first := s.name(names[0], namespaceOf(rest, ns), inUse)
 	if first.kind == noPlace {
-		return s.throughGlobs(names, ns, inUse, pathTo("", names))
+		return s.throughGlobs(names, ns, inUse, s.pathTo("", names))
 	}
-	return first.then(rest, ns, inUse)
+	return s.then(first, rest, ns, inUse)
 }
 
 // absolute returns the place of names below the module key, a full path.
 // It reads the part below the file s in the scopes of s.
 func (s *scope) absolute(key string, names []string, ns namespace, inUse bool) place {
-	p := pathTo(key, names)
+	p := s.pathTo(key, names)
 	switch rest, ok := strings.CutPrefix(p.path, s.key+"::"); {
 	case p.path == s.key:
 		return place{kind: modulePlace, scope: s}
@@ -337,18 +364,20 @@ func (s *scope) below(key string, names []string, ns namespace, inUse bool) plac
 	rest := names[1:]
 	first := s.name(names[0], namespaceOf(rest, ns), false)
 	if first.kind != noPlace {
-		return first.then(rest, ns, inUse)
+		return s.then(first, rest, ns, inUse)
 	}
-	missing := pathTo(key, names)
+	var missing place
 	if s.parent != nil {
-		missing = place{kind: itemPlace, scope: s, path: names[0]}.then(rest, ns, inUse)
+		missing = s.then(place{kind: itemPlace, scope: s, path: names[0]}, rest, ns, inUse)
+	} else {
+		missing = s.pathTo(key, names)
 	}
 	return s.throughGlobs(names, ns, inUse, missing)
 }
 
 // then returns the place of names below p. A declaration of the file holds
 // no name that has a place.
-func (p place) then(names []string, ns namespace, inUse bool) place {
+func (s *scope) then(p place, names []string, ns namespace, inUse bool) place {
 	if len(names) == 0 {
 		return p
 	}
@@ -356,7 +385,7 @@ func (p place) then(names []string, ns namespace, inUse bool) place {
 	case modulePlace:
 		return p.scope.below(p.scope.key, names, ns, inUse)
 	case pathPlace:
-		return pathTo(p.path, names)
+		return s.pathTo(p.path, names)
 	}
 	return place{kind: blockedPlace}
 }
@@ -371,17 +400,22 @@ func namespaceOf(rest []string, ns namespace) namespace {
 }
 
 // pathTo returns the pathPlace of names below path, which can be "". A path
-// longer than maxPathBytes gives none.
-func pathTo(path string, names []string) place {
-	size := len(path)
+// past one of the limits (maxPathNames, maxPathText) gives a blockedPlace.
+func (s *scope) pathTo(path string, names []string) place {
+	if path == "" && len(names) == 1 {
+		return place{kind: pathPlace, path: names[0]}
+	}
+	count := len(names)
+	if path != "" {
+		count += strings.Count(path, "::") + 1
+		names = slices.Concat([]string{path}, names)
+	}
+	size := 0
 	for _, name := range names {
 		size += len("::") + len(name)
 	}
-	if size > maxPathBytes {
+	if count > maxPathNames || !s.fits(size) {
 		return place{kind: blockedPlace}
-	}
-	if path != "" {
-		names = slices.Concat([]string{path}, names)
 	}
 	return place{kind: pathPlace, path: strings.Join(names, "::")}
 }
@@ -458,7 +492,7 @@ func (s *scope) throughGlobs(names []string, ns namespace, inUse bool, missing p
 		if p.kind == noPlace {
 			return missing
 		}
-		return p.then(rest, ns, inUse)
+		return s.then(p, rest, ns, inUse)
 	}
 	p := s.globbed(name, ns)
 	switch {
@@ -466,6 +500,9 @@ func (s *scope) throughGlobs(names []string, ns namespace, inUse bool, missing p
 		return missing
 	case p.kind == globPlace && p.path == "":
 		p.path = missing.text()
+		if s.parent != nil && missing.unknown() {
+			p.path = "::" + p.path
+		}
 	}
 	return p
 }
@@ -478,15 +515,12 @@ func (s *scope) globbed(name string, ns namespace) place {
 	if p, ok := s.globs[key]; ok {
 		return p
 	}
-	file := s.file()
-	if len(name) > maxPathBytes || file.globBytes >= maxGlobBytes {
-		return place{kind: blockedPlace}
-	}
 	own, modules, ok := s.readGlobs(name, ns, func(*scope, useLeaf) bool { return true })
+	size := 0
 	for _, module := range modules {
-		file.globBytes += len(module) + len("::") + len(name)
+		size += len(module) + len("::") + len(name)
 	}
-	ok = ok && file.globBytes <= maxGlobBytes
+	ok = ok && s.fits(size)
 	var p place
 	switch {
 	case !ok, len(own) > 1:
@@ -502,7 +536,7 @@ func (s *scope) globbed(name string, ns namespace) place {
 		for _, module := range modules {
 			// A module sees the private names of the modules around it.
 			p.glob.paths = append(p.glob.paths, goextract.GlobPath{
-				Path: module + "::" + name, Public: !strings.HasPrefix(file.key, module+"::"),
+				Path: module + "::" + name, Public: !strings.HasPrefix(s.file().key, module+"::"),
 			})
 		}
 	}
@@ -524,9 +558,9 @@ func (s *scope) ownGlobbed(name string, ns namespace) place {
 	})
 	var p place
 	switch {
-	case len(own) > 1:
+	case !ok, len(own) > 1:
 		p.kind = blockedPlace
-	case ok && len(own) == 1:
+	case len(own) == 1:
 		p = own[0]
 	}
 	s.ownGlobs[key] = p
@@ -635,13 +669,13 @@ func (p place) text() string {
 // function or a whole type. When p is one name that an inline module does
 // not know, it has no path. In the file scope, it stays a bare name.
 func (ex *extractor) noCrate(p place) place {
-	if ex.scope.parent == nil || strings.Contains(p.path, "::") {
+	if ex.scope.parent == nil {
 		return p
 	}
-	switch p.kind {
-	case pathPlace:
+	switch {
+	case p.unknown():
 		return place{kind: blockedPlace}
-	case globPlace:
+	case p.kind == globPlace && strings.HasPrefix(p.path, "::"):
 		p.path = ""
 	}
 	return p

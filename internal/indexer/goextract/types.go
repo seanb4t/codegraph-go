@@ -412,7 +412,8 @@ type GlobName struct {
 	Paths []GlobPath
 	// Type marks a name that means a type. Any other one is called.
 	Type bool
-	// Else is the path that counts when no glob gives the name, or "".
+	// Else is the path that counts when no glob gives the name, or "". A
+	// "::" at its start marks the name of a crate, which is no type.
 	Else string
 }
 

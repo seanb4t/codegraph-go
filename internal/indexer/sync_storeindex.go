@@ -50,10 +50,10 @@ type storeIndex struct {
 	fieldName map[string]string
 	// modules maps a path to its module key.
 	modules map[string]string
-	// className maps the id of a type, in any language, to its name, and
+	// class maps the id of a type, in any language, to its node, and
 	// classFiles to the files that declare it. A C# partial type can have
 	// several files, and the node of such a type has no path.
-	className  map[string]string
+	class      map[string]*schema.Node
 	classFiles map[string][]string
 	// classes maps a module key and a name to the ids of the types.
 	classes map[unresolvedKey][]string
@@ -109,7 +109,7 @@ func (x *storeIndex) load() error {
 	x.fieldName = make(map[string]string)
 	x.includers = make(map[string][]string)
 	x.modules = make(map[string]string)
-	x.className = make(map[string]string)
+	x.class = make(map[string]*schema.Node)
 	x.classFiles = make(map[string][]string)
 	x.classes = make(map[unresolvedKey][]string)
 	x.classesIn = make(map[string][]string)
@@ -148,7 +148,7 @@ func (x *storeIndex) load() error {
 				x.typed[name] = append(x.typed[name], n.Id)
 			}
 		case symbols.IsTypeKind(n.Kind):
-			x.className[n.Id] = n.Name
+			x.class[n.Id] = n
 			if resolve.TracksOwners(n.Language) {
 				x.types[n.Name] = append(x.types[n.Name], n.Id)
 			}
@@ -226,9 +226,10 @@ func (x *storeIndex) load() error {
 		}
 	}
 	for id, files := range x.classFiles {
-		for _, p := range files {
-			key := unresolvedKey{x.modules[p], x.className[id]}
+		for _, key := range x.classKeys(id) {
 			x.classes[key] = append(x.classes[key], id)
+		}
+		for _, p := range files {
 			x.classesIn[p] = append(x.classesIn[p], id)
 		}
 	}
