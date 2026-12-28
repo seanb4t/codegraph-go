@@ -4,7 +4,7 @@
 
 ### Requirement: A declaration in an inline Rust module has a node
 
-The indexer SHALL store a node for each function, method and type that an inline `mod` block of a Rust file declares, up to a depth of 64 such blocks. A deeper declaration SHALL get no node. Its name and its qualified name SHALL be those that it has at the top level of a file. The file SHALL contain the node, or the type that owns a method. A module SHALL get no node.
+The indexer SHALL store a node for each function, method and type that an inline `mod` block of a Rust file declares, up to a depth of 64 such blocks and a module path of 1,024 bytes. A declaration past one of these limits SHALL get no node. Its name and its qualified name SHALL be those that it has at the top level of a file. The file SHALL contain the node, or the type that owns a method. A module SHALL get no node.
 
 #### Scenario: A test function
 

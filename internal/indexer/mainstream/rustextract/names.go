@@ -22,6 +22,8 @@ type useLeaf struct {
 	// local is the name that the file gives to the path, "_" for `as _`,
 	// and "" for a glob.
 	local string
+	// glob marks a glob import. Its path is the module that it names.
+	glob bool
 	// self marks a `self` in a list, which gives a module or a type and
 	// never a function.
 	self      bool
@@ -87,9 +89,10 @@ func leavesOf(decl *tree_sitter.Node, src []byte) []useLeaf {
 			}
 			add(l)
 		case "use_wildcard":
-			l := useLeaf{written: written}
+			l := useLeaf{written: written, path: prefix, glob: true}
 			for i := uint(0); i < n.NamedChildCount(); i++ {
-				l.written = joinRustPath(written, n.NamedChild(i).Utf8Text(src))
+				module := under(n.NamedChild(i))
+				l.written, l.path = module.written, module.path
 			}
 			add(l)
 		case "use_list":
@@ -309,11 +312,7 @@ func (ex *extractor) typeName(names []string) string {
 	if len(names) == 0 || ex.body.hasItem(names[0]) {
 		return ""
 	}
-	p := ex.scope.find(names, typeNames, false)
-	if ex.scope.parent != nil && p.unknown() {
-		return ""
-	}
-	return p.text()
+	return ex.text(ex.noCrate(ex.scope.find(names, typeNames, false)))
 }
 
 // modulePath returns path, the path of a module, with no `r#` before a
@@ -342,16 +341,13 @@ func (ex *extractor) ownType(path string) (*scope, string) {
 		return ex.scopes[0], path
 	}
 	module, own := strings.CutPrefix(module, goextract.OwnModule)
-	if !own {
+	switch {
+	case !own:
 		return nil, name
-	}
-	if ex.scope.path == module {
+	case ex.scope.path == module:
 		return ex.scope, name
 	}
-	if i := slices.IndexFunc(ex.scopes, func(s *scope) bool { return s.path == module }); i >= 0 {
-		return ex.scopes[i], name
-	}
-	return nil, name
+	return ex.byPath[module], name
 }
 
 // moduleAlias makes module, a full path, an entry of the imports of the

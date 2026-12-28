@@ -2,7 +2,9 @@ package indexer
 
 import (
 	"cmp"
+	"fmt"
 	"slices"
+	"strings"
 	"testing"
 
 	gocmp "github.com/google/go-cmp/cmp"
@@ -222,5 +224,138 @@ func TestRustInlineModuleMacros(t *testing.T) {
 			map[string][]string{"src/lib.rs:src/lib.rs": {"src/lib.rs:inner::f"}}},
 		{"a function around the module", inOneFile("fn f() {}\nfn plain() { f(); }\nmod inner { check!(f()); }\n"),
 			map[string][]string{"src/lib.rs:plain": {"src/lib.rs:f"}}},
+	})
+}
+
+// TestRustGlobImports checks a name that a glob import gives.
+func TestRustGlobImports(t *testing.T) {
+	const run, helper = "src/lib.rs:run", "src/util.rs:helper"
+	cases := []rustCase{
+		{"a glob of a module file", inLib(map[string]string{
+			"src/util.rs": utilHelper,
+			"src/lib.rs":  "mod util;\nuse crate::util::*;\nfn run() { helper(); }\n",
+		}), map[string][]string{run: {helper}}},
+		{"a test module", inOneFile("fn helper() -> u8 { 1 }\nmod tests { use super::*; fn t() { assert_eq!(helper(), 1); } }\n"),
+			map[string][]string{"src/lib.rs:tests::t": {"src/lib.rs:helper"}}},
+		{"a type", inLib(map[string]string{
+			"src/text.rs": textLine,
+			"src/lib.rs":  "mod text;\nuse crate::text::*;\nfn run(l: &Line) { l.width(); Line::new(); }\n",
+		}), map[string][]string{run: {"src/text.rs:Line.new", "src/text.rs:Line.width"}}},
+		{"a type of a struct field", inLib(map[string]string{
+			"src/text.rs": textLine,
+			"src/lib.rs":  "use crate::text::*;\nstruct Page { line: Line }\nfn run(p: &Page) { p.line.width(); }\n",
+		}), map[string][]string{run: {"src/text.rs:Line.width"}}},
+		{"an import of the module around", inLib(map[string]string{
+			"src/util.rs": utilHelper,
+			"src/lib.rs":  "mod util;\nuse crate::util::helper;\nmod tests { use super::*; fn t() { helper(); } }\n",
+		}), map[string][]string{"src/lib.rs:tests::t": {helper}}},
+		{"an import with another name of the module around", inLib(map[string]string{
+			"src/util.rs":  utilHelper,
+			"src/other.rs": "pub fn one() {}\n",
+			"src/lib.rs":   "use crate::util::helper as help;\nmod tests { use super::*; use crate::other::*; fn t() { help(); one(); } }\n",
+		}), map[string][]string{"src/lib.rs:tests::t": {"src/other.rs:one", helper}}},
+		{"a module of the module around, beside a glob of another file", inLib(map[string]string{
+			"src/util.rs":  utilHelper,
+			"src/other.rs": "pub fn one() {}\n",
+			"src/lib.rs": "mod util;\nmod own { pub fn f() {} }\n" +
+				"mod tests { use super::*; use crate::other::*; use util::helper as help; fn t() { util::helper(); own::f(); one(); } fn u() { help(); } }\n",
+		}), map[string][]string{
+			"src/lib.rs:tests::t": {"src/lib.rs:own::f", "src/other.rs:one", helper},
+			"src/lib.rs:tests::u": {helper},
+		}},
+		{"a glob of a module that another glob gives", inOneFile("mod own { pub fn f() {} }\nmod tests { use own::*; use super::*; fn t() { f(); } }\n"),
+			map[string][]string{"src/lib.rs:tests::t": {"src/lib.rs:own::f"}}},
+		{"a private function of another module", inLib(map[string]string{
+			"src/util.rs": "fn helper() {}\npub fn open() {}\n",
+			"src/lib.rs":  "use crate::util::*;\nfn run() { helper(); open(); }\n",
+		}), map[string][]string{run: {"src/util.rs:open"}}},
+		{"a private function of the module around, in another file", inLib(map[string]string{
+			"src/util.rs":       "fn helper() {}\nmod tests;\n",
+			"src/util/tests.rs": "use super::*;\nfn t() { helper(); }\n",
+		}), map[string][]string{"src/util/tests.rs:t": {helper}}},
+		{"an impl block for a type that a glob gives", inOneFile("pub struct Line;\nmod tests { use super::*; impl Line { fn extra(&self) {} } fn t(l: &Line) { l.extra(); } }\n"),
+			map[string][]string{"src/lib.rs:tests::t": {"src/lib.rs:tests::Line.extra"}}},
+		{"two modules that glob each other", inOneFile("mod a { use super::b::*; pub fn fa() { fb(); none(); } }\nmod b { use super::a::*; pub fn fb() { fa(); } }\n"),
+			map[string][]string{"src/lib.rs:a::fa": {"src/lib.rs:b::fb"}, "src/lib.rs:b::fb": {"src/lib.rs:a::fa"}}},
+	}
+
+	// Each of 60 modules has a glob of every other one. A lookup that
+	// walks each path between them does not end.
+	const n = 60
+	var src strings.Builder
+	want := map[string][]string{}
+	for i := range n {
+		fmt.Fprintf(&src, "mod m%d {\n", i)
+		for j := range n {
+			if j != i {
+				fmt.Fprintf(&src, "    use super::m%d::*;\n", j)
+			}
+		}
+		next := (i + 1) % n
+		fmt.Fprintf(&src, "    pub fn f%d() { f%d(); none(); }\n}\n", i, next)
+		want[fmt.Sprintf("src/lib.rs:m%d::f%d", i, i)] = []string{fmt.Sprintf("src/lib.rs:m%d::f%d", next, next)}
+	}
+	cases = append(cases, rustCase{"60 modules that glob each other", inOneFile(src.String()), want})
+	runRustCases(t, goextract.RefKindCalls, cases)
+
+	runRustCases(t, "implements", []rustCase{
+		{"a trait", inLib(map[string]string{
+			"src/util.rs": "pub trait Area {}\n",
+			"src/lib.rs":  "use crate::util::*;\nstruct Sq;\nimpl Area for Sq {}\n",
+		}), map[string][]string{"src/lib.rs:Sq": {"src/util.rs:Area"}}},
+	})
+}
+
+// TestRustGlobOrder checks which declaration a name has when a glob import
+// and something else can give it.
+func TestRustGlobOrder(t *testing.T) {
+	const run, helper, other = "src/lib.rs:run", "src/util.rs:helper", "src/other.rs:helper"
+	runRustCases(t, goextract.RefKindCalls, []rustCase{
+		{"a declaration of the file", inLib(map[string]string{
+			"src/util.rs": utilHelper,
+			"src/lib.rs":  "use crate::util::*;\nfn helper() {}\nfn run() { helper(); }\n",
+		}), map[string][]string{run: {"src/lib.rs:helper"}}},
+		{"a named import", inLib(map[string]string{
+			"src/util.rs":  utilHelper,
+			"src/other.rs": utilHelper,
+			"src/lib.rs":   "use crate::util::*;\nuse crate::other::helper;\nfn run() { helper(); }\n",
+		}), map[string][]string{run: {other}}},
+		{"a named import from outside the repository", inLib(map[string]string{
+			"src/util.rs": "pub fn swap() {}\npub fn open() {}\n",
+			"src/lib.rs":  "use std::mem::swap;\nuse crate::util::*;\nfn run() { swap(); }\nfn ok() { open(); }\n",
+		}), map[string][]string{"src/lib.rs:ok": {"src/util.rs:open"}}},
+		{"a local of the function", inLib(map[string]string{
+			"src/util.rs": utilHelper,
+			"src/lib.rs":  "use crate::util::*;\nfn run() { let helper = |x: u8| x; helper(1); }\nfn ok() { helper(); }\n",
+		}), map[string][]string{"src/lib.rs:ok": {helper}}},
+		{"two globs with one name", inLib(map[string]string{
+			"src/util.rs":  utilHelper,
+			"src/other.rs": utilHelper + "pub fn one() {}\n",
+			"src/lib.rs":   "use crate::util::*;\nuse crate::other::*;\nfn run() { helper(); one(); }\n",
+		}), map[string][]string{run: {"src/other.rs:one"}}},
+		{"a private declaration does not count", inOneFile("mod a { fn f() {} pub fn g() {} }\nmod b { pub fn f() {} }\nmod c { use super::a::*; use super::b::*; fn t() { f(); g(); } }\n"),
+			map[string][]string{"src/lib.rs:c::t": {"src/lib.rs:a::g", "src/lib.rs:b::f"}}},
+		{"two conditional copies of one function", inLib(map[string]string{
+			"src/util.rs": "#[cfg(unix)]\npub fn helper() {}\n#[cfg(windows)]\npub fn helper() {}\n",
+			"src/lib.rs":  "use crate::util::*;\nfn run() { helper(); }\n",
+		}), map[string][]string{run: {helper}}},
+		{"one declaration through two globs", inLib(map[string]string{
+			"src/util.rs": utilHelper,
+			"src/lib.rs":  "use crate::util::helper;\nmod tests { use super::*; use crate::util::*; fn t() { helper(); } }\n",
+		}), map[string][]string{"src/lib.rs:tests::t": {helper}}},
+		{"a glob import from outside the repository", inLib(map[string]string{
+			"src/util.rs": utilHelper,
+			"src/lib.rs":  "use std::io::*;\nfn run() { helper(); }\nfn ok() { crate::util::helper(); }\n",
+		}), map[string][]string{"src/lib.rs:ok": {helper}}},
+		{"a module that a glob of another file gives", inLib(map[string]string{
+			"src/a/b.rs": "pub fn f() {}\n",
+			"src/a.rs":   "pub mod b;\npub fn g() {}\n",
+			"src/lib.rs": "mod a;\nuse crate::a::*;\nfn run() { b::f(); }\nfn ok() { g(); }\n",
+		}), map[string][]string{"src/lib.rs:ok": {"src/a.rs:g"}}},
+		{"a glob of a module that re-exports", inLib(map[string]string{
+			"src/util.rs": utilHelper,
+			"src/pre.rs":  "pub use crate::util::helper;\npub fn g() {}\n",
+			"src/lib.rs":  "use crate::pre::*;\nfn run() { helper(); }\nfn ok() { g(); }\n",
+		}), map[string][]string{"src/lib.rs:ok": {"src/pre.rs:g"}}},
 	})
 }

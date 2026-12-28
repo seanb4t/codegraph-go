@@ -394,10 +394,6 @@ func TestRustImportsNotFollowed(t *testing.T) {
 	coreOther := map[string][]string{"crates/core/src/other.rs:other": {"crates/printer/src/lib.rs:trim"}}
 	utilOther := map[string][]string{"src/lib.rs:other": {"src/util.rs:helper"}}
 	runRustCases(t, goextract.RefKindCalls, []rustCase{
-		{"a glob import", inLib(map[string]string{
-			"src/util.rs": utilHelper,
-			"src/lib.rs":  "use crate::util::*;\nfn run() { helper(); }\nfn other() { crate::util::helper(); }\n",
-		}), utilOther},
 		{"a path through a re-export", inLib(map[string]string{
 			"src/util.rs": utilHelper,
 			"src/lib.rs":  "pub use crate::util::helper;\n",

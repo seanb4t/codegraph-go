@@ -67,7 +67,7 @@ func includeEdge(view symbols.View, r goextract.FileResult, ref goextract.Unreso
 func Types(view symbols.View, modulePath string, r goextract.FileResult) TypeOutput {
 	rs := newResolver(view, symbols.Hierarchy{})
 	var out TypeOutput
-	var waiting []*schema.UnresolvedName
+	r, waiting := bindGlobs(view, r)
 	packageNodeIDs := make(map[string]struct{})
 	for _, en := range r.Nodes {
 		// The view holds the node that merges every copy of this id, so

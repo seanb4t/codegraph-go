@@ -49,6 +49,8 @@ type pendingRef struct {
 // only on r, view and h, and it starts no goroutine.
 func Calls(view symbols.View, h symbols.Hierarchy, r goextract.FileResult) CallOutput {
 	rs := newResolver(view, h)
+	// Types records the waits of the glob names.
+	r, _ = bindGlobs(view, r)
 	out := CallOutput{relPath: r.RelPath}
 	var deferred []goextract.UnresolvedRef
 	resolveOne := func(ref goextract.UnresolvedRef, allowDeferred bool, edges *[]*schema.Edge, pending *[]pendingRef) {

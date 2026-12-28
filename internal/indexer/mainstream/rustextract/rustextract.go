@@ -84,6 +84,11 @@ func Extract(p parser.Parser, moduleKey, relPath string, src []byte) (goextract.
 	// type in whatever module and order the source declares it (mirrors
 	// goextract/pyextract's ordering discipline).
 	ex.scopes = newScopes(moduleKey, relPath, root, src)
+	ex.byPath = make(map[string]*scope, len(ex.scopes))
+	for _, s := range slices.Backward(ex.scopes) {
+		ex.byPath[s.path] = s
+	}
+	ex.globAliases, result.GlobNames = make(map[globUse]string), make(map[string]goextract.GlobName)
 	ex.inEachScope(ex.collectTypes)
 	ex.emitUses(ex.scopes[0].leaves)
 	ex.inEachScope(ex.collectImpls)
@@ -107,6 +112,11 @@ type extractor struct {
 	// modules. scope is the one of the code under extraction.
 	scopes []*scope
 	scope  *scope
+	// byPath maps the path of a module to its scope. Of two modules with
+	// one path, the first counts.
+	byPath map[string]*scope
+	// globAliases maps each entry of result.GlobNames to its alias.
+	globAliases map[globUse]string
 	// body holds the names of the function body or the macro arguments
 	// under extraction. It is nil outside both.
 	body *bodyNames
@@ -300,6 +310,9 @@ func (ex *extractor) traitRef(n *tree_sitter.Node) (alias, name string, ok bool)
 	path := ex.typePath(n)
 	if path == "" {
 		return goextract.UnknownAlias(n.Kind()), name, true
+	}
+	if ex.isGlobAlias(path) {
+		return path, name, true
 	}
 	if module, item, ok := strings.CutLast(path, "::"); ok {
 		return ex.moduleAlias(module), item, true
@@ -522,27 +535,23 @@ func (ex *extractor) bareCallee(name string) (pkgAlias, callee string) {
 	if ex.body.hasItem(name) {
 		return goextract.UnknownAlias("use_declaration"), name
 	}
-	unknown := ""
-	if ex.scope.parent != nil {
-		unknown = goextract.UnknownAlias("identifier")
+	p := place{kind: pathPlace, path: name}
+	if !ex.body.hasValue(name) || ex.scope.values[name] {
+		p = ex.scope.find([]string{name}, valueNames, false)
 	}
-	if ex.body.hasValue(name) && !ex.scope.values[name] {
-		return unknown, name
-	}
-	p := ex.scope.find([]string{name}, valueNames, false)
-	if p.unknown() {
-		return unknown, name
-	}
-	return ex.callee(p, name, "identifier")
+	return ex.callee(ex.noCrate(p), name, "identifier")
 }
 
 // callee returns the alias and the name of a call of the function p that
 // the source calls name. A place with no path gets the alias of the syntax
 // kind, which matches no import.
 func (ex *extractor) callee(p place, name, kind string) (pkgAlias, callee string) {
-	path := p.text()
-	if path == "" || p.unknown() {
+	path := ex.text(p)
+	switch {
+	case path == "":
 		return goextract.UnknownAlias(kind), name
+	case ex.isGlobAlias(path):
+		return path, name
 	}
 	if module, item, ok := strings.CutLast(path, "::"); ok {
 		return ex.moduleAlias(module), item
@@ -578,10 +587,12 @@ func (ex *extractor) pathCallee(path *tree_sitter.Node, name string) (pkgAlias, 
 		pkgAlias, callee = ex.callee(ex.scope.find(append(names, name), valueNames, false), name, path.Kind())
 		return pkgAlias, "", callee
 	}
-	full := p.text()
+	full := ex.text(p)
 	switch {
 	case full == "":
 		return goextract.UnknownAlias(path.Kind()), "", name
+	case ex.isGlobAlias(full):
+		return full, full, name
 	case !slices.ContainsFunc(names, isType), ex.scope.parent != nil && p.unknown():
 		return ex.moduleAlias(full), "", name
 	}

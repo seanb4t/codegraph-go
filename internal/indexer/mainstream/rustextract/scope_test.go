@@ -131,3 +131,92 @@ func moduleChains(root *tree_sitter.Node, src []byte) map[[2]int32][]string {
 	walk(root, nil)
 	return out
 }
+
+// fill returns head and then the text of part for 0, 1 and so on, as long
+// as a source file can be.
+func fill(head string, part func(i int) string) string {
+	var b strings.Builder
+	b.WriteString(head)
+	for i := 0; ; i++ {
+		next := part(i)
+		if b.Len()+len(next) > parser.MaxSourceBytes {
+			return b.String()
+		}
+		b.WriteString(next)
+	}
+}
+
+// TestRustNameLimits checks that the extractor reads a file of the largest
+// size whose names repeat each other's text. Without the limits of scope.go,
+// the time or the memory grows with the square of the size of the file.
+func TestRustNameLimits(t *testing.T) {
+	long := strings.Repeat("m", maxPathBytes+1)
+	for _, tc := range []struct {
+		name, src string
+		// alias is the alias of each call of the name ok.
+		alias string
+		// modules holds the modules of the functions named ok.
+		modules []string
+	}{
+		{
+			name: "a chain of imports",
+			src: fill("use a::near; use near as ok; fn f() { ok(); n0(); }\n", func(i int) string {
+				return fmt.Sprintf("use n%d::n%d;\n", i+1, i)
+			}),
+			alias: "a",
+		},
+		{
+			name: "a long module name",
+			src: fill("mod short { fn ok() {} }\nmod "+long+" { fn ok() {}\n", func(int) string {
+				return "fn f(){}"
+			}) + "}",
+			modules: []string{"short"},
+		},
+		{
+			name: "a long path of an import",
+			src: fill("use a::ok;\nuse a::"+long+"::b;\nfn f() { ok(); }\n", func(i int) string {
+				return fmt.Sprintf("use b::n%d;\n", i)
+			}),
+			alias: "a",
+		},
+		{
+			name: "globs of many files and calls of many names",
+			src: fill("use a::ok;\nfn f() { ok(); }\n", func(i int) string {
+				return fmt.Sprintf("use a::m%d::*; fn g%d() { n%d(); }\n", i, i, i)
+			}),
+			alias: "a",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			src := tc.src
+			if len(src) > parser.MaxSourceBytes {
+				src = src[:parser.MaxSourceBytes]
+			}
+			result, err := Extract(newTestParser(t), "mylib", "src/lib.rs", []byte(src))
+			if err != nil || result.Err != nil {
+				t.Fatalf("Extract: %v, %v", err, result.Err)
+			}
+			var modules []string
+			for _, en := range result.Nodes {
+				if en.Node.Name == "ok" {
+					modules = append(modules, en.Node.Module)
+				}
+			}
+			if !slices.Equal(modules, tc.modules) {
+				t.Errorf("the functions named ok are in the modules %.80q, want %q", modules, tc.modules)
+			}
+			calls := 0
+			for _, ref := range result.Unresolved {
+				if ref.Kind == goextract.RefKindCalls && (ref.Name == "ok" || ref.Name == "near") {
+					calls++
+					if ref.PkgAlias != tc.alias {
+						t.Errorf("the call of ok has the alias %q, want %q", ref.PkgAlias, tc.alias)
+					}
+				}
+			}
+			if want := min(1, len(tc.alias)); calls != want {
+				t.Errorf("%d calls of ok, want %d", calls, want)
+			}
+		})
+	}
+}

@@ -405,6 +405,24 @@ func (c CallArgs) Count() int32 {
 	return int32(len(c.Types))
 }
 
+// GlobName is a name that glob imports can give. Pass 2 takes the one
+// declaration that Paths give, Else when they give none, and no
+// declaration when they give two.
+type GlobName struct {
+	Paths []GlobPath
+	// Type marks a name that means a type. Any other one is called.
+	Type bool
+	// Else is the path that counts when no glob gives the name, or "".
+	Else string
+}
+
+// GlobPath is one path that can give the name. Public marks a path where
+// only a declaration with a visibility modifier counts.
+type GlobPath struct {
+	Path   string
+	Public bool
+}
+
 // FileResult is the complete Pass-1 intermediate for one Go source file:
 // every node it declares, every intra-file edge those nodes participate
 // in, and every cross-file reference Pass 2 must resolve.
@@ -431,6 +449,11 @@ type FileResult struct {
 	// alias, "." for dot imports, "_" for blank imports, or the default
 	// last-path-segment name) to its import path.
 	Imports map[string]string
+
+	// GlobNames holds the names that a Rust glob import of a module in
+	// another file can give, by the alias (GlobAlias) that stands for the
+	// name in Unresolved.
+	GlobNames map[string]GlobName
 
 	// InterfaceMethods records, per interface node this file declares, the
 	// method specs declared directly in that interface's own body (Phase 5

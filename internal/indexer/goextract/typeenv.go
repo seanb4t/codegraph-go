@@ -331,3 +331,24 @@ func UnknownAlias(kind string) string {
 // `self::a::b::f`. Pass 2 looks for it in that file only. No other path
 // starts with it, because pass 1 replaces the `self` of a source path.
 const OwnModule = "self::"
+
+// globPrefix starts each alias of FileResult.GlobNames.
+const globPrefix = "<glob:"
+
+// GlobAlias is the alias of entry n of FileResult.GlobNames. It stands for
+// the path of the name in the alias, the receiver type and the argument
+// types of a reference, and pass 2 puts a path in its place. No path holds
+// it, as with UnknownAlias.
+func GlobAlias(n int) string {
+	return globPrefix + strconv.Itoa(n) + ">"
+}
+
+// CutGlobAlias returns the first GlobAlias in typ and the text around it.
+func CutGlobAlias(typ string) (before, alias, after string, ok bool) {
+	before, rest, ok := strings.Cut(typ, globPrefix)
+	if !ok {
+		return typ, "", "", false
+	}
+	n, after, ok := strings.Cut(rest, ">")
+	return before, globPrefix + n + ">", after, ok
+}
