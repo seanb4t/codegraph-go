@@ -4,7 +4,7 @@
 
 ### Requirement: A declaration in an inline Rust module has a node
 
-The indexer SHALL store a node for each function, method and type that an inline `mod` block of a Rust file declares, at each depth of such blocks. Its name and its qualified name SHALL be those that it has at the top level of a file. The file SHALL contain the node, or the type that owns a method. A module SHALL get no node.
+The indexer SHALL store a node for each function, method and type that an inline `mod` block of a Rust file declares, up to a depth of 64 such blocks. A deeper declaration SHALL get no node. Its name and its qualified name SHALL be those that it has at the top level of a file. The file SHALL contain the node, or the type that owns a method. A module SHALL get no node.
 
 #### Scenario: A test function
 
@@ -15,6 +15,11 @@ The indexer SHALL store a node for each function, method and type that an inline
 
 - **WHEN** `src/lib.rs` holds `mod a { mod b { struct T; impl T { fn go(&self) {} } } }`
 - **THEN** the store holds the struct `T` and the method `T.go`, and the struct contains the method
+
+#### Scenario: Modules below the limit
+
+- **WHEN** a Rust file holds 65 inline modules, each inside the one before, and each declares a function
+- **THEN** the index run ends with no failure, and the store holds the functions of the outer 64 modules and not the function of the last one
 
 #### Scenario: A module has no node
 
@@ -98,9 +103,19 @@ WHEN code in an inline module of a Rust file names a declaration, the name SHALL
 - **WHEN** `src/lib.rs` holds `struct T; impl T { fn go(&self) {} }` and `mod inner { struct T; impl T { fn go(&self) {} } fn b(t: &T) { t.go(); } fn c(u: &super::T) { u.go(); } }`
 - **THEN** `b` has one call edge, to the `T.go` of `inner`, and `c` has one, to the `T.go` with no module
 
+#### Scenario: A method call on the result of a function
+
+- **WHEN** `src/lib.rs` holds `struct T; impl T { fn go(&self) {} }` and `mod inner { struct T; impl T { fn go(&self) {} } fn make() -> T { T } fn b() { make().go(); } }`
+- **THEN** `b` has two call edges, to `make` and to the `T.go` of `inner`
+
+#### Scenario: A function of the module with the name of a local
+
+- **WHEN** `src/lib.rs` holds `mod inner { fn helper() {} fn b() { let helper = |x: u8| x; helper(1); } }`
+- **THEN** `codegraph callers helper` lists `b`, as it does for the same code at the top level of a file
+
 #### Scenario: An impl block for a type of the module around
 
-- **WHEN** `src/lib.rs` declares `pub struct Line;` and `impl Line { pub fn width(&self) {} }`, and holds `mod tests { use super::*; impl Line { fn extra(&self) { self.width(); } } fn t(l: &Line) { l.extra(); } }`
+- **WHEN** `src/lib.rs` declares `pub struct Line;` and `impl Line { pub fn width(&self) {} }`, and holds `mod tests { use super::Line; impl Line { fn extra(&self) { self.width(); } } fn t(l: &Line) { l.extra(); } }`
 - **THEN** `codegraph callers width` lists `extra`, and `codegraph callers extra` lists `t`
 
 ### Requirement: A glob import gives the names of its module
@@ -137,6 +152,11 @@ WHEN a glob import names a module of the repository, a name that no declaration 
 - **WHEN** `src/util.rs` holds `fn helper() {}` and `mod tests;`, and `src/util/tests.rs` holds `use super::*;` and `fn t() { helper(); }`
 - **THEN** `codegraph callers helper` lists `t`
 
+#### Scenario: An impl block for a type that a glob gives
+
+- **WHEN** `src/lib.rs` declares `pub struct Line;`, and holds `mod tests { use super::*; impl Line { fn extra(&self) {} } fn t(l: &Line) { l.extra(); } }`
+- **THEN** `codegraph callers extra` lists `t`
+
 #### Scenario: Two modules that glob each other
 
 - **WHEN** `src/lib.rs` holds `mod a { use super::b::*; pub fn fa() { fb(); none(); } }` and `mod b { use super::a::*; pub fn fb() { fa(); } }`
@@ -168,7 +188,7 @@ WHEN a module declares a name, or a named import or a name of the calling functi
 
 ### Requirement: A name that glob imports give for two declarations gets no edge
 
-IF the glob imports of a module give two declarations for one name, THEN a reference to that name SHALL get no edge. A declaration that the module cannot see SHALL NOT count, and one declaration that two globs give SHALL count one time.
+IF the glob imports of a module give two declarations for one name, THEN a reference to that name SHALL get no edge. A declaration that the module cannot see SHALL NOT count. One declaration that two globs give SHALL count one time, and so SHALL the copies of a declaration in one module.
 
 #### Scenario: Two globs with one name
 
@@ -179,6 +199,11 @@ IF the glob imports of a module give two declarations for one name, THEN a refer
 
 - **WHEN** `src/lib.rs` holds `mod a { fn f() {} pub fn g() {} }`, `mod b { pub fn f() {} }` and `mod c { use super::a::*; use super::b::*; fn t() { f(); g(); } }`
 - **THEN** `t` has two call edges, to the `f` of `b` and to the `g` of `a`
+
+#### Scenario: Two conditional copies of one function
+
+- **WHEN** `src/util.rs` holds `#[cfg(unix)] pub fn helper() {}` and `#[cfg(windows)] pub fn helper() {}`, and `src/lib.rs` holds `use crate::util::*;` and `fn run() { helper(); }`
+- **THEN** `run` has one call edge, to the first `helper` of `src/util.rs`
 
 #### Scenario: One declaration through two globs
 
@@ -232,6 +257,16 @@ After a Rust file is added, changed or deleted, a sync SHALL leave the same node
 
 - **WHEN** `src/util.rs` holds `mod tests;` and `fn helper() {}`, `src/other.rs` declares `pub fn helper() {}`, `src/util/tests.rs` holds a glob import of `super` and of `crate::other` and `fn t() { helper(); }`, then `src/util.rs` loses its `helper`, and a sync runs
 - **THEN** `t` has one call edge, to the `helper` of `src/other.rs`, and the store holds the same nodes and edges as `codegraph index --force` gives
+
+#### Scenario: A method arrives in another module than its type
+
+- **WHEN** `src/util.rs` declares `pub struct T;`, `src/lib.rs` holds `mod util;`, `use util::*;` and `fn run(t: &T) { t.go(); }`, a sync runs, then `src/util.rs` also gets `mod ext { impl super::T { pub fn go(&self) {} } }`, and a sync runs again
+- **THEN** `codegraph callers go` lists `run`, and the store holds the same nodes and edges as `codegraph index --force` gives
+
+#### Scenario: A second glob gives a trait
+
+- **WHEN** `src/util.rs` declares `pub trait Area {}`, `src/lib.rs` holds a glob import of `crate::util` and of `crate::other`, and `struct Sq; impl Area for Sq {}`, then `src/other.rs` gets `pub trait Area {}`, and a sync runs
+- **THEN** `Sq` has no `implements` edge, and the store holds the same nodes and edges as `codegraph index --force` gives
 
 #### Scenario: An inline module gets another name
 

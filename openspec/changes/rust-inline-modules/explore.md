@@ -55,6 +55,7 @@ If nothing is done: `callers` and `impact` find 904 of 2,570 real callers in tha
 | F22 | `File.declared_module_key` holds the package or the namespace of a Java, Kotlin, C# or PHP file, one for each file. | `internal/schema/graph.proto` |
 | F23 | The module in a field and the module in the qualified name give equal ids and equal edges in both repositories. | comparison of two builds of the prototype |
 | F24 | Of six `explore` questions about ripgrep, four answers name each file that they named before, one has another file in place of one, and one loses a file. | two builds on ripgrep |
+| F25 | The index time grows with about the third power of the depth of nested modules: 200 take 0.7 s, 400 take 5 s, and 800 do not end in 30 s. Java, C# and TypeScript have the same growth on `main` (#609). | runs of the prototype and of `main`, and a CPU profile |
 | F16 | Earlier changes name several issues in the `Issue:` line. | `openspec/changes/archive/2026-12-25-receiver-types-from-declarations/proposal.md` |
 
 ## Assumptions
@@ -80,11 +81,12 @@ If nothing is done: `callers` and `impact` find 904 of 2,570 real callers in tha
 | C8 | Which name comes first? | A declaration of the module and a named import come before a glob name. | operator | no | yes | yes |
 | C9 | Are items and `use` declarations in a function body in scope? | No, as today. | agent | no | yes | yes |
 | C10 | How does a raw module name go into the field? | Without `r#`: `mod r#try` gives `try`. | agent | yes | no | yes |
-| C11 | When does a sync parse a file again that waits on a glob name? | When a declaration of that module and name appears or changes its visibility, and when any Rust declaration of that name goes away, private ones too. | agent | no | no | yes |
+| C11 | When does a sync parse a file again that waits on a glob name? | When a declaration of that module and name appears or changes its visibility, and when any Rust declaration of that name goes away, private ones too. A new method wakes each Rust file that waits on its name, in any module. | agent | no | no | yes |
 | C12 | How does a restricted visibility such as `pub(crate)` count for a glob? | As public. | agent | no | no | yes |
 | C13 | Does a path go through a module that a glob of another file brings in? | No. Inside one file it does. | agent | no | yes | yes |
 | C14 | Do the other languages fill the field in this change? | No. #608 covers Java, Kotlin, C#, PHP, C++, TypeScript and Ruby, because ids or rows change in each of their repositories. | operator | no | yes | yes |
 | C15 | How does a row show the module? | With the kind: `backslash (function in tests) crates/cli/src/escape.rs:96`. `node` gets a line, and JSON gets a key. The MCP references and the skill explain the form. | operator | no | yes | yes |
+| C16 | How deep does the indexer read nested inline modules? | 64 modules. A deeper declaration gets no node. | operator | no | yes | yes |
 
 ## Options
 
@@ -128,9 +130,10 @@ If nothing is done: `callers` and `impact` find 904 of 2,570 real callers in tha
 | id | risk | outcome | evidence |
 |---|---|---|---|
 | R1 | Modules that glob each other make a lookup walk many paths. | designed-out | A lookup visits each module once. F17 measures it, and a test holds it. |
-| R2 | A sync differs from a new index after a clash of two globs ends. | designed-out | F15 and C11. All 600 steps between 25 states give equal stores, and 480 random edit runs pass. A first form of the rule that woke only for public declarations failed for a caller inside the glob module, and a form that compared the module too failed for a deleted file. |
+| R2 | A sync differs from a new index after a clash of two globs ends. | designed-out | F15 and C11. All 600 steps between 25 states give equal stores, for functions, types, methods and traits, and 480 random edit runs pass. A first form of the rule that woke only for public declarations failed for a caller inside the glob module, and a form that compared the module too failed for a deleted file. |
 | R3 | The wrong edges of #592 and #593 become more frequent, because tests have many local names. | tested | F12 for #592. For #593 no new pair that scores as wrong has this cause; its rate was not measured alone. |
 | R8 | A search for a part of a module name lists the whole module. | designed-out | F20 and C2. |
+| R9 | A file with very deep modules holds up the index. | designed-out | F25 and C16. |
 | R4 | A name that had one declaration gets more, and a query by the bare name shows more rows. | accepted | F14. The operator saw the effect in the issue. A signature or a file still selects one. |
 | R5 | A large index grows more than these two. | accepted | F10. The growth follows the share of test code. No larger Rust repository was measured. |
 | R6 | A marker for a glob name equals the name of a real crate. | designed-out | The first prototype used `glob` and lost 38 calls to the crate `globset`. The marker must be text that no Rust path can hold. |
@@ -143,7 +146,7 @@ If nothing is done: `callers` and `impact` find 904 of 2,570 real callers in tha
 | premise | C2, C10, A1, A2, N1, N2, N3, F21, `internal/indexer/symbols/hierarchy.go` | O1, O4 |
 | old-data | A2, F3, F8, `internal/schema/extractor_revision_gen.go` | none |
 | evidence | A1 to A4, R1 to R7, C1 to C8 against the answers of the operator | O2 |
-| cells | C1 to C15 | none |
+| cells | C1 to C16 | none |
 | undecided | the walkthrough, the parts, R1 to R7 | none |
 | unasked | the parts against the two issues | none |
 | prior-art | P1 to P4 and their sources | none |

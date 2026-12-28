@@ -21,7 +21,7 @@ These blocks usually get their names from a glob import, which the indexer does 
 
 ## What Changes
 
-- Each function, method and type that an inline module of a Rust file declares gets a node, at any depth of modules. `codegraph search`, `callers`, `callees` and `impact` then find it.
+- Each function, method and type that an inline module of a Rust file declares gets a node, up to 64 modules deep. `codegraph search`, `callers`, `callees` and `impact` then find it.
 - A node gets a new stored field, `module`: the path of the module that the file declares around the declaration, such as `tests` or `a::b`. The qualified name stays as it is at the top level of a file, such as `width_is_one` or `Line.width`. Java works the same way today: the package `com.acme` is no part of the qualified name.
 - The module is a part of the id. Two functions with one name in two modules of a file are two nodes with stable ids. The ids of all other declarations do not change.
 - The field is for each language. In this change only Rust fills it.
