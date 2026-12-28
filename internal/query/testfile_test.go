@@ -79,8 +79,8 @@ func TestIsTestPath(t *testing.T) {
 		},
 		{
 			"php",
-			[]string{"tests/ATest.php", "ATest.php", "src/Component/Mailer/Tests/ATest.php"},
-			[]string{"tests/TestCase.php", "tests/bootstrap.php", "src/Latest.php", "src/Node/Test/NullTest.php"},
+			[]string{"tests/ATest.php", "ATest.php", "src/Component/Mailer/Tests/ATest.php", "src/Test/Unit/ATest.php", "src/Cart/ATest.php"},
+			[]string{"tests/TestCase.php", "tests/bootstrap.php", "src/Latest.php"},
 		},
 		{
 			"swift",
@@ -114,12 +114,23 @@ func TestIsTestPath(t *testing.T) {
 }
 
 // TestEveryIndexedExtensionHasATestAnswer checks that a new language
-// cannot join the index without a decision about its tests.
+// cannot join the index without a decision about its tests, and that each
+// language says which tests codegraph can miss. The list holds the
+// extensions whose test tool selects files by the names that isTestPath
+// takes.
 func TestEveryIndexedExtensionHasATestAnswer(t *testing.T) {
+	var noLimit []string
 	for ext := range extract.RegisteredLanguageExtensions() {
 		if _, ok := testConventionByExt[ext]; !ok {
 			t.Errorf("testConventionByExt has no entry for %s", ext)
 		}
+		if testLimit("a"+ext) == "" {
+			noLimit = append(noLimit, ext)
+		}
+	}
+	slices.Sort(noLimit)
+	if diff := cmp.Diff([]string{".go", ".php", ".py", ".rb"}, noLimit); diff != "" {
+		t.Errorf("extensions with no limit (-want +got):\n%s", diff)
 	}
 }
 

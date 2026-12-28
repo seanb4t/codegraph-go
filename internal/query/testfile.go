@@ -79,14 +79,6 @@ var javaScriptTests = func() func(string) bool {
 	}
 }()
 
-// phpTests is the default of PHPUnit. Below src it needs a directory of
-// tests, because Twig names production classes such as
-// src/Node/Expression/Test/NullTest.php.
-var phpTests = func() func(string) bool {
-	name, src, tests := matches(`Test\.php$`), matches(`(^|/)src/`), matches(`(^|/)[Tt]ests/`)
-	return func(p string) bool { return name(p) && (!src(p) || tests(p)) }
-}()
-
 // testConventionByExt is the one definition of a test file. Each indexed
 // extension has an entry. An entry whose pattern never takes the
 // extension, such as .hpp, is there for its limit.
@@ -112,8 +104,9 @@ var testConventionByExt = conventions(map[string]testConvention{
 	},
 	// The defaults of RSpec and Minitest. test_helper.rb holds the
 	// configuration of the tests in Rails.
-	".rb":  {isTest: func(p string) bool { return rubyTests(p) && path.Base(p) != "test_helper.rb" }},
-	".php": {isTest: phpTests},
+	".rb": {isTest: func(p string) bool { return rubyTests(p) && path.Base(p) != "test_helper.rb" }},
+	// The default of PHPUnit.
+	".php": {isTest: matches(`Test\.php$`)},
 	// The name that `swift package init` gives.
 	".swift": {isTest: matches(`Tests\.swift$`), limit: otherNameLimit("Swift")},
 	// The Google C++ Style Guide, which GoogleTest follows.

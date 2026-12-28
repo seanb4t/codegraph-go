@@ -109,7 +109,7 @@ A test that reaches a changed file only through an interface value is not in the
 | JavaScript only | also `*Spec.js` and `*Spec.mjs` below a directory `spec`, `test` or `tests`, and each `.js`, `.mjs` and `.cjs` file directly in a directory `test` outside `src` | [Jasmine](https://jasmine.github.io/setup/nodejs.html), [Mocha](https://mochajs.org/running/test-globs/) |
 | Rust | each file directly in a directory `tests`, `tests/*/main.rs`, and the file `tests.rs` of a module `tests` | [Cargo](https://doc.rust-lang.org/cargo/reference/cargo-targets.html#integration-tests), [the Rust book](https://doc.rust-lang.org/book/ch11-03-test-organization.html) |
 | Ruby | `*_spec.rb`, `*_test.rb`, and `test_*.rb` below a directory `test`, without `test_helper.rb` | [RSpec](https://github.com/rspec/rspec/blob/main/rspec-core/lib/rspec/core/configuration.rb), [Minitest](https://github.com/minitest/minitest), [Rails](https://guides.rubyonrails.org/testing.html) |
-| PHP | `*Test.php`; below `src` only in a directory `Tests` or `tests` | [PHPUnit](https://docs.phpunit.de/en/12.5/organizing-tests.html) |
+| PHP | `*Test.php` | [PHPUnit](https://docs.phpunit.de/en/12.5/organizing-tests.html) |
 | Swift | `*Tests.swift` | the template of [`swift package init`](https://github.com/swiftlang/swift-package-manager/blob/main/Sources/Workspace/InitPackage.swift) |
 | C++ | `*_test.cc`, `*_unittest.cc`, also with `.cpp` and `.cxx` | [Google C++ Style Guide](https://google.github.io/styleguide/cppguide.html#File_Names) |
 | C | no known convention | |
@@ -117,12 +117,12 @@ A test that reaches a changed file only through an interface value is not in the
 - Every symbol of a test file counts, also a helper in it.
 - A helper in a file with another name, such as `tests/conftest.py`, is no test. The exceptions are the directories that the table names, such as `__tests__`.
 - `affected` stops at a Go test. In the other languages a helper can have the name of a test, such as `TestUtils.java`. There, `affected` lists the file and goes on to the tests behind it.
-- The name of a function does not make a test. A production class can have the name `TestConnectionPool`. A production file with the name of a test does count, such as `src/jinja2/tests.py` of Jinja2.
+- The name of a function does not make a test. A production class can have the name `TestConnectionPool`. A production file with the name of a test does count, such as `src/jinja2/tests.py` of Jinja2 or `src/Node/Expression/Test/NullTest.php` of Twig.
 - Some default names are left out, because they are also common names of other files. Examples are `test-*.js` of Node.js (`test-utils.js`), `test*.py` of unittest (`testing.py`), and `IT*.java` of Failsafe (`ITask.java`).
 - Neither command lists a test in a file with another name. Projects in Java, Kotlin, C#, Swift and C++ can have such tests, because their build tools accept every name.
 - In TypeScript and JavaScript, the index records no caller for a call inside a top-level callback, such as `it("runs", () => { run(); })`. If a test calls a function only there, neither command lists it.
 - In Rust, neither command lists a unit test inside a source file, or a test in a module of an integration test, such as `tests/suite/login.rs`.
-- For C and for the three limits above, both commands print a note that says which tests can be missing.
+- For C and for the three limits above, `affected` prints a note that says which tests can be missing. `explore` prints it when a caller of a symbol is in a file that is no test file. At a symbol with no caller, `explore` says nothing about tests.
 
 ## Semantic Evaluation Evidence
 
