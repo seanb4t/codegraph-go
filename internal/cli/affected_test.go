@@ -263,3 +263,40 @@ func TestAffectedFilter(t *testing.T) {
 		}
 	})
 }
+
+// TestAffectedNotesALanguageWithoutTestNames checks the plain, the quiet
+// and the JSON output for a C file, whose tests no file name shows, and
+// the plain output that holds both a test and a note.
+func TestAffectedNotesALanguageWithoutTestNames(t *testing.T) {
+	dir := t.TempDir()
+	for name, src := range map[string]string{
+		"a.c":        "int run(void) { return 1; }\n",
+		"A.java":     "package app;\nclass A { void run() {} }\n",
+		"ATest.java": "package app;\nclass ATest { void runs() { A a = new A(); a.run(); } }\n",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if out, _, err := execCmd("init", dir, "--quiet"); err != nil {
+		t.Fatalf("init: %v\noutput: %s", err, out)
+	}
+	const note = "codegraph knows no usual file name of a C test, so it lists no test in a C file"
+
+	for _, tc := range []struct {
+		file, flag, want string
+	}{
+		{"A.java", "--color=never", "1 affected test(s):\n  runs (method) ATest.java:2\nnote: codegraph does not list a Java or Kotlin test in a file without a usual test name\n"},
+		{"a.c", "--color=never", "no test files found\nnote: " + note + "\n"},
+		{"a.c", "--quiet", ""},
+		{"a.c", "--json", `{"files":["a.c"],"affectedTests":[],"notes":["` + note + `"]}` + "\n"},
+	} {
+		out, _, err := execCmd("affected", tc.file, "-p", dir, tc.flag)
+		if err != nil {
+			t.Fatalf("affected %s %s: %v", tc.file, tc.flag, err)
+		}
+		if out != tc.want {
+			t.Errorf("affected %s %s = %q, want %q", tc.file, tc.flag, out, tc.want)
+		}
+	}
+}

@@ -267,6 +267,18 @@ func TestHardTestExclusion_DropsTestFileByDefault(t *testing.T) {
 	}
 }
 
+// TestHardTestExclusion_KeepsAProductionFileNamedTests checks that a name
+// that only one language reads as a test does not drop a file: Jinja2
+// implements its template tests in tests.py.
+func TestHardTestExclusion_KeepsAProductionFileNamedTests(t *testing.T) {
+	fileScores := map[string]float64{"src/jinja2/tests.py": 10}
+	applyHardTestExclusion(fileScores, "test_sameas")
+
+	if _, ok := fileScores["src/jinja2/tests.py"]; !ok {
+		t.Error("src/jinja2/tests.py was dropped, want it kept")
+	}
+}
+
 // TestHardTestExclusion_DropsIconI18nFileByDefault pins H15's icon/i18n
 // component of the low-value set.
 func TestHardTestExclusion_DropsIconI18nFileByDefault(t *testing.T) {

@@ -39,10 +39,19 @@ func newAffectedCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "affected [files...]",
 		Short: "List test symbols impacted by changes to the given files",
-		Long: "List the symbols of Go test files (_test.go) that reach a symbol of the\n" +
-			"given files through a chain of calls that the index stores. A chain ends\n" +
-			"at its first symbol of a test file, and a symbol of a given file is not\n" +
-			"listed.\n\n" +
+		Long: "List the symbols of test files that reach a symbol of the given files\n" +
+			"through a chain of calls that the index stores. A symbol of a given file\n" +
+			"is not listed.\n\n" +
+			"The path of a file shows whether it is a test file, by the convention of\n" +
+			"its language: a_test.go, ATest.java, test_a.py or a.test.ts. A chain ends\n" +
+			"at a Go test file, so a test behind a helper in that file is not listed.\n" +
+			"In the other languages it goes on. The names of each language are in\n" +
+			"https://github.com/seanb4t/codegraph-go/blob/main/docs/LANGUAGE-CAPABILITY-MATRIX.md\n\n" +
+			"In every language but Go, a note in the output says why a test can be\n" +
+			"missing. --quiet prints only paths, so it prints no note. --json has the\n" +
+			"notes. In Go, a test in a function literal of a package variable, as\n" +
+			"Ginkgo has it, is not listed. A given file that the index does not hold\n" +
+			"gives no test, and a chain longer than --depth gives none.\n\n" +
 			"A call through a value of an interface type is no call of a type that\n" +
 			"implements the interface. So a test that reaches a changed file only\n" +
 			"through an interface value is not listed.",
@@ -158,12 +167,15 @@ func newAffectedCmd() *cobra.Command {
 			// oversight, now closed.
 			fmt.Fprint(out, query.WorktreeNotice(eng.WorktreeMismatch(cmd.Context())))
 			if len(result.AffectedTests) == 0 {
-				fmt.Fprintln(out, "no test files affected")
-				return nil
+				fmt.Fprintln(out, result.NoTestsText())
+			} else {
+				fmt.Fprintf(out, "%d affected test(s):\n", len(result.AffectedTests))
 			}
-			fmt.Fprintf(out, "%d affected test(s):\n", len(result.AffectedTests))
 			for _, l := range result.AffectedTests {
 				fmt.Fprintf(out, "  %s (%s) %s:%d\n", l.Name, l.Kind, l.FilePath, l.StartLine)
+			}
+			for _, note := range result.Notes {
+				fmt.Fprintf(out, "note: %s\n", note)
 			}
 			return nil
 		},
@@ -174,7 +186,7 @@ func newAffectedCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&stdinFlag, "stdin", false, "read changed file paths from stdin, one per line (union'd with positional args)")
 	cmd.Flags().IntVarP(&depth, "depth", "d", 0, "BFS depth (default 5, max 50)")
 	cmd.Flags().StringVarP(&filter, "filter", "f", "", "glob to narrow affected test paths (filepath.Match syntax)")
-	cmd.Flags().BoolVarP(&quiet, "quiet", "q", false, "emit only affected test file paths, one per line (no summary, no worktree notice)")
+	cmd.Flags().BoolVarP(&quiet, "quiet", "q", false, "emit only affected test file paths, one per line (no summary, no note, no worktree notice)")
 
 	return cmd
 }

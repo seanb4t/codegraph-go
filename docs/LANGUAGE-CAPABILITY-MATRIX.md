@@ -95,6 +95,36 @@ In Java, the index knows the type of a parameter `Runner r`, so `r.run()` is a c
 
 A test that reaches a changed file only through an interface value is not in the list of `affected`.
 
+## Test files
+
+`affected` lists tests, and `explore` names the test files among the callers of a symbol. Both read the path of a file to decide whether it is a test file. The names are the ones that the test tools of the language use by default. Where the tools accept every name, they come from a guideline or a template:
+
+| Language | A test file | Source of the names |
+|---|---|---|
+| Go | `*_test.go` | `go help test` |
+| Java, Kotlin | `*Test`, `*Tests`, `*TestCase`, `*ITCase`, `*IT` after a lowercase letter or a digit, and `Test*` before a capital letter, a digit or `_` below a directory `test` or `tests`; each only outside a production root such as `src/main` or `src/commonMain` | [Surefire](https://maven.apache.org/surefire/maven-surefire-plugin/test-mojo.html#includes), [Failsafe](https://maven.apache.org/surefire/maven-failsafe-plugin/integration-test-mojo.html#includes) |
+| C# | `*Test.cs`, `*Tests.cs` | [ASP.NET Core guidelines](https://github.com/dotnet/aspnetcore/wiki/Engineering-guidelines#unit-test-class-naming), [ASP.NET Core samples](https://learn.microsoft.com/aspnet/core/mvc/controllers/testing) |
+| Python | `test_*.py`, `*_test.py`, `tests.py` | [pytest](https://docs.pytest.org/en/stable/explanation/goodpractices.html#conventions-for-python-test-discovery), [Django](https://docs.djangoproject.com/en/stable/topics/testing/overview/) |
+| TypeScript, TSX, JavaScript | `*.test.*`, `*.spec.*`, `*-test.*`, `*_test.*`, `*-spec.*`, `*_spec.*`, each file below `__tests__`, and `test.*` at the root | [Jest](https://jestjs.io/docs/configuration#testmatch-arraystring), [Vitest](https://vitest.dev/config/include), [Node.js](https://nodejs.org/api/test.html#running-tests-from-the-command-line), [NestJS](https://docs.nestjs.com/fundamentals/testing) |
+| JavaScript only | also `*Spec.js` and `*Spec.mjs` below a directory `spec`, `test` or `tests`, and each `.js`, `.mjs` and `.cjs` file directly in a directory `test` outside `src` | [Jasmine](https://jasmine.github.io/setup/nodejs.html), [Mocha](https://mochajs.org/running/test-globs/) |
+| Rust | each file directly in a directory `tests`, `tests/*/main.rs`, and the file `tests.rs` of a module `tests` | [Cargo](https://doc.rust-lang.org/cargo/reference/cargo-targets.html#integration-tests), [the Rust book](https://doc.rust-lang.org/book/ch11-03-test-organization.html) |
+| Ruby | `*_spec.rb`, `*_test.rb`, and `test_*.rb` below a directory `test`, without `test_helper.rb` | [RSpec](https://github.com/rspec/rspec/blob/main/rspec-core/lib/rspec/core/configuration.rb), [Minitest](https://github.com/minitest/minitest), [Rails](https://guides.rubyonrails.org/testing.html) |
+| PHP | `*Test.php` | [PHPUnit](https://docs.phpunit.de/en/12.5/organizing-tests.html) |
+| Swift | `*Tests.swift` | the template of [`swift package init`](https://github.com/swiftlang/swift-package-manager/blob/main/Sources/Workspace/InitPackage.swift) |
+| C++ | `*_test.cc`, `*_unittest.cc`, also with `.cpp` and `.cxx` | [Google C++ Style Guide](https://google.github.io/styleguide/cppguide.html#File_Names) |
+| C | no known convention | |
+
+- Every symbol of a test file counts, also a helper in it.
+- A helper in a file with another name, such as `tests/conftest.py`, is no test. The exceptions are the directories that the table names, such as `__tests__`.
+- `affected` stops at a Go test file. It does not list a test in another file that reaches the change only through a helper in that file. Both files are in the same directory, so `go test` on that package runs both. In the other languages, `affected` lists a helper with the name of a test, such as `TestUtils.java`, and goes on to the tests behind it.
+- The name of a function does not make a test. A production class can have the name `TestConnectionPool`. Except below a production root of Java or Kotlin, a production file with the name of a test does count, such as `src/jinja2/tests.py` of Jinja2 or `src/Node/Expression/Test/NullTest.php` of Twig.
+- Some default names are left out, because they are also common names of other files. Examples are `test-*.js` of Node.js (`test-utils.js`), `test*.py` of unittest (`testing.py`), and `IT*.java` of Failsafe (`ITask.java`).
+- Neither command lists a test in a file with another name. Projects in Java, Kotlin, C#, Swift and C++ can have such tests, because their build tools accept every name.
+- In TypeScript, JavaScript, Ruby and PHP, the index records no caller for a call that no named function makes. The call in `it("runs", () => { run(); })` is an example, and so is each call in an RSpec block or in `test "runs" do` of Rails. If a test calls a function only there, neither command lists it. The same holds for Kotest in Kotlin, Catch2 in C++ and Ginkgo in Go.
+- In PHP, the index misses calls from another namespace, such as `App\Tests`. In Ruby, it misses many calls into another file. In Python, it misses a call on a value without a known type, such as `client.get()` on a parameter that a pytest fixture fills.
+- In Rust, neither command lists a unit test inside a source file. It also lists no test in a module of an integration test, such as `tests/suite/login.rs`.
+- In every language but Go, `affected` prints a note that says why a test can be missing. `explore` prints it when a caller of a symbol is in a file that is no test file. At a symbol with no caller, `explore` says nothing about tests.
+
 ## Semantic Evaluation Evidence
 
 The semantic evaluation checks what the graph says about source. `task eval:semantic` compares CodeGraph with authored facts that independent tools qualify, and prints the current precision and recall. The format and the rules are in [`testdata/semantic/README.md`](../testdata/semantic/README.md).

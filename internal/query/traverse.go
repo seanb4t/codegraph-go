@@ -600,6 +600,19 @@ type ImpactResult struct {
 type AffectedResult struct {
 	Files         []string   `json:"files"`
 	AffectedTests []Location `json:"affectedTests"`
+	// Notes says why the list can miss a test (testLimit). Affected says
+	// which files give a note.
+	Notes []string `json:"notes,omitempty"`
+}
+
+// NoTestsText is the text of a result that lists no test. It says that
+// no test is affected only when Notes is empty. It does not know that a
+// depth, a filter or a path that is not in the index removed a test.
+func (r AffectedResult) NoTestsText() string {
+	if len(r.Notes) == 0 {
+		return "no test files affected"
+	}
+	return "no test files found"
 }
 
 // Callees returns symbol's forward call targets via a direct
@@ -810,19 +823,14 @@ func (e *Engine) ImpactSelected(sel Selector, file string, depth int) (ImpactRes
 }
 
 // isTestSymbol is D-07's test-file heuristic: a node counts as a test
-// symbol if its file ends _test.go.
+// symbol if its file is a test file of its language (isTestPath).
 //
-// WR-07 (08-REVIEW.md): the previous name-based fallback (any node whose
-// Name started with Test*/Benchmark*, regardless of file) is dropped — a
-// production helper merely named e.g. TestConnectionPool or
-// BenchmarkSuiteResults is not a runnable Go test/benchmark function and
-// was being misclassified as one, inflating affected's output with false
-// positives. The _test.go-suffix check alone already covers Go's own
-// test-function-naming convention: a TestXxx function not in a _test.go
-// file cannot be run by `go test` in the first place, so the fallback
-// added false positives without ever covering a real gap.
+// WR-07 (08-REVIEW.md): the name of the symbol must not count. A
+// production helper named e.g. TestConnectionPool or
+// BenchmarkSuiteResults is no test, and a Go TestXxx function outside a
+// _test.go file cannot be run by `go test`.
 func isTestSymbol(n *schema.Node) bool {
-	return goextract.IsGoTestFile(n.FilePath)
+	return isTestPath(n.FilePath)
 }
 
 // Affected derives impacted test files/symbols for a set of changed
@@ -832,15 +840,21 @@ func isTestSymbol(n *schema.Node) bool {
 // Mirrors Impact's frontier/next-frontier loop shape (traverse.go
 // above), but with the documented test-files-as-leaves pruning rule instead
 // of Impact's "expand everything": a dependent that passes isTestSymbol
-// is recorded as an affected test AND is a leaf — it is never queued
-// for further expansion, so its own dependents can never surface at any
-// depth. A non-test dependent is queued for the next hop and is never
-// itself recorded as an affected test. There is no golden oracle for
+// is recorded as an affected test, and a Go test is also a leaf — it is
+// never queued for further expansion, so its own dependents can never
+// surface at any depth. In another language the walk goes on behind it
+// (testConvention.leaf). A non-test dependent
+// is queued for the next hop and is never itself recorded as an affected
+// test. There is no golden oracle for
 // this command (D-07a); behavior is proved structurally in
 // traverse_test.go against seeded call chains.
 //
 // The walk follows only stored calls, as Callers does. A test that
 // reaches a changed file only through an interface value is not listed.
+//
+// Notes holds the testLimit of each given file, and of each file that the
+// walk reaches and that is no test file by its name. A given file can be a
+// helper with the name of a test, so its name does not matter.
 func (e *Engine) Affected(files []string, depth int) (AffectedResult, error) {
 	if err := validateDepth(depth); err != nil {
 		return AffectedResult{}, err
@@ -902,6 +916,10 @@ func (e *Engine) Affected(files []string, depth int) (AffectedResult, error) {
 	}
 
 	tests := []Location{}
+	limits := make(map[string]bool)
+	for _, f := range files {
+		limits[testLimit(f)] = true
+	}
 	for d := 0; d < depth && len(frontier) > 0; d++ {
 		var next []*schema.Node
 		for _, n := range frontier {
@@ -920,11 +938,12 @@ func (e *Engine) Affected(files []string, depth int) (AffectedResult, error) {
 				}
 				visited[edge.Source] = true
 				if isTestSymbol(dep) {
-					// documented test-files-as-leaves semantics: record, but do
-					// NOT queue for expansion — a test dependent's own
-					// dependents are never pulled into the BFS.
 					tests = append(tests, nodeLocation(dep))
-					continue
+					if endsWalk(dep.FilePath) {
+						continue
+					}
+				} else {
+					limits[testLimit(dep.FilePath)] = true
 				}
 				next = append(next, dep)
 			}
@@ -935,7 +954,7 @@ func (e *Engine) Affected(files []string, depth int) (AffectedResult, error) {
 	// WR-05: sort for deterministic output, mirroring Impact/Callers above.
 	sortLocations(tests)
 
-	return AffectedResult{Files: files, AffectedTests: tests}, nil
+	return AffectedResult{Files: files, AffectedTests: tests, Notes: limitNotes(limits)}, nil
 }
 
 // MarshalCalleesJSON, MarshalCallersJSON, MarshalImpactJSON, and

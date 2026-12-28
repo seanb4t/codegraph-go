@@ -330,13 +330,14 @@ func RenderNodeMultiDef(symbol string, matches []*schema.Node, fetch nodeSection
 // "- `name` (path:line) — N caller(s) in `path`" where path is the
 // symbol's OWN file (not the callers' files — the golden's "3 callers in
 // `internal/cli/finish.go`" counts all 3 callers of mergeStyle, which is
-// itself defined in finish.go), plus one of two mutually-exclusive
+// itself defined in finish.go), plus at most one of two mutually-exclusive
 // trailing clauses (EXPL-04, RESEARCH §5): "; tests: `path`, ..." listing
 // the distinct files among those callers that are test symbols
 // (isTestSymbol, D-07's heuristic) when at least one exists, or — when the
 // root has direct callers but NONE of them are covered by a test — the
-// EXACT string "; ⚠️ no covering tests found" (verbatim, note "found", the
-// emoji, and that it is appended, not a standalone line). A root with
+// text of NoTestsClause, which is the EXACT string "⚠️ no covering tests
+// found" (verbatim, note "found", the emoji, and that it is appended, not
+// a standalone line) when bl has no Notes. A root with
 // ZERO callers gets NEITHER clause, mirroring the documented early-continue before
 // this block is ever reached for a caller-less root.
 func renderBlastBullet(bl ExploreBlast) string {
@@ -357,7 +358,7 @@ func renderBlastBullet(bl ExploreBlast) string {
 		}
 		s += "; tests: " + strings.Join(quoted, ", ")
 	case bl.CallerCount > 0:
-		s += "; ⚠️ no covering tests found"
+		s += "; " + bl.NoTestsClause()
 	}
 	return s
 }
@@ -443,6 +444,9 @@ func RenderExplore(query string, fileCount, symbolCount int, groups []ExploreFil
 	for _, bl := range blasts {
 		b.WriteString(renderBlastBullet(bl))
 		b.WriteByte('\n')
+	}
+	for _, note := range BlastNotes(blasts) {
+		fmt.Fprintf(&b, "- note: %s\n", note)
 	}
 	b.WriteString("\n**Source Code**\n\n")
 	fmt.Fprintf(&b, "> %s\n\n", sourceDisclaimer)

@@ -464,6 +464,14 @@ func TestGatherTestDampen(t *testing.T) {
 		}
 	})
 
+	t.Run("dampened when only its own language reads the name as a test", func(t *testing.T) {
+		candidates := []gatherCandidate{{Node: &schema.Node{Id: "login", FilePath: "e2e/login.spec.ts"}, Score: 100}}
+		applyTestFileDampening(candidates, "find the bar helper", nil)
+		if want := 100 * testFileDampeningFactor; candidates[0].Score != want {
+			t.Fatalf("score = %v, want %v", candidates[0].Score, want)
+		}
+	})
+
 	t.Run("not dampened when query mentions test", func(t *testing.T) {
 		candidates := []gatherCandidate{{Node: testNode, Score: 100}}
 		applyTestFileDampening(candidates, "find the test helper", nil)
