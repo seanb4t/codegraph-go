@@ -202,6 +202,7 @@ The indexer revision is new, so the first sync rebuilds each store one time. The
 - A declaration more than 64 inline modules deep, or in a module with a path of more than 1,024 bytes. It gets no node.
 - A name that needs more than the limits of D3 allow. It gets no edge.
 - The `#[cfg]` copies of a module. A call reaches one copy (#604).
+- A module or type and a function of two other files that are imported with one local name. Only the first import counts, as today.
 - A function and a type with one name that two globs give. A call to the name gets no edge, although Rust keeps functions and types apart.
 - An import of a module beside the importing one in the same file. A glob takes it as if it were public. Rust refuses it when it is private, so code that compiles gets the name from another place. If that place is a second glob, the call gets no edge.
 - A glob of an enum, such as `use Color::*`. Variants have no node.

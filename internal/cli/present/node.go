@@ -73,12 +73,21 @@ func writeSingleDef(b *strings.Builder, pal Palette, d *query.DefinitionDetail) 
 	b.WriteString(pal.Label.Render("Location:") + " ")
 	b.WriteString(pal.Path.Render(sanitizeControl(n.FilePath) + ":" + strconv.Itoa(int(n.StartLine))))
 	b.WriteString("\n")
+	writeModule(b, pal, n)
 	b.WriteString(pal.Label.Render("Signature:") + " ")
 	b.WriteString(pal.Value.Render(sanitizeControl(n.Signature)))
 	b.WriteString("\n")
 	b.WriteString(pal.Header.Render(query.TrailHeader) + "\n")
 	for _, row := range query.TrailRows(d) {
 		b.WriteString(pal.Label.Render(row.Label) + " " + writeNodeRefs(pal, row.Nodes, row.Suffix) + "\n")
+	}
+}
+
+// writeModule writes the module line of n, and nothing when the file
+// declares no module around it.
+func writeModule(b *strings.Builder, pal Palette, n *schema.Node) {
+	if n.Module != "" {
+		b.WriteString(pal.Label.Render("Module:") + " " + pal.Value.Render(sanitizeControl(n.Module)) + "\n")
 	}
 }
 
@@ -120,6 +129,7 @@ func writeNodeSection(pal Palette, d *query.DefinitionDetail) string {
 	b.WriteString(pal.Label.Render("Location:") + " ")
 	b.WriteString(pal.Path.Render(sanitizeControl(n.FilePath) + ":" + strconv.Itoa(int(n.StartLine))))
 	b.WriteString("\n")
+	writeModule(&b, pal, n)
 	b.WriteString(pal.Label.Render("Signature:") + " ")
 	b.WriteString(pal.Value.Render(sanitizeControl(n.Signature)))
 	b.WriteString("\n\n")
@@ -191,7 +201,7 @@ func writeMultiDef(b *strings.Builder, pal Palette, m *query.MultiDefDetail) err
 			b.WriteString("- ")
 			b.WriteString(pal.Value.Render(sanitizeControl(n.Name)))
 			b.WriteString(" (")
-			b.WriteString(pal.Label.Render(sanitizeControl(n.Kind)))
+			b.WriteString(pal.Label.Render(sanitizeControl(query.KindLabel(n.Kind, n.Module))))
 			b.WriteString(") — ")
 			b.WriteString(pal.Path.Render(sanitizeControl(n.FilePath) + ":" + strconv.Itoa(int(n.StartLine))))
 			b.WriteString("\n")

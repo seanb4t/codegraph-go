@@ -13,3 +13,5 @@ Show a symbol's signature, calls, and callers, or a line-numbered file read.
 ## Result
 
 Markdown text.
+
+A line `**Module:** tests` after the location means that the file declares the definition in the module `tests`, for example `mod tests { ... }` in Rust. The module is no part of the name: query `backslash`, not `tests::backslash`.

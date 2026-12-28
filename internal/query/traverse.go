@@ -492,6 +492,7 @@ func nodeLocation(n *schema.Node) Location {
 		Kind:      n.Kind,
 		FilePath:  n.FilePath,
 		StartLine: n.StartLine,
+		Module:    n.Module,
 	}
 }
 

@@ -15,6 +15,10 @@ description: Use when asked where X is defined, how Y works, what calls X, or wh
 | Which files are involved? | `codegraph_files` |
 | Is the index current? | `codegraph_status` |
 
+## A module in a row
+
+A row such as `backslash (function in tests) src/lib.rs:2` is the function `backslash` in the module `tests` that its file declares, for example `mod tests { ... }` in Rust. The module is no part of the name: query `backslash`, not `tests::backslash`.
+
 ## When not to reach for codegraph
 
 With no `.codegraph/` directory at the repository root, skip codegraph entirely — use grep, find, and ordinary file reads instead. Indexing is the user's decision, not something to prompt for.

@@ -163,7 +163,7 @@ func newAffectedCmd() *cobra.Command {
 			}
 			fmt.Fprintf(out, "%d affected test(s):\n", len(result.AffectedTests))
 			for _, l := range result.AffectedTests {
-				fmt.Fprintf(out, "  %s (%s) %s:%d\n", l.Name, l.Kind, l.FilePath, l.StartLine)
+				fmt.Fprintf(out, "  %s\n", locationRow(l))
 			}
 			return nil
 		},

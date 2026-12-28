@@ -20,6 +20,11 @@ type Location struct {
 	FilePath  string `json:"filePath"`
 	StartLine int32  `json:"startLine"`
 
+	// Module is the path of the modules that the file declares around the
+	// symbol (schema.Node.module), or "" for none. KindLabel gives the
+	// text of a row.
+	Module string `json:"module,omitempty"`
+
 	// Signature and Ambiguous are set when the query spans an overload
 	// set or selects one overload, and are empty otherwise. In callers
 	// and impact, Signature is the overload the row calls and Ambiguous
@@ -193,14 +198,8 @@ func (e *Engine) Search(term, kind string, limit int) ([]Location, error) {
 		n = MaxLimit
 	}
 	locations := make([]Location, n)
-	for i := 0; i < n; i++ {
-		node := ranked[i].node
-		locations[i] = Location{
-			Name:      node.Name,
-			Kind:      node.Kind,
-			FilePath:  node.FilePath,
-			StartLine: node.StartLine,
-		}
+	for i := range locations {
+		locations[i] = nodeLocation(ranked[i].node)
 	}
 	return locations, nil
 }
@@ -216,6 +215,7 @@ type queryNodeJSON struct {
 	Kind          string  `json:"kind"`
 	Name          string  `json:"name"`
 	QualifiedName string  `json:"qualifiedName"`
+	Module        string  `json:"module,omitempty"`
 	FilePath      string  `json:"filePath"`
 	Language      string  `json:"language"`
 	StartLine     int32   `json:"startLine"`
@@ -253,6 +253,7 @@ func renderQueryNodeJSON(n *schema.Node) queryNodeJSON {
 		Kind:          n.Kind,
 		Name:          n.Name,
 		QualifiedName: n.QualifiedName,
+		Module:        n.Module,
 		FilePath:      n.FilePath,
 		Language:      n.Language,
 		StartLine:     n.StartLine,
