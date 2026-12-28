@@ -193,6 +193,31 @@ func TestRustImportHops(t *testing.T) {
 	}
 }
 
+// TestRustPathText checks that the calls of a file stop to repeat the path
+// of their module when the paths need more than maxPathText.
+func TestRustPathText(t *testing.T) {
+	const calls = 1000
+	src := "mod " + strings.Repeat("m", 2*maxPathText/calls) + " { fn ok() {} fn f() { " + strings.Repeat("ok();", calls) + " } }\n"
+	result, err := Extract(newTestParser(t), "mylib", "src/lib.rs", []byte(src))
+	if err != nil || result.Err != nil {
+		t.Fatalf("Extract: %v, %v", err, result.Err)
+	}
+	var size, resolved, unknown int
+	for _, ref := range result.Unresolved {
+		switch {
+		case ref.Kind != goextract.RefKindCalls:
+		case ref.PkgAlias == goextract.UnknownAlias("identifier"):
+			unknown++
+		default:
+			resolved++
+			size += len(ref.PkgAlias)
+		}
+	}
+	if resolved == 0 || resolved+unknown != calls || size > maxPathText {
+		t.Errorf("%d calls have a path, %d have none, and the paths have %d bytes; want %d calls, some with a path, and at most %d bytes", resolved, unknown, size, calls, maxPathText)
+	}
+}
+
 // TestRustNameLimits checks that the extractor reads a file of the largest
 // size whose names repeat each other's text. Without the limits of scope.go,
 // the time or the memory grows with the square of the size of the file.

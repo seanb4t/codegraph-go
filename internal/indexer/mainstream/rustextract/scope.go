@@ -214,7 +214,7 @@ func newScopes(key, relPath string, root *tree_sitter.Node, src []byte) []*scope
 func declarationsIn(body *tree_sitter.Node) int {
 	total := int(body.NamedChildCount())
 	for i := range body.NamedChildCount() {
-		if block := body.NamedChild(i).ChildByFieldName("body"); block != nil {
+		if block := body.NamedChild(i).ChildByFieldName("body"); block != nil && block.Kind() == "declaration_list" {
 			total += int(block.NamedChildCount())
 		}
 	}
@@ -681,10 +681,18 @@ func (ex *extractor) noCrate(p place) place {
 	return p
 }
 
-// text returns p as pass 2 reads it. A globPlace gets an entry in
-// GlobNames, and its text is the alias of the entry.
+// text returns p as pass 2 reads it, and "" when the file has no room left
+// for it (maxPathText). A globPlace gets an entry in GlobNames, and its
+// text is the alias of the entry.
 func (ex *extractor) text(p place) string {
 	if p.kind != globPlace {
+		size := len(p.path)
+		if p.kind == itemPlace {
+			size += len(p.scope.path)
+		}
+		if !ex.scope.fits(size) {
+			return ""
+		}
 		return p.text()
 	}
 	use := globUse{names: p.glob, missing: p.path}
