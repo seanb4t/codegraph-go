@@ -1,0 +1,37 @@
+# Spec Delta
+
+## ADDED Requirements
+
+### Requirement: Affected says when the index skipped test files
+
+WHEN the index skipped a test file for its build constraint or its size, `affected` SHALL print one note with the number of such files and the command that lists them. A file is a test file by the naming convention of its language. The note SHALL also be in `notes` of the `--json` output. `--quiet` SHALL print no note.
+
+#### Scenario: Skipped test files
+
+- **WHEN** the index records 329 Go test files with the reason build tag, and a user runs `codegraph affected a.go`
+- **THEN** the output has the line `note: the index skipped 329 test files, so a test can be missing; see codegraph status --skipped`
+
+#### Scenario: One skipped test file of another language
+
+- **WHEN** the index records `tests/test_big.py` with the reason size limit as its only skipped test file, and a user runs `codegraph affected a.go`
+- **THEN** the output has the line `note: the index skipped 1 test file, so a test can be missing; see codegraph status --skipped`
+
+#### Scenario: A skipped file that is no test
+
+- **WHEN** the index records `lib/open_windows.go` with the reason build tag as its only skipped source file, and a user runs `codegraph affected a.go`
+- **THEN** the output is the output from before this requirement, byte for byte
+
+#### Scenario: The note in JSON
+
+- **WHEN** the index records 329 Go test files with the reason build tag, and a user runs `codegraph affected a.go --json`
+- **THEN** `notes` holds the text of the note without `note: `
+
+#### Scenario: Two notes
+
+- **WHEN** the index records skipped test files, and the walk of `affected` also gives a note about the language of a file
+- **THEN** the output has both notes, the note about the skipped files first
+
+#### Scenario: Quiet
+
+- **WHEN** the index records skipped test files, and a user runs `codegraph affected a.go --quiet`
+- **THEN** the output holds only paths of test files
