@@ -944,7 +944,7 @@ SOFTWARE.
 ----------------------------------------
 
 Name: tailwind-variants
-Version: 4.1.0
+Version: 4.2.1
 License: MIT
 Source: https://github.com/heroui-inc/tailwind-variants
 
