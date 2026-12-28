@@ -52,10 +52,19 @@ List test symbols impacted by changes to the given files
 
 ### Synopsis
 
-List the symbols of Go test files (_test.go) that reach a symbol of the
-given files through a chain of calls that the index stores. A chain ends
-at its first symbol of a test file, and a symbol of a given file is not
-listed.
+List the symbols of test files that reach a symbol of the given files
+through a chain of calls that the index stores. A chain ends at its first
+symbol of a test file, and a symbol of a given file is not listed.
+
+The name of a file shows whether it is a test file, by the convention of
+its language: a_test.go, ATest.java, test_a.py or a.test.ts. A helper with
+another name is no test, but the walk goes through it to the tests that
+call it. docs/LANGUAGE-CAPABILITY-MATRIX.md lists the names of each
+language.
+
+For C no convention is known, and a unit test inside a Rust source file is
+not listed. A note in the output says so when the walk reaches such a
+file. --quiet prints no note.
 
 A call through a value of an interface type is no call of a type that
 implements the interface. So a test that reaches a changed file only
@@ -73,7 +82,7 @@ codegraph affected [files...] [flags]
   -h, --help[=true|false]    help for affected
   -j, --json[=true|false]    emit JSON output
   -p, --path string          repo path (default: cwd)
-  -q, --quiet[=true|false]   emit only affected test file paths, one per line (no summary, no worktree notice)
+  -q, --quiet[=true|false]   emit only affected test file paths, one per line (no summary, no note, no worktree notice)
       --stdin[=true|false]   read changed file paths from stdin, one per line (union'd with positional args)
 ```
 

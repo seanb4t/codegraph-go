@@ -336,7 +336,8 @@ func RenderNodeMultiDef(symbol string, matches []*schema.Node, fetch nodeSection
 // (isTestSymbol, D-07's heuristic) when at least one exists, or — when the
 // root has direct callers but NONE of them are covered by a test — the
 // EXACT string "; ⚠️ no covering tests found" (verbatim, note "found", the
-// emoji, and that it is appended, not a standalone line). A root with
+// emoji, and that it is appended, not a standalone line). NoTestsClause
+// gives another text where a file name cannot show each test. A root with
 // ZERO callers gets NEITHER clause, mirroring the documented early-continue before
 // this block is ever reached for a caller-less root.
 func renderBlastBullet(bl ExploreBlast) string {
@@ -357,7 +358,7 @@ func renderBlastBullet(bl ExploreBlast) string {
 		}
 		s += "; tests: " + strings.Join(quoted, ", ")
 	case bl.CallerCount > 0:
-		s += "; ⚠️ no covering tests found"
+		s += "; " + bl.NoTestsClause()
 	}
 	return s
 }

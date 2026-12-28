@@ -75,13 +75,14 @@ func explorePlainMarkdown(r query.ExploreResult) string {
 
 // TestRenderExploreStrippedEqualsMarkdownContract pins present.RenderExplore
 // to query.RenderExplore's (and exploreZeroResult's) markdown across every
-// shape D-07 requires: empty, empty+stale, populated (covering all three
-// blast-bullet caller conditions), populated+stale, and populated with a
+// shape D-07 requires: empty, empty+stale, populated (covering each
+// blast-bullet caller condition), populated+stale, and populated with a
 // skeleton file — plus a positive control that the populated styled output
 // actually contains an ANSI escape byte.
 func TestRenderExploreStrippedEqualsMarkdownContract(t *testing.T) {
 	nodeA := &schema.Node{Id: "a", Name: "Alpha", Kind: "func", FilePath: "pkg/a.go", StartLine: 10, EndLine: 12, Signature: "func Alpha()"}
 	nodeB := &schema.Node{Id: "b", Name: "Beta", Kind: "func", FilePath: "pkg/b.go", StartLine: 20, EndLine: 22, Signature: "func Beta()"}
+	nodeE := &schema.Node{Id: "e", Name: "run", Kind: "function", FilePath: "a.c", StartLine: 1, EndLine: 1}
 	nodeC := &schema.Node{Id: "c", Name: "Gamma", Kind: "func", FilePath: "pkg/a.go", StartLine: 30, EndLine: 30, Signature: "func Gamma()"}
 
 	groups := []query.ExploreFileGroup{
@@ -92,6 +93,7 @@ func TestRenderExploreStrippedEqualsMarkdownContract(t *testing.T) {
 		{Symbol: nodeA, CallerCount: 2, TestFiles: []string{"pkg/a_test.go"}}, // covering tests
 		{Symbol: nodeB, CallerCount: 1},                                       // no covering tests found
 		{Symbol: nodeC, CallerCount: 0},                                       // zero callers → no clause
+		{Symbol: nodeE, CallerCount: 1, Notes: []string{"a limit"}},           // a test can be among the callers
 	}
 	sources := map[string][]byte{
 		"pkg/a.go": []byte("package pkg\n\nfunc Alpha() {}\n\nfunc Gamma() {}\n"),

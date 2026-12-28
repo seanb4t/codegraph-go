@@ -600,6 +600,18 @@ type ImpactResult struct {
 type AffectedResult struct {
 	Files         []string   `json:"files"`
 	AffectedTests []Location `json:"affectedTests"`
+	// Notes says which tests the list cannot hold, and is nil when a
+	// file name shows each test.
+	Notes []string `json:"notes,omitempty"`
+}
+
+// NoTestsText is the text of a result that lists no test. It says that
+// no test is affected only when a file name shows each test.
+func (r AffectedResult) NoTestsText() string {
+	if len(r.Notes) == 0 {
+		return "no test files affected"
+	}
+	return "no test files found"
 }
 
 // Callees returns symbol's forward call targets via a direct
@@ -810,19 +822,19 @@ func (e *Engine) ImpactSelected(sel Selector, file string, depth int) (ImpactRes
 }
 
 // isTestSymbol is D-07's test-file heuristic: a node counts as a test
-// symbol if its file ends _test.go.
+// symbol if its file is a test file of its language (isTestPath).
 //
 // WR-07 (08-REVIEW.md): the previous name-based fallback (any node whose
 // Name started with Test*/Benchmark*, regardless of file) is dropped — a
 // production helper merely named e.g. TestConnectionPool or
 // BenchmarkSuiteResults is not a runnable Go test/benchmark function and
 // was being misclassified as one, inflating affected's output with false
-// positives. The _test.go-suffix check alone already covers Go's own
+// positives. The file check alone already covers Go's own
 // test-function-naming convention: a TestXxx function not in a _test.go
 // file cannot be run by `go test` in the first place, so the fallback
 // added false positives without ever covering a real gap.
 func isTestSymbol(n *schema.Node) bool {
-	return goextract.IsGoTestFile(n.FilePath)
+	return isTestPath(n.FilePath)
 }
 
 // Affected derives impacted test files/symbols for a set of changed
@@ -841,6 +853,9 @@ func isTestSymbol(n *schema.Node) bool {
 //
 // The walk follows only stored calls, as Callers does. A test that
 // reaches a changed file only through an interface value is not listed.
+//
+// Notes holds the testLimit of each walked file that is no test file,
+// because the walk can pass a test there without knowing it.
 func (e *Engine) Affected(files []string, depth int) (AffectedResult, error) {
 	if err := validateDepth(depth); err != nil {
 		return AffectedResult{}, err
@@ -902,6 +917,10 @@ func (e *Engine) Affected(files []string, depth int) (AffectedResult, error) {
 	}
 
 	tests := []Location{}
+	limits := make(map[string]bool)
+	for _, n := range frontier {
+		limits[testLimit(n.FilePath)] = true
+	}
 	for d := 0; d < depth && len(frontier) > 0; d++ {
 		var next []*schema.Node
 		for _, n := range frontier {
@@ -926,6 +945,7 @@ func (e *Engine) Affected(files []string, depth int) (AffectedResult, error) {
 					tests = append(tests, nodeLocation(dep))
 					continue
 				}
+				limits[testLimit(dep.FilePath)] = true
 				next = append(next, dep)
 			}
 		}
@@ -935,7 +955,7 @@ func (e *Engine) Affected(files []string, depth int) (AffectedResult, error) {
 	// WR-05: sort for deterministic output, mirroring Impact/Callers above.
 	sortLocations(tests)
 
-	return AffectedResult{Files: files, AffectedTests: tests}, nil
+	return AffectedResult{Files: files, AffectedTests: tests, Notes: limitNotes(limits)}, nil
 }
 
 // MarshalCalleesJSON, MarshalCallersJSON, MarshalImpactJSON, and

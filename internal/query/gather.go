@@ -276,20 +276,9 @@ func gatherChannel2(symbols []string) nodeChannel {
 
 // --- isTestFile (RESEARCH §5) ---
 
-var (
-	// testFilenameSnakeDotPattern matches lowercase snake/dot test-file
-	// naming conventions: test_foo.py, foo_test.go, foo.test.js,
-	// foo-spec.js.
-	testFilenameSnakeDotPattern = regexp.MustCompile(`^test_|_test\.|\.test\.|-spec\.`)
-
-	// testFilenameSuffixPattern matches PascalCase test-file suffix
-	// conventions: FooTest.java, FooTests.cs, FooTestCase.py, FooSpec.kt.
-	testFilenameSuffixPattern = regexp.MustCompile(`(Test|Tests|TestCase|Spec)\.[^./]+$`)
-
-	// camelTestDirPattern matches a CamelCase directory segment
-	// containing "Test" (Gradle/Kotlin-style, e.g. "androidTest").
-	camelTestDirPattern = regexp.MustCompile(`Test`)
-)
+// camelTestDirPattern matches a CamelCase directory segment containing
+// "Test" (Gradle/Kotlin-style, e.g. "androidTest").
+var camelTestDirPattern = regexp.MustCompile(`Test`)
 
 // testDirNames and nonProductionDirNames are RESEARCH §5's exact
 // directory-segment sets (matched case-insensitively):
@@ -740,21 +729,24 @@ func applyPostMergeRerankers(candidates []gatherCandidate, query string, terms [
 	return candidates
 }
 
-// isTestFile is the documented file-PATH predicate (RESEARCH §5,
+// isTestFile is the file-PATH predicate of the ranking (RESEARCH §5,
 // search/query-utils.js:300-332 [cited from the frozen RESEARCH
-// capture]) — NOT traverse.go's isTestSymbol (a SYMBOL-name heuristic;
-// that one is left unwidened, this is implemented as a separate
-// function). Defined once, here, so neither H7 (plan 10's test-file
-// dampening) nor the relevance gate (plan 14) duplicates it.
+// capture]). It holds for a test file (isTestPath), for a helper whose
+// name starts with test_, such as test_utils.go, and for each file in a
+// directory of tests or of other code that is no product, such as
+// examples. Affected must not use it, because it would count a helper or
+// an example as a test. Neither H7 (plan 10's test-file dampening) nor the
+// relevance gate (plan 14) duplicates it.
 func isTestFile(filePath string) bool {
 	if filePath == "" {
 		return false
 	}
 	norm := strings.ReplaceAll(filePath, "\\", "/")
+	if isTestPath(norm) {
+		return true
+	}
 	segments := strings.Split(norm, "/")
-	base := segments[len(segments)-1]
-
-	if testFilenameSnakeDotPattern.MatchString(base) || testFilenameSuffixPattern.MatchString(base) {
+	if strings.HasPrefix(segments[len(segments)-1], "test_") {
 		return true
 	}
 

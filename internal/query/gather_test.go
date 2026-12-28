@@ -237,9 +237,9 @@ func TestGatherChannel2_NoPrefixMatchExcluded(t *testing.T) {
 	}
 }
 
-// TestIsTestFile pins RESEARCH §5's exact rule set: filename patterns
-// (test_*/*_test.*/*.test.*/*-spec.*/*Test.ext/*Tests.ext/*TestCase.ext/
-// *Spec.ext), directory patterns (/tests?//__tests__//specs?//testlib/
+// TestIsTestFile pins RESEARCH §5's rule set: the test file names of
+// each language (TestIsTestPath holds them), directory patterns
+// (/tests?//__tests__//specs?//testlib/
 // /testing/, CamelCase *Test* Gradle/Kotlin dirs), and non-production
 // dirs (integration, sample(s), example(s), fixture(s), benchmark(s),
 // demo(s)).
@@ -255,6 +255,9 @@ func TestIsTestFile(t *testing.T) {
 		{"js .test. infix", "src/foo.test.js", true},
 		{"hyphen -spec. infix", "src/foo-spec.js", true},
 		{"test_ prefix", "test_foo.py", true},
+		{"test_ prefix of a helper", "sstable/test_utils.go", true},
+		{".spec. infix", "e2e/login.spec.ts", true},
+		{"production Java class named *Spec", "cache/CacheBuilderSpec.java", false},
 		{"__tests__ dir", "src/__tests__/foo.js", true},
 		{"tests dir", "src/tests/foo.go", true},
 		{"test dir singular", "src/test/foo.go", true},
@@ -264,8 +267,8 @@ func TestIsTestFile(t *testing.T) {
 		{"CamelCase Test dir (Gradle/Kotlin)", "app/src/androidTest/java/FooTest.java", true},
 		{"PascalCase Test.ext suffix", "FooTest.java", true},
 		{"PascalCase Tests.ext suffix", "FooTests.cs", true},
-		{"PascalCase TestCase.ext suffix", "FooTestCase.py", true},
-		{"PascalCase Spec.ext suffix", "FooSpec.kt", true},
+		{"PascalCase TestCase.ext suffix", "FooTestCase.java", true},
+		{"PascalCase Spec.ext suffix", "FooSpec.js", true},
 		{"integration dir (non-production)", "integration/setup.go", true},
 		{"examples dir (non-production)", "examples/demo.go", true},
 		{"fixtures dir (non-production)", "fixtures/data.go", true},

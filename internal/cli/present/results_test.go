@@ -173,15 +173,21 @@ func plainImpact(symbol string, depth, nodeCount, edgeCount int, locs []query.Lo
 	return b.String()
 }
 
-func plainAffected(locs []query.Location) string {
+func plainAffected(locs []query.Location, notes ...string) string {
 	var b strings.Builder
-	if len(locs) == 0 {
+	switch {
+	case len(locs) > 0:
+		fmt.Fprintf(&b, "%d affected test(s):\n", len(locs))
+	case len(notes) > 0:
+		b.WriteString("no test files found\n")
+	default:
 		b.WriteString("no test files affected\n")
-		return b.String()
 	}
-	fmt.Fprintf(&b, "%d affected test(s):\n", len(locs))
 	for _, l := range locs {
 		b.WriteString(plainLocationLine("  ", l))
+	}
+	for _, n := range notes {
+		b.WriteString("note: " + n + "\n")
 	}
 	return b.String()
 }
@@ -329,24 +335,27 @@ func TestRenderResultsStrippedEqualsPlain(t *testing.T) {
 
 	t.Run("RenderAffected", func(t *testing.T) {
 		cases := []struct {
-			name string
-			locs []query.Location
+			name  string
+			locs  []query.Location
+			notes []string
 		}{
-			{"empty", locsEmpty()},
-			{"single", locsSingle()},
-			{"three-unordered", locsThreeUnordered()},
-			{"duplicate", locsDuplicate()},
-			{"unicode", locsUnicode()},
-			{"control-bytes", locsControl()},
+			{"empty", locsEmpty(), nil},
+			{"empty-with-notes", locsEmpty(), []string{"first limit", "second limit"}},
+			{"single", locsSingle(), nil},
+			{"single-with-note", locsSingle(), []string{"first limit"}},
+			{"three-unordered", locsThreeUnordered(), nil},
+			{"duplicate", locsDuplicate(), nil},
+			{"unicode", locsUnicode(), nil},
+			{"control-bytes", locsControl(), nil},
 		}
 		for _, c := range cases {
 			t.Run(c.name, func(t *testing.T) {
-				r := query.AffectedResult{AffectedTests: c.locs}
+				r := query.AffectedResult{AffectedTests: c.locs, Notes: c.notes}
 				var buf bytes.Buffer
 				if err := RenderAffected(r, pal, &buf); err != nil {
 					t.Fatalf("RenderAffected: %v", err)
 				}
-				want := plainAffected(c.locs)
+				want := plainAffected(c.locs, c.notes...)
 				if got := stripANSI(buf.String()); got != want {
 					t.Errorf("stripped output mismatch\n got: %q\nwant: %q", got, want)
 				}

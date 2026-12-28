@@ -1,0 +1,3 @@
+kind: Fixes
+body: '`affected` and `explore` recognize the test files of every indexed language except C, not only of Go, so `affected` lists more tests in the other languages, and a note says where a test can still be missing.'
+time: 2026-12-28T12:38:05.764794-05:00

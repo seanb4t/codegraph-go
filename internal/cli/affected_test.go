@@ -263,3 +263,32 @@ func TestAffectedFilter(t *testing.T) {
 		}
 	})
 }
+
+// TestAffectedNotesALanguageWithoutTestNames checks the plain, the quiet
+// and the JSON output for a C file, whose tests no file name shows.
+func TestAffectedNotesALanguageWithoutTestNames(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "a.c"), []byte("int run(void) { return 1; }\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if out, _, err := execCmd("init", dir, "--quiet"); err != nil {
+		t.Fatalf("init: %v\noutput: %s", err, out)
+	}
+	const note = "codegraph knows no test file convention for .c files, so it lists no test in them"
+
+	for _, tc := range []struct {
+		flag, want string
+	}{
+		{"--color=never", "no test files found\nnote: " + note + "\n"},
+		{"--quiet", ""},
+		{"--json", `{"files":["a.c"],"affectedTests":[],"notes":["` + note + `"]}` + "\n"},
+	} {
+		out, _, err := execCmd("affected", "a.c", "-p", dir, tc.flag)
+		if err != nil {
+			t.Fatalf("affected %s: %v", tc.flag, err)
+		}
+		if out != tc.want {
+			t.Errorf("affected %s = %q, want %q", tc.flag, out, tc.want)
+		}
+	}
+}
