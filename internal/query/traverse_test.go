@@ -790,8 +790,8 @@ func TestAffectedDepthBFSWithTestLeafPruning(t *testing.T) {
 	})
 }
 
-// TestIsTestSymbol pins WR-07 (08-REVIEW.md): only the _test.go-suffix
-// check counts a node as a test symbol — the previous Name-based
+// TestIsTestSymbol pins WR-07 (08-REVIEW.md): only the path of the
+// file counts a node as a test symbol — the previous Name-based
 // Test*/Benchmark* fallback is gone, so a production function merely
 // NAMED like a test function (but not declared in a _test.go file) is no
 // longer misclassified.

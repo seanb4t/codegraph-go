@@ -57,6 +57,9 @@ func RenderExplore(r query.ExploreResult, pal Palette, w io.Writer) error {
 		writeBlastBullet(&b, pal, bl)
 		b.WriteString("\n")
 	}
+	for _, note := range query.BlastNotes(r.Blasts) {
+		b.WriteString("- " + pal.Label.Render(sanitizeControl("note: "+note)) + "\n")
+	}
 
 	b.WriteString("\n" + pal.Header.Render("Source Code") + "\n\n")
 	b.WriteString(pal.Label.Render(sourceDisclaimerText) + "\n\n")
@@ -78,8 +81,8 @@ func RenderExplore(r query.ExploreResult, pal Palette, w io.Writer) error {
 // writeBlastBullet writes one blast-radius bullet, mirroring
 // internal/query/render_markdown.go's unexported renderBlastBullet
 // exactly minus markdown syntax (D-07): symbol name, its own file:line,
-// caller count, then EITHER the covering-tests list OR the "no covering
-// tests found" warning (CallerCount>0 only) OR nothing (CallerCount==0).
+// caller count, then EITHER the covering-tests list OR the text of
+// NoTestsClause (CallerCount>0 only) OR nothing (CallerCount==0).
 func writeBlastBullet(b *strings.Builder, pal Palette, bl query.ExploreBlast) {
 	n := bl.Symbol
 	b.WriteString("- ")
@@ -98,7 +101,7 @@ func writeBlastBullet(b *strings.Builder, pal Palette, bl query.ExploreBlast) {
 		}
 		b.WriteString("; tests: " + strings.Join(parts, ", "))
 	case bl.CallerCount > 0:
-		b.WriteString("; " + pal.Warning.Render("⚠️ no covering tests found"))
+		b.WriteString("; " + pal.Warning.Render(sanitizeControl(bl.NoTestsClause())))
 	}
 }
 

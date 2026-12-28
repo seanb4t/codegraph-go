@@ -873,7 +873,7 @@ func exploreGroupsToProto(groups []query.ExploreFileGroup, skeletonFiles map[str
 }
 
 // blastEntryToProto maps one internal/query.ExploreBlast onto its
-// uiv1.BlastEntry wire projection field-for-field.
+// uiv1.BlastEntry wire projection, which has no field for Notes.
 func blastEntryToProto(b query.ExploreBlast) *uiv1.BlastEntry {
 	return &uiv1.BlastEntry{
 		Symbol:      nodeToProto(b.Symbol),

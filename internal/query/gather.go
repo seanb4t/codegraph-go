@@ -449,7 +449,8 @@ func queryMentionsTestOrSpec(query string) bool {
 
 // applyTestFileDampening is H7 (RESEARCH §C.2, context/index.js:607-616):
 // multiplies every test-file candidate's score by testFileDampeningFactor
-// (0.3), UNLESS the query mentions test/spec (queryMentionsTestOrSpec) —
+// (0.3), also one whose name only its own language reads as a test
+// (isTestPath), UNLESS the query mentions test/spec (queryMentionsTestOrSpec) —
 // in which case NO candidate is dampened at all, per the documented
 // short-circuit. exemptIDs (keyed by Node.Id) skips dampening for candidates
 // H9's distinctive-identifier exact-match exemption has already flagged
@@ -463,7 +464,7 @@ func applyTestFileDampening(candidates []gatherCandidate, query string, exemptID
 		if exemptIDs[candidates[i].Node.Id] {
 			continue
 		}
-		if isTestFile(candidates[i].Node.FilePath) {
+		if p := candidates[i].Node.FilePath; isTestFile(p) || isTestPath(p) {
 			candidates[i].Score *= testFileDampeningFactor
 		}
 	}
@@ -742,10 +743,11 @@ func applyPostMergeRerankers(candidates []gatherCandidate, query string, terms [
 
 // isTestFile is the documented file-PATH predicate (RESEARCH §5,
 // search/query-utils.js:300-332 [cited from the frozen RESEARCH
-// capture]) — NOT traverse.go's isTestSymbol (a SYMBOL-name heuristic;
-// that one is left unwidened, this is implemented as a separate
-// function). Defined once, here, so neither H7 (plan 10's test-file
-// dampening) nor the relevance gate (plan 14) duplicates it.
+// capture]) — NOT isTestPath, which says for the output what a test file
+// of each language is. isLowValueFile drops the files of this predicate
+// from the answer, so do not add the names of isTestPath: tests.py is
+// also production code. Defined once, here, so neither H7 (plan 10's
+// test-file dampening) nor the relevance gate (plan 14) duplicates it.
 func isTestFile(filePath string) bool {
 	if filePath == "" {
 		return false

@@ -147,21 +147,23 @@ func RenderImpact(r query.ImpactResult, pal Palette, w io.Writer) error {
 }
 
 // RenderAffected renders r — the affected shape: zero entries →
-// "no test files affected\n" (Label-styled); else "N affected
-// test(s):\n" (N → Count) then each entry indented "  ". Mirrors
-// affected.go's human (post-quiet) plain branch exactly.
+// NoTestsText (Label-styled); else "N affected test(s):\n" (N → Count)
+// then each entry indented "  ". Each note follows on its own line.
+// Mirrors affected.go's human (post-quiet) plain branch exactly.
 func RenderAffected(r query.AffectedResult, pal Palette, w io.Writer) error {
 	var b strings.Builder
 	if len(r.AffectedTests) == 0 {
-		b.WriteString(pal.Label.Render("no test files affected"))
+		b.WriteString(pal.Label.Render(r.NoTestsText()))
 		b.WriteString("\n")
-		_, err := io.WriteString(w, b.String())
-		return err
+	} else {
+		b.WriteString(pal.Count.Render(strconv.Itoa(len(r.AffectedTests))))
+		b.WriteString(" affected test(s):\n")
 	}
-	b.WriteString(pal.Count.Render(strconv.Itoa(len(r.AffectedTests))))
-	b.WriteString(" affected test(s):\n")
 	for _, l := range r.AffectedTests {
 		writeLocationLine(&b, pal, "  ", l.Name, query.KindLabel(l.Kind, l.Module), l.FilePath, l.StartLine)
+	}
+	for _, note := range r.Notes {
+		b.WriteString(pal.Label.Render(sanitizeControl("note: "+note)) + "\n")
 	}
 	_, err := io.WriteString(w, b.String())
 	return err
