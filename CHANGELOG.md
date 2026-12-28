@@ -1,5 +1,11 @@
 # Changelog
 
+## [v0.24.0](https://github.com/seanb4t/codegraph-go/releases/tag/v0.24.0) — 2026-12-28
+
+### Features
+
+- Rust calls inside macro arguments, such as assert_eq!(free(), 1), now get their call edges, and a call in a macro at the top level of a file has the file as its caller.
+
 ## [v0.23.0](https://github.com/seanb4t/codegraph-go/releases/tag/v0.23.0) — 2026-12-27
 
 ### Features
