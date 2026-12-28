@@ -439,7 +439,8 @@ func (e *Engine) buildExploreResult(query string, maxFiles int) (ExploreResult, 
 	maxFiles = clampMaxFiles(maxFiles)
 
 	// The stages below ask for the whole edge namespace many times. They
-	// share one scan, which this call drops when it returns.
+	// share one scan, which this call drops when it returns. This Engine
+	// has no start path, so WorktreeMismatch reports nothing on it.
 	e = NewWithRoot(shareEdgeScan(e.reader), e.repoRoot)
 
 	meta, err := e.reader.GetMeta()
@@ -463,7 +464,7 @@ func (e *Engine) buildExploreResult(query string, maxFiles int) (ExploreResult, 
 	ch1 := gatherChannel1(symbols, 0)
 	ch2 := gatherChannel2(symbols)
 	ch3 := gatherChannel3(terms, "")
-	defs := newDefsByName(seedQueryTokens(query))
+	defs := newDefsByName(query)
 	indexedFiles := make(map[string]bool)
 	if err := scanNodes(e.reader, ch1.visit, ch2.visit, ch3.visit, defs.visit, func(n *schema.Node) {
 		if n.FilePath != "" {

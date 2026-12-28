@@ -107,7 +107,7 @@ func seedingContainsID(ids []string, id string) bool {
 
 // seedFromScan runs seedNamedSymbols on the definitions of its own node scan.
 func seedFromScan(r graphstore.Reader, query, projectName string) (seedResult, error) {
-	defs := newDefsByName(seedQueryTokens(query))
+	defs := newDefsByName(query)
 	if err := scanNodes(r, defs.visit); err != nil {
 		return seedResult{}, err
 	}

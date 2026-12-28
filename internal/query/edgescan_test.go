@@ -2,6 +2,7 @@ package query
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -10,6 +11,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/seanb4t/codegraph-go/internal/graphstore"
+	"github.com/seanb4t/codegraph-go/internal/indexer/goextract"
 	"github.com/seanb4t/codegraph-go/internal/schema"
 )
 
@@ -46,7 +48,11 @@ type Closer interface{ Close() error }
 
 type Store struct{ cache Cache }
 
-func Open() *Store { return &Store{} }
+var opened int
+
+func Open() *Store { opened = 1; return &Store{} }
+
+func Reopen() { opened++ }
 
 func (s *Store) Close() error { return s.cache.Close() }
 `,
@@ -77,8 +83,8 @@ func (w Writer) Close() error { Flush(); return nil }
 }
 
 // TestExploreScansTheStoreOnce pins the cost of one explore call: one
-// scan of the nodes and one of the edges, whatever the number of names
-// in the query. Each call makes its own scans, because no graph data
+// scan of the nodes and at most one of the edges, whatever the number of
+// names in the query. Each call makes its own scans, because no graph data
 // outlives a call.
 func TestExploreScansTheStoreOnce(t *testing.T) {
 	e := sharedScanEngine(t)
@@ -123,18 +129,17 @@ func TestSharedEdgeScanReplaysStoreOrder(t *testing.T) {
 	}
 	defer it.Close()
 	var want []*schema.Edge
-	metadata := 0
+	accesses := make(map[string]bool)
 	for it.Next() {
 		want = append(want, it.Edge())
-		if len(it.Edge().Metadata) > 0 {
-			metadata++
-		}
+		accesses[it.Edge().Metadata[goextract.MetaAccess]] = true
 	}
 	if err := it.Err(); err != nil {
 		t.Fatalf("scan edges: %v", err)
 	}
-	if len(want) < 2 || metadata < 2 {
-		t.Fatalf("fixture has %d edges, %d with metadata, want at least 2 of each", len(want), metadata)
+	// The metadata of these two differs in a value only.
+	if !accesses[goextract.AccessWrite] || !accesses[goextract.AccessReadWrite] {
+		t.Fatalf("fixture has the access values %v, want a write and a read_write", accesses)
 	}
 
 	shared := shareEdgeScan(r)
@@ -151,15 +156,26 @@ func TestSharedEdgeScanReplaysStoreOrder(t *testing.T) {
 	}
 }
 
-// brokenEdgeReader fails a full edge scan after its first edge.
-type brokenEdgeReader struct {
+// brokenReader fails a full scan after its first record.
+type brokenReader struct {
 	graphstore.Reader
 	err error
 }
 
-func (r *brokenEdgeReader) IterateEdges(string) (graphstore.EdgeIterator, error) {
+func (r *brokenReader) IterateNodes() (graphstore.NodeIterator, error) {
+	return &brokenNodes{traverseFakeNodeIterator{nodes: []*schema.Node{{Id: "a", Name: "a"}}}, r.err}, nil
+}
+
+func (r *brokenReader) IterateEdges(string) (graphstore.EdgeIterator, error) {
 	return &brokenEdges{edgeReplay{rest: []*schema.Edge{{Source: "a", Target: "b"}}}, r.err}, nil
 }
+
+type brokenNodes struct {
+	traverseFakeNodeIterator
+	err error
+}
+
+func (it *brokenNodes) Err() error { return it.err }
 
 type brokenEdges struct {
 	edgeReplay
@@ -172,10 +188,44 @@ func (it *brokenEdges) Err() error { return it.err }
 // way is an error for each user of it, never a short graph.
 func TestSharedEdgeScanReportsABrokenScan(t *testing.T) {
 	broken := errors.New("broken scan")
-	shared := shareEdgeScan(&brokenEdgeReader{err: broken})
+	shared := shareEdgeScan(&brokenReader{err: broken})
 	for range 2 {
 		if _, err := shared.IterateEdges(""); !errors.Is(err, broken) {
 			t.Errorf("IterateEdges error = %v, want %v", err, broken)
 		}
+	}
+}
+
+// TestScanNodesReportsABrokenScan is the node side of
+// TestSharedEdgeScanReportsABrokenScan.
+func TestScanNodesReportsABrokenScan(t *testing.T) {
+	broken := errors.New("broken scan")
+	if err := scanNodes(&brokenReader{err: broken}); !errors.Is(err, broken) {
+		t.Errorf("scanNodes error = %v, want %v", err, broken)
+	}
+}
+
+// TestExploreSizesItsBudgetByTheFilesOfTheIndex pins that the default
+// number of files follows the file count of the index, on an index that
+// is past the smallest budget step.
+func TestExploreSizesItsBudgetByTheFilesOfTheIndex(t *testing.T) {
+	const files = 24
+	dir := t.TempDir()
+	for i := range files {
+		src := fmt.Sprintf("package p\n\nfunc Widget%02d() {}\n", i)
+		if err := os.WriteFile(filepath.Join(dir, fmt.Sprintf("w%02d.go", i)), []byte(src), 0o644); err != nil {
+			t.Fatalf("write fixture: %v", err)
+		}
+	}
+	r, err := indexedEngine(t, dir).ExploreDetail("widget", 0)
+	if err != nil {
+		t.Fatalf("ExploreDetail: %v", err)
+	}
+	want := getExploreOutputBudget(files)
+	if smallest := getExploreOutputBudget(0); want <= smallest {
+		t.Fatalf("budget for %d files = %d, want more than the smallest budget %d", files, want, smallest)
+	}
+	if len(r.Groups) != want {
+		t.Errorf("ExploreDetail over %d files gave %d file groups, want the budget %d", files, len(r.Groups), want)
 	}
 }

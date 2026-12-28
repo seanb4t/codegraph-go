@@ -15,7 +15,7 @@ import (
 // edges in store order to each later one. All other reads go to the
 // wrapped Reader.
 //
-// It holds the decoded edges, so it must live no longer than one call.
+// It holds the decoded edges, so it must not outlive one call.
 // Every replay gives the same pointers, so no caller may change an edge.
 type sharedEdgeReader struct {
 	graphstore.Reader
@@ -61,9 +61,9 @@ func readAllEdges(r graphstore.Reader) ([]*schema.Edge, error) {
 	return edges, it.Err()
 }
 
-// edgeInterner makes equal parts of decoded edges share their memory. An
-// edge repeats the ids of its two nodes, and most metadata maps are equal
-// to many others, so this halves what a held scan of a large graph costs.
+// edgeInterner makes equal parts of decoded edges share their memory: a
+// node id recurs in every edge of that node, and many metadata maps are
+// equal. A write to the metadata of one edge therefore changes others.
 type edgeInterner struct {
 	strings  map[string]string
 	metadata map[string]map[string]string

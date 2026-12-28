@@ -9,8 +9,9 @@
 // H13's rule set, transcribed from the RESEARCH §C.2 row:
 //   - tokenize the query again (H1), keep only tokens >=3 chars, capped
 //     at the first 16 (in scan order)
-//   - resolve each token via a full-scan exact-name lookup (getNodesByName
-//     — NOT the FTS/gather channels H3-H6 use)
+//   - resolve each token by exact name (getNodesByName — NOT the
+//     FTS/gather channels H3-H6 use), from the definitions that the
+//     caller's node scan collected (defsByName)
 //   - <=3 defs for a name: INJECT ALL of them into the RWR seed set; the
 //     "seed tier" (the subset plan 13's +50 named-seed file score keys
 //     off) is def0 (the D-04 lowest-Id def, substituting for the
@@ -77,7 +78,7 @@ const (
 // individual identifier-shaped tokens by the time this runs).
 var pascalCaseTokenPattern = regexp.MustCompile(`^[A-Z][a-zA-Z0-9]*$`)
 
-// seedName is one query token's full-scan resolution + disambiguation-tier
+// seedName is one query token's exact-name resolution + disambiguation-tier
 // result.
 type seedName struct {
 	// Name is the resolved query token.
@@ -151,13 +152,13 @@ func pascalCaseTypeTokens(query, projectName string) []string {
 }
 
 // defsByName is H13's getNodesByName-equivalent: the definitions of each
-// token of seedQueryTokens, by exact name and not through the FTS/gather
-// channels of H3-H6. A node scan fills it through visit.
+// seed token of one query (seedQueryTokens), by exact name and not through
+// the FTS/gather channels of H3-H6. A node scan fills it through visit.
 type defsByName map[string][]*schema.Node
 
-func newDefsByName(tokens []string) defsByName {
-	defs := make(defsByName, len(tokens))
-	for _, t := range tokens {
+func newDefsByName(query string) defsByName {
+	defs := make(defsByName)
+	for _, t := range seedQueryTokens(query) {
 		defs[t] = nil
 	}
 	return defs
@@ -306,8 +307,9 @@ func largeOverloadSeed(r graphstore.Reader, defs []*schema.Node, typeTokens []st
 }
 
 // seedNamedSymbols is H13 end-to-end: re-tokenize query (seedQueryTokens),
-// look up the definitions of each token in defsOf, and apply the small-overload (<=3 defs) or
-// large-overload (>3 defs) disambiguation tier per name — a token that
+// look up the definitions of each token in defsOf, which a complete node
+// scan must have filled for the same query, and apply the small-overload
+// (<=3 defs) or large-overload (>3 defs) tier per name — a token that
 // resolves to zero defs is silently skipped (not every query token names
 // an existing symbol). projectName (typically filepath.Base(repoRoot))
 // is excluded from the PascalCase type-token bias set before large-overload
