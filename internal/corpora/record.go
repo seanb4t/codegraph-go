@@ -168,7 +168,7 @@ type Observation struct {
 	// StripVolatile: dense edgesByKind (every ranked kind with an
 	// explicit value, plus any unranked kind carrying a positive count),
 	// filesByLanguage, languages, the three top-level counts
-	// (fileCount/nodeCount/edgeCount), backend, version and index
+	// (fileCount/nodeCount/edgeCount), backend, version, skipped and index
 	// survive; every key StripVolatile names is gone.
 	Status map[string]any `json:"status"`
 }
