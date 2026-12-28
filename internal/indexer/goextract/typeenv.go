@@ -325,3 +325,9 @@ func ShadowAlias(env *TypeEnv, name string, pos uint32) string {
 func UnknownAlias(kind string) string {
 	return "<" + kind + ">"
 }
+
+// OwnModule starts the module path of a declaration in an inline module of
+// the file that a reference is in: the declaration f of the module a::b is
+// `self::a::b::f`. Pass 2 looks for it in that file only. No other path
+// starts with it, because pass 1 replaces the `self` of a source path.
+const OwnModule = "self::"

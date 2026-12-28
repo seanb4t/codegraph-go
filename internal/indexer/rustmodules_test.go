@@ -1,0 +1,226 @@
+package indexer
+
+import (
+	"cmp"
+	"slices"
+	"testing"
+
+	gocmp "github.com/google/go-cmp/cmp"
+
+	"github.com/seanb4t/codegraph-go/internal/indexer/goextract"
+)
+
+// inOneFile returns the package mylib with src as its src/lib.rs.
+func inOneFile(src string) map[string]string {
+	return inLib(map[string]string{"src/lib.rs": src})
+}
+
+// ownedNode is a declaration of a graph, with the qualified name of its
+// owner. The owner of a declaration that a file contains is its path.
+type ownedNode struct {
+	Kind, Name, Module, Owner string
+}
+
+// ownedNodes returns each node of g that is no file, sorted.
+func ownedNodes(g *overloadGraph) []ownedNode {
+	byID, owner := g.byID(), map[string]string{}
+	for _, e := range g.edges {
+		if e.Kind == "contains" {
+			owner[e.Target] = byID[e.Source].QualifiedName
+		}
+	}
+	var out []ownedNode
+	for _, n := range g.nodes {
+		if n.Kind != goextract.KindFile {
+			out = append(out, ownedNode{n.Kind, n.QualifiedName, n.Module, owner[n.Id]})
+		}
+	}
+	slices.SortFunc(out, func(a, b ownedNode) int {
+		return cmp.Or(cmp.Compare(a.Name, b.Name), cmp.Compare(a.Module, b.Module), cmp.Compare(a.Kind, b.Kind))
+	})
+	return out
+}
+
+// TestRustInlineModuleNodes checks every declaration of a tree with inline
+// modules: its names, its module and its owner. The sync cases check that
+// an edit of one module keeps the ids of the declarations outside it.
+func TestRustInlineModuleNodes(t *testing.T) {
+	const file = "src/lib.rs"
+	const nested = "mod a { mod b { struct T; impl T { fn go(&self) {} } } }\n"
+	for _, tc := range []struct {
+		name, src string
+		want      []ownedNode
+	}{
+		{"a test function", "#[cfg(test)]\nmod tests {\n    #[test]\n    fn width_is_one() {}\n}\n", []ownedNode{
+			{"function", "width_is_one", "tests", file},
+		}},
+		{"a method in a nested module", nested, []ownedNode{
+			{"struct", "T", "a::b", file},
+			{"method", "T.go", "a::b", "T"},
+		}},
+		{"one function name in two modules", "fn make() {}\nmod first { fn make() {} }\nmod second { fn make() {} }\n", []ownedNode{
+			{"function", "make", "", file},
+			{"function", "make", "first", file},
+			{"function", "make", "second", file},
+		}},
+		{"a raw module name", "mod r#try { pub fn raw() {} }\n", []ownedNode{
+			{"function", "raw", "try", file},
+		}},
+		{"a module in a function body", "fn run() { mod deep { pub fn x() {} } deep::x(); }\n", []ownedNode{
+			{"function", "run", "", file},
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if diff := gocmp.Diff(tc.want, ownedNodes(indexTree(t, inOneFile(tc.src)))); diff != "" {
+				t.Errorf("declarations (-want +got):\n%s", diff)
+			}
+		})
+	}
+
+	ids := func(t *testing.T, g *overloadGraph) map[ownedNode]string {
+		t.Helper()
+		out := map[ownedNode]string{}
+		for _, n := range g.nodes {
+			out[ownedNode{Kind: n.Kind, Name: n.QualifiedName, Module: n.Module}] = n.Id
+		}
+		return out
+	}
+	// keeps checks that each declaration of src has the id that it had in
+	// an index of src, and that the graph has n declarations.
+	keeps := func(src string, n int) func(*testing.T, *overloadGraph) {
+		return func(t *testing.T, g *overloadGraph) {
+			t.Helper()
+			after := ids(t, g)
+			for key, id := range ids(t, indexTree(t, inOneFile(src))) {
+				if after[key] != id {
+					t.Errorf("%+v has the id %q, want the id %q of before", key, after[key], id)
+				}
+			}
+			if got := len(ownedNodes(g)); got != n || len(g.byID()) != len(g.nodes) {
+				t.Errorf("%d declarations with %d ids for %d nodes, want %d declarations with one id each", got, len(g.byID()), len(g.nodes), n)
+			}
+		}
+	}
+	const (
+		line   = "pub struct Line;\nimpl Line { pub fn width(&self) {} }\nfn helper() {}\n"
+		first  = "mod first { fn make() {} }\n"
+		second = "mod second { fn make() {} }\n"
+	)
+	runSyncCases(t, []syncCase{
+		{"a declaration in an inline module above another", inOneFile(line),
+			[]syncStep{edit(file, "mod tests { fn helper() {} }\n"+line)}, keeps(line, 4)},
+		{"two modules change places", inOneFile(first + second),
+			[]syncStep{edit(file, second+first)}, keeps(first+second, 2)},
+	})
+}
+
+// TestRustInlineModulePaths checks a path and an import that go through an
+// inline module.
+func TestRustInlineModulePaths(t *testing.T) {
+	const run = "src/lib.rs:run"
+	runRustCases(t, goextract.RefKindCalls, []rustCase{
+		{"a call into a module of the file", inOneFile("mod a { pub mod b { pub fn f() {} } }\nfn run() { a::b::f(); }\nfn full() { crate::a::b::f(); }\n"),
+			map[string][]string{run: {"src/lib.rs:a::b::f"}, "src/lib.rs:full": {"src/lib.rs:a::b::f"}}},
+		{"a path from another file", inLib(map[string]string{
+			"src/util.rs": "pub mod inner { pub fn f() {} }\n",
+			"src/lib.rs":  "mod util;\nfn run() { crate::util::inner::f(); }\n",
+		}), map[string][]string{run: {"src/util.rs:inner::f"}}},
+		{"an import from another file", inLib(map[string]string{
+			"src/util.rs": "pub mod inner { pub fn f() {} pub struct T; impl T { pub fn go(&self) {} } }\n",
+			"src/lib.rs":  "use crate::util::inner::{f, T};\nfn run(t: &T) { f(); t.go(); }\n",
+		}), map[string][]string{run: {"src/util.rs:inner::T.go", "src/util.rs:inner::f"}}},
+		{"an inline module with the name of a crate", map[string]string{
+			"crates/printer/Cargo.toml": "[package]\nname = \"printer\"\n",
+			"crates/printer/src/lib.rs": "pub fn trim() {}\n",
+			"crates/core/Cargo.toml":    coreManifest,
+			"crates/core/src/main.rs":   "mod printer { pub fn trim() {} }\nfn run() { printer::trim(); }\n",
+		}, map[string][]string{"crates/core/src/main.rs:run": {"crates/core/src/main.rs:printer::trim"}}},
+		{"a raw module name", inOneFile("mod r#try { pub fn raw() {} }\nfn run() { r#try::raw(); }\n"),
+			map[string][]string{run: {"src/lib.rs:try::raw"}}},
+		{"a module of one name in two root files", inLib(map[string]string{
+			"src/lib.rs":  "mod inner { pub fn f() {} }\nfn run() { inner::f(); }\n",
+			"src/main.rs": "mod inner { pub fn f() {} }\nfn main() { inner::f(); }\n",
+		}), map[string][]string{run: {"src/lib.rs:inner::f"}, "src/main.rs:main": {"src/main.rs:inner::f"}}},
+	})
+	runRustCases(t, "implements", []rustCase{
+		{"a trait of the file around the module", inOneFile("pub trait Area {}\nmod inner { use super::Area; struct Sq; impl Area for Sq {} }\n"),
+			map[string][]string{"src/lib.rs:inner::Sq": {"src/lib.rs:Area"}}},
+		{"a trait of an inline module of another file", inLib(map[string]string{
+			"src/util.rs": "pub mod inner { pub trait Area {} }\n",
+			"src/lib.rs":  "struct Sq;\nimpl crate::util::inner::Area for Sq {}\n",
+		}), map[string][]string{"src/lib.rs:Sq": {"src/util.rs:inner::Area"}}},
+	})
+}
+
+// TestRustInlineModuleNames checks the names, the types and the receivers
+// of code in an inline module, and that a name does not leave its module.
+func TestRustInlineModuleNames(t *testing.T) {
+	const typeT = "struct T; impl T { fn go(&self) {} }"
+	const b = "src/lib.rs:inner::b"
+	runRustCases(t, goextract.RefKindCalls, []rustCase{
+		{"a call in the module", inOneFile("mod inner { fn a() {} fn b() { a(); } }\n"),
+			map[string][]string{b: {"src/lib.rs:inner::a"}}},
+		{"a call to the module around", inOneFile("fn helper() {}\nmod inner { fn b() { super::helper(); } }\n"),
+			map[string][]string{b: {"src/lib.rs:helper"}}},
+		{"an import of the module", inLib(map[string]string{
+			"src/util.rs": utilHelper,
+			"src/lib.rs":  "mod util;\nmod inner { use crate::util::helper; fn b() { helper(); } }\nfn out() { helper(); }\n",
+		}), map[string][]string{b: {"src/util.rs:helper"}}},
+		{"two types with one name", inOneFile(typeT + "\nmod inner { " + typeT + " fn b(t: &T) { t.go(); } fn c(u: &super::T) { u.go(); } }\n"),
+			map[string][]string{b: {"src/lib.rs:inner::T.go"}, "src/lib.rs:inner::c": {"src/lib.rs:T.go"}}},
+		{"two structs with one name and other field types", inOneFile(
+			"struct P; impl P { fn go(&self) {} }\nstruct Q; impl Q { fn go(&self) {} }\nstruct S { f: P }\nfn out(s: &S) { s.f.go(); }\n" +
+				"mod inner { struct S { f: super::Q } fn b(s: &S) { s.f.go(); } }\n"),
+			map[string][]string{b: {"src/lib.rs:Q.go"}, "src/lib.rs:out": {"src/lib.rs:P.go"}}},
+		{"a method call on the result of a function", inOneFile(typeT + "\nmod inner { " + typeT + " fn make() -> T { T } fn b() { make().go(); } }\n"),
+			map[string][]string{b: {"src/lib.rs:inner::T.go", "src/lib.rs:inner::make"}}},
+		{"a function of the module with the name of a local", inOneFile("mod inner { fn helper() {} fn b() { let helper = |x: u8| x; helper(1); } }\n"),
+			map[string][]string{b: {"src/lib.rs:inner::helper"}}},
+		{"an impl block for a type of the module around", inOneFile(
+			"pub struct Line;\nimpl Line { pub fn width(&self) {} }\nmod tests { use super::Line; impl Line { fn extra(&self) { self.width(); } } fn t(l: &Line) { l.extra(); } }\n"),
+			map[string][]string{"src/lib.rs:tests::Line.extra": {"src/lib.rs:Line.width"}, "src/lib.rs:tests::t": {"src/lib.rs:tests::Line.extra"}}},
+		{"a library root and a binary root of one package", inLib(map[string]string{
+			"src/lib.rs":  "pub fn run() {}\nfn ok() { run(); }\n",
+			"src/main.rs": "fn main() { run(); }\n",
+		}), map[string][]string{"src/lib.rs:ok": {"src/lib.rs:run"}}},
+		{"a type of the file and a derive macro with its name", inOneFile("use thiserror::Error;\npub enum Error { A }\nimpl Error { pub fn code(&self) {} }\nfn show(e: &Error) { e.code(); }\n"),
+			map[string][]string{"src/lib.rs:show": {"src/lib.rs:Error.code"}}},
+		{"the same call with an import", inLib(map[string]string{
+			"src/lib.rs":  "pub fn run() {}\n",
+			"src/main.rs": "use mylib::run;\nfn main() { run(); }\n",
+		}), map[string][]string{"src/main.rs:main": {"src/lib.rs:run"}}},
+		{"a function around an inline module", inOneFile("fn helper() {}\nfn plain() { helper(); }\nmod inner { fn b() { helper(); } }\n"),
+			map[string][]string{"src/lib.rs:plain": {"src/lib.rs:helper"}}},
+		{"a type around an inline module", inOneFile(typeT + "\nfn plain(t: &T) { t.go(); }\nmod inner { fn b(t: &T) { t.go(); T::go(t); } }\n"),
+			map[string][]string{"src/lib.rs:plain": {"src/lib.rs:T.go"}}},
+		{"a function in an inline module", inOneFile("mod inner { pub fn helper() {} }\nfn plain() { inner::helper(); }\nfn out() { helper(); }\n"),
+			map[string][]string{"src/lib.rs:plain": {"src/lib.rs:inner::helper"}}},
+	})
+
+	t.Run("one function name in two inline modules", func(t *testing.T) {
+		g := indexTree(t, inOneFile("mod first { fn make() {} fn go() { make(); } }\nmod second { fn make() {} fn go() { make(); } }\n"))
+		want := map[string][]string{
+			"src/lib.rs:first::go":  {"src/lib.rs:first::make"},
+			"src/lib.rs:second::go": {"src/lib.rs:second::make"},
+		}
+		if diff := gocmp.Diff(want, edgesByName(g, goextract.RefKindCalls)); diff != "" {
+			t.Errorf("calls edges (-want +got):\n%s", diff)
+		}
+		for _, n := range g.nodes {
+			if n.Kind == goextract.KindOverloadSet {
+				t.Errorf("the graph has a set node for %s", n.QualifiedName)
+			}
+		}
+	})
+}
+
+// TestRustInlineModuleMacros checks a call in the arguments of a macro that
+// is an item of an inline module.
+func TestRustInlineModuleMacros(t *testing.T) {
+	runRustCases(t, goextract.RefKindCalls, []rustCase{
+		{"a function of the module", inOneFile("fn f() {}\nmod inner { fn f() {} check!(f()); }\n"),
+			map[string][]string{"src/lib.rs:src/lib.rs": {"src/lib.rs:inner::f"}}},
+		{"a function around the module", inOneFile("fn f() {}\nfn plain() { f(); }\nmod inner { check!(f()); }\n"),
+			map[string][]string{"src/lib.rs:plain": {"src/lib.rs:f"}}},
+	})
+}

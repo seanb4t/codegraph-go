@@ -338,8 +338,9 @@ func (rs *resolver) findType(r goextract.FileResult, alias, typ, writtenIn strin
 
 // findPathType is findType for a language whose aliases are full paths
 // (aliasIsPath). A type with a path is the type of that name in the module
-// of the path. A type of one name is the declaration of the file that is
-// in scope. A type that the result of a call gives is a type of the module
+// of the path. The path of an inline module of the file (goextract.OwnModule)
+// names a type of that module. A type of one name is the declaration of the
+// file that is in scope. A type that the result of a call gives is a type of the module
 // of the callee, writtenIn, and its path is one of that module, because
 // another file wrote it (returnModule). No other module is read, so a type
 // that the index does not hold gives a miss and never another type of its
@@ -355,16 +356,25 @@ func (rs *resolver) findPathType(r goextract.FileResult, typ, writtenIn string, 
 	case writtenIn != "":
 		module = writtenIn
 	case module == "":
-		local := rs.sameFile(r, base, line, col, symbols.IsTypeKind)
-		if len(local) == 0 {
-			return symbols.Candidate{}, r.ImportPath, false
+		return firstCopy(rs.sameFile(r, base, line, col, symbols.IsTypeKind), r.ImportPath)
+	default:
+		if own, ok := strings.CutPrefix(module, goextract.OwnModule); ok {
+			return firstCopy(rs.inModule(r, own, base, symbols.IsTypeKind), ownModuleKey(r, own))
 		}
-		winner := symbols.Pick(local)
-		i := slices.IndexFunc(local, func(c symbols.Candidate) bool { return c.ID == winner })
-		return local[i], r.ImportPath, true
 	}
 	c, ok := rs.typeIn(r, module, base)
 	return c, module, ok
+}
+
+// firstCopy returns the declaration among the copies types that a name
+// resolves to, module, and whether there is one.
+func firstCopy(types []symbols.Candidate, module string) (symbols.Candidate, string, bool) {
+	if len(types) == 0 {
+		return symbols.Candidate{}, module, false
+	}
+	winner := symbols.Pick(types)
+	i := slices.IndexFunc(types, func(c symbols.Candidate) bool { return c.ID == winner })
+	return types[i], module, true
 }
 
 // returnModule returns the full path of the module path qualifier, which a
@@ -502,23 +512,13 @@ func typeQualifier(typ string) string {
 // visible at (line, col), by lexical scope (D15): the declarations in
 // the innermost local scope that contains the position, or else the
 // file's module-level declarations of that name. Only kinds that want
-// accepts count.
+// accepts count, and no declaration of a module inside the file does.
 func (rs *resolver) sameFile(r goextract.FileResult, name string, line, col int32, want func(kind string) bool) []symbols.Candidate {
-	if rs.fileNodes == nil || rs.fileNodesPath != r.RelPath {
-		rs.fileNodesPath = r.RelPath
-		rs.fileNodes = make(map[string][]goextract.ExtractedNode, len(r.Nodes))
-		for _, en := range r.Nodes {
-			if symbols.BareNameCandidate(en.Node.Kind) {
-				rs.fileNodes[en.Node.Name] = append(rs.fileNodes[en.Node.Name], en)
-			}
-		}
-	}
-	byName := rs.fileNodes
 	var innermost []symbols.Candidate
 	var scope goextract.Range
 	var moduleLevel []symbols.Candidate
-	for _, en := range byName[name] {
-		if !want(en.Node.Kind) {
+	for _, en := range rs.nodesNamed(r, name) {
+		if !want(en.Node.Kind) || en.Node.Module != "" {
 			continue
 		}
 		switch {
@@ -535,6 +535,38 @@ func (rs *resolver) sameFile(r goextract.FileResult, name string, line, col int3
 		return innermost
 	}
 	return moduleLevel
+}
+
+// inModule returns the declarations named name in module, a module that
+// file r declares inside itself. Only kinds that want accepts count.
+func (rs *resolver) inModule(r goextract.FileResult, module, name string, want func(kind string) bool) []symbols.Candidate {
+	var out []symbols.Candidate
+	for _, en := range rs.nodesNamed(r, name) {
+		if en.Node.Module == module && want(en.Node.Kind) {
+			out = append(out, symbols.CandidateOf(en.Node))
+		}
+	}
+	return out
+}
+
+// ownModuleKey returns the module key of module, a module that file r
+// declares inside itself.
+func ownModuleKey(r goextract.FileResult, module string) string {
+	return r.ImportPath + "::" + module
+}
+
+// nodesNamed returns the declarations of file r named name.
+func (rs *resolver) nodesNamed(r goextract.FileResult, name string) []goextract.ExtractedNode {
+	if rs.fileNodes == nil || rs.fileNodesPath != r.RelPath {
+		rs.fileNodesPath = r.RelPath
+		rs.fileNodes = make(map[string][]goextract.ExtractedNode, len(r.Nodes))
+		for _, en := range r.Nodes {
+			if symbols.BareNameCandidate(en.Node.Kind) {
+				rs.fileNodes[en.Node.Name] = append(rs.fileNodes[en.Node.Name], en)
+			}
+		}
+	}
+	return rs.fileNodes[name]
 }
 
 func callableKind(kind string) bool {
@@ -564,7 +596,8 @@ func bareTargets(lang string, cands []symbols.Candidate) []symbols.Candidate {
 // returns, type_of, instantiates, contains or references ref. A bare
 // name resolves in the file's lexical scope first (D15), then in the
 // module index, but not in Rust (aliasIsPath). An alias names a module
-// through the file's imports. When typeOnly is set the reference means a
+// through the file's imports, or an inline module of the file
+// (goextract.OwnModule). When typeOnly is set the reference means a
 // type, so a type candidate wins over a function or method of the same
 // name, as a Go method's receiver names its type and never a function.
 func (rs *resolver) resolveRef(r goextract.FileResult, ref goextract.UnresolvedRef, typeOnly bool) (string, bool) {
@@ -589,7 +622,11 @@ func (rs *resolver) resolveName(r goextract.FileResult, ref goextract.Unresolved
 		if !ok {
 			return "", false
 		}
-		cands = rs.view.CandidatesIn(mod, ref.Name)
+		if own, ok := strings.CutPrefix(mod, goextract.OwnModule); ok && aliasIsPath(r.Language) {
+			cands = rs.inModule(r, own, ref.Name, want)
+		} else {
+			cands = rs.view.CandidatesIn(mod, ref.Name)
+		}
 	}
 	var kept []symbols.Candidate
 	for _, c := range cands {
@@ -923,7 +960,8 @@ func aliasIsPath(lang string) bool {
 // are full paths (aliasIsPath). A path with a receiver type can be a type,
 // so a method of that type comes first. The path is else a module, and
 // the call reaches a declaration of it that is no method. No type and no
-// module have the same path, so at most one reading gives a target.
+// module have the same path, so at most one reading gives a target. The
+// module can be an inline one of the file (goextract.OwnModule).
 func (rs *resolver) throughPath(r goextract.FileResult, ref goextract.UnresolvedRef, argTypes []string) callOutcome {
 	module, ok := r.Imports[ref.PkgAlias]
 	if !ok {
@@ -938,6 +976,13 @@ func (rs *resolver) throughPath(r goextract.FileResult, ref goextract.Unresolved
 			}
 		}
 		typeModule = typeQualifier(ref.ReceiverType)
+	}
+	if own, ok := strings.CutPrefix(module, goextract.OwnModule); ok {
+		cands := rs.inModule(r, own, ref.Name, func(kind string) bool { return kind != goextract.KindMethod })
+		if len(cands) == 0 {
+			return callOutcome{}
+		}
+		return rs.choose(r, ref, cands, argTypes, ownModuleKey(r, own))
 	}
 	out := rs.choose(r, ref, bareTargets(r.Language, rs.view.CandidatesIn(module, ref.Name)), argTypes, module)
 	if out.waitName != "" {

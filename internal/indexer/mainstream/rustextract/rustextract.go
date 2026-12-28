@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"slices"
 	"strings"
 
 	tree_sitter "github.com/tree-sitter/go-tree-sitter"
@@ -70,30 +71,24 @@ func Extract(p parser.Parser, moduleKey, relPath string, src []byte) (goextract.
 	// the macro arguments.
 	ranges, _ := p.(parser.RangeParser)
 	ex := &extractor{
-		src:             src,
-		relPath:         relPath,
-		fileID:          fileID,
-		result:          &result,
-		typeNodesByName: make(map[string]string),
-		fields:          make(map[string]*goextract.TypeEnv),
-		alloc:           nodeid.NewAllocator(relPath),
-		ranges:          ranges,
+		src:     src,
+		relPath: relPath,
+		fileID:  fileID,
+		result:  &result,
+		alloc:   nodeid.NewAllocator(relPath),
+		ranges:  ranges,
 	}
 
 	// The names come first, because a struct field can have an imported
-	// type.
-	uses := useLeaves(root, src)
-	ex.names = newNameTable(moduleKey, relPath, root, src, uses)
-
-	// Types are collected first so an impl block's receiver-type lookup
-	// (below) always sees every struct/enum this file declares, regardless
-	// of declaration order in the source (mirrors goextract/pyextract's
-	// ordering discipline).
-	ex.collectTypes(root)
-	ex.emitUses(uses)
-	ex.collectImpls(root)
-	ex.collectFunctions(root)
-	ex.collectRootMacros(root)
+	// type. Then come the types of every module, so an impl block finds its
+	// type in whatever module and order the source declares it (mirrors
+	// goextract/pyextract's ordering discipline).
+	ex.scopes = newScopes(moduleKey, relPath, root, src)
+	ex.inEachScope(ex.collectTypes)
+	ex.emitUses(ex.scopes[0].leaves)
+	ex.inEachScope(ex.collectImpls)
+	ex.inEachScope(ex.collectFunctions)
+	ex.inEachScope(ex.collectRootMacros)
 
 	goextract.FinalizeIDs(ex.alloc, root, &result)
 	return result, nil
@@ -102,15 +97,16 @@ func Extract(p parser.Parser, moduleKey, relPath string, src []byte) (goextract.
 // extractor carries the per-file state threaded through the tree-walk
 // helpers below, mirroring goextract/pyextract's extractor shape.
 type extractor struct {
-	src             []byte
-	relPath         string
-	fileID          string
-	result          *goextract.FileResult
-	typeNodesByName map[string]string
-	alloc           *nodeid.Allocator
+	src     []byte
+	relPath string
+	fileID  string
+	result  *goextract.FileResult
+	alloc   *nodeid.Allocator
 
-	// names holds the names that the declarations of the file give.
-	names nameTable
+	// scopes holds the scope of the file and then those of its inline
+	// modules. scope is the one of the code under extraction.
+	scopes []*scope
+	scope  *scope
 	// body holds the names of the function body or the macro arguments
 	// under extraction. It is nil outside both.
 	body *bodyNames
@@ -118,10 +114,6 @@ type extractor struct {
 	// env is the type environment of the function body or the macro
 	// arguments under extraction (design D17), or nil outside both.
 	env *goextract.TypeEnv
-
-	// fields maps each struct declared in the file to the environment of
-	// its fields, for the type of a field expression.
-	fields map[string]*goextract.TypeEnv
 
 	// ranges parses the arguments of a macro, or is nil when the parser
 	// has no parse of a range.
@@ -133,7 +125,16 @@ type extractor struct {
 	macroDepth int
 }
 
-// --- struct / enum / trait declarations (top-level only) ---
+// inEachScope calls collect with the declarations of the file and of each
+// inline module.
+func (ex *extractor) inEachScope(collect func(module *tree_sitter.Node)) {
+	for _, s := range ex.scopes {
+		ex.scope = s
+		collect(s.node)
+	}
+}
+
+// --- struct / enum / trait declarations (items of a module only) ---
 
 func (ex *extractor) collectTypes(root *tree_sitter.Node) {
 	for i := uint(0); i < root.NamedChildCount(); i++ {
@@ -155,7 +156,7 @@ func (ex *extractor) emitTypeItem(kind string, decl *tree_sitter.Node) {
 		return
 	}
 	name := nameNode.Utf8Text(ex.src)
-	id := ex.alloc.Declare(kind, name, "", decl.StartByte())
+	id := ex.alloc.Declare(kind, nodeid.ScopedName(ex.scope.path, name), "", decl.StartByte())
 
 	start := decl.StartPosition()
 	end := decl.EndPosition()
@@ -166,6 +167,7 @@ func (ex *extractor) emitTypeItem(kind string, decl *tree_sitter.Node) {
 		Kind:          kind,
 		Name:          name,
 		QualifiedName: name,
+		Module:        ex.scope.path,
 		FilePath:      ex.relPath,
 		Language:      "rust",
 		StartLine:     int32(start.Row) + 1,
@@ -181,12 +183,12 @@ func (ex *extractor) emitTypeItem(kind string, decl *tree_sitter.Node) {
 	// A method declared outside its type's body names the type, not a
 	// declaration, so it attaches to the first copy of a repeated type,
 	// the copy that a reference to the name resolves to.
-	if _, ok := ex.typeNodesByName[name]; !ok {
-		ex.typeNodesByName[name] = id
+	if _, ok := ex.scope.typeIDs[name]; !ok {
+		ex.scope.typeIDs[name] = id
 	}
 	if decl.Kind() == "struct_item" {
-		if _, ok := ex.fields[name]; !ok {
-			ex.fields[name] = ex.structFieldsOf(decl)
+		if _, ok := ex.scope.fields[name]; !ok {
+			ex.scope.fields[name] = ex.structFieldsOf(decl)
 		}
 	}
 }
@@ -206,7 +208,7 @@ func rustVisibility(decl *tree_sitter.Node) string {
 // --- use declarations (top-level only) ---
 
 // emitUses emits one RefKindImports ref for each leaf of the use
-// declarations. The names that the leaves give are in ex.names.
+// declarations. The names that the leaves give are in the scope.
 func (ex *extractor) emitUses(leaves []useLeaf) {
 	for _, l := range leaves {
 		ex.result.Unresolved = append(ex.result.Unresolved, goextract.UnresolvedRef{
@@ -215,7 +217,7 @@ func (ex *extractor) emitUses(leaves []useLeaf) {
 	}
 }
 
-// --- impl blocks (top-level only) ---
+// --- impl blocks (items of a module only) ---
 
 func (ex *extractor) collectImpls(root *tree_sitter.Node) {
 	for i := uint(0); i < root.NamedChildCount(); i++ {
@@ -239,8 +241,8 @@ func (ex *extractor) emitImpl(impl *tree_sitter.Node) {
 
 	// implID is "" for a type that the file does not declare.
 	implID := ""
-	if ex.implOfOwnType(typeNode) {
-		implID = ex.typeNodesByName[implType]
+	if own := ex.implOwnType(typeNode); own.kind == itemPlace {
+		implID = own.scope.typeIDs[own.path]
 	}
 
 	if traitNode := impl.ChildByFieldName("trait"); traitNode != nil {
@@ -267,30 +269,26 @@ func (ex *extractor) emitImpl(impl *tree_sitter.Node) {
 	}
 }
 
-// implOfOwnType reports whether n, the type of an impl block at the top
-// level, can name a type of the file. A type of one name can, also an
-// imported one, so the caller looks the name up among the types of the
-// file. A type with a path does only when the path is one of this module:
+// implOwnType returns the place of n, the type of an impl block, when it
+// is a type of the file, and the zero place for each other type:
 // `std::io::Error` is no type of a file that declares its own `Error`.
-func (ex *extractor) implOfOwnType(n *tree_sitter.Node) bool {
+func (ex *extractor) implOwnType(n *tree_sitter.Node) place {
 	if n.Kind() == "generic_type" {
 		n = n.ChildByFieldName("type")
 	}
-	if n == nil || n.Kind() == "type_identifier" {
-		return n != nil
+	if n == nil {
+		return place{}
 	}
-	path, ok := ex.names.full(pathNames(n, ex.src), true)
-	if !ok {
-		return false
+	if p := ex.scope.find(pathNames(n, ex.src), typeNames, false); p.kind == itemPlace {
+		return p
 	}
-	_, own := ex.ownTypeName(itemPath(path))
-	return own
+	return place{}
 }
 
 // traitRef returns the name of the trait of an impl block and the module
-// of its path as an alias. The alias is "" for a name that the file does
-// not import. The trait of a path with no full form gets an alias that
-// matches no import.
+// of its path as an alias. The alias is "" for a trait of the file scope,
+// and there for a name that the file does not import. The trait of a path
+// with no full form gets an alias that matches no import.
 func (ex *extractor) traitRef(n *tree_sitter.Node) (alias, name string, ok bool) {
 	name, ok = rustTypeName(n, ex.src)
 	if !ok {
@@ -299,14 +297,14 @@ func (ex *extractor) traitRef(n *tree_sitter.Node) (alias, name string, ok bool)
 	if n.Kind() == "generic_type" {
 		n = n.ChildByFieldName("type")
 	}
-	path, _, ok := ex.pathIn(n)
-	if !ok {
+	path := ex.typePath(n)
+	if path == "" {
 		return goextract.UnknownAlias(n.Kind()), name, true
 	}
 	if module, item, ok := strings.CutLast(path, "::"); ok {
 		return ex.moduleAlias(module), item, true
 	}
-	return "", name, true
+	return "", path, true
 }
 
 // rustTypeName extracts a simple type-reference name from the shapes a
@@ -341,7 +339,7 @@ func (ex *extractor) emitMethod(implType, implID string, decl *tree_sitter.Node)
 	}
 	name := nameNode.Utf8Text(ex.src)
 	qualifiedName := implType + "." + name
-	id := ex.alloc.Declare(goextract.KindMethod, qualifiedName, ex.sigKey(decl), decl.StartByte())
+	id := ex.alloc.Declare(goextract.KindMethod, nodeid.ScopedName(ex.scope.path, qualifiedName), ex.sigKey(decl), decl.StartByte())
 
 	ex.result.Nodes = append(ex.result.Nodes, goextract.ExtractedNode{Node: ex.buildFuncNode(goextract.KindMethod, id, name, qualifiedName, decl)})
 
@@ -358,7 +356,7 @@ func (ex *extractor) emitMethod(implType, implID string, decl *tree_sitter.Node)
 	}
 }
 
-// --- top-level free functions ---
+// --- free functions (items of a module only) ---
 
 func (ex *extractor) collectFunctions(root *tree_sitter.Node) {
 	for i := uint(0); i < root.NamedChildCount(); i++ {
@@ -375,7 +373,7 @@ func (ex *extractor) emitFunction(decl *tree_sitter.Node) {
 		return
 	}
 	name := nameNode.Utf8Text(ex.src)
-	id := ex.alloc.Declare(goextract.KindFunction, name, ex.sigKey(decl), decl.StartByte())
+	id := ex.alloc.Declare(goextract.KindFunction, nodeid.ScopedName(ex.scope.path, name), ex.sigKey(decl), decl.StartByte())
 
 	ex.result.Nodes = append(ex.result.Nodes, goextract.ExtractedNode{Node: ex.buildFuncNode(goextract.KindFunction, id, name, name, decl)})
 	ex.result.IntraEdges = append(ex.result.IntraEdges, goextract.IntraEdge{Edge: &schema.Edge{
@@ -405,6 +403,7 @@ func (ex *extractor) buildFuncNode(kind, id, name, qualifiedName string, decl *t
 		Kind:          kind,
 		Name:          name,
 		QualifiedName: qualifiedName,
+		Module:        ex.scope.path,
 		FilePath:      ex.relPath,
 		Language:      "rust",
 		StartLine:     int32(start.Row) + 1,
@@ -503,10 +502,10 @@ func (ex *extractor) recordCall(fromID string, call *tree_sitter.Node) {
 		if nameNode == nil {
 			return
 		}
-		pkgAlias, receiverType := ex.pathCallee(fn.ChildByFieldName("path"), nameNode.Utf8Text(ex.src))
+		pkgAlias, receiverType, name := ex.pathCallee(fn.ChildByFieldName("path"), nameNode.Utf8Text(ex.src))
 		args := ex.callArgs(ex.env, call.ChildByFieldName("arguments"))
 		ex.result.Unresolved = append(ex.result.Unresolved, goextract.UnresolvedRef{
-			FromID: fromID, Name: nameNode.Utf8Text(ex.src), PkgAlias: pkgAlias, Kind: goextract.RefKindCalls, Line: line, Col: col, EndLine: goextract.EndLine(call), EndCol: goextract.EndCol(call),
+			FromID: fromID, Name: name, PkgAlias: pkgAlias, Kind: goextract.RefKindCalls, Line: line, Col: col, EndLine: goextract.EndLine(call), EndCol: goextract.EndCol(call),
 			ReceiverType: receiverType, ArgCount: args.Count(), HasSpread: args.Spread, ArgTypes: args.Types,
 		})
 	}
@@ -514,50 +513,84 @@ func (ex *extractor) recordCall(fromID string, call *tree_sitter.Node) {
 
 // bareCallee returns the alias and the name of a call of the bare name
 // name. An imported name gives the module of its path as the alias, and
-// the last name of the path. A function of the file, a nested function
-// and a name that a pattern binds stay bare. An import, a type and a
-// module of the body get an alias that matches no import.
+// the last name of the path. A function of the file scope stays bare, and
+// so does a nested function or a name that a pattern binds there. In an
+// inline module, such a name and one that the module does not know get an
+// alias that matches no import, and so does an import, a type or a module
+// of the body.
 func (ex *extractor) bareCallee(name string) (pkgAlias, callee string) {
 	if ex.body.hasItem(name) {
 		return goextract.UnknownAlias("use_declaration"), name
 	}
-	if !ex.body.hasValue(name) && !ex.names.values[name] {
-		if module, item, ok := strings.CutLast(ex.names.leaves[name], "::"); ok {
-			return ex.moduleAlias(module), item
-		}
+	unknown := ""
+	if ex.scope.parent != nil {
+		unknown = goextract.UnknownAlias("identifier")
 	}
-	return "", name
+	if ex.body.hasValue(name) && !ex.scope.values[name] {
+		return unknown, name
+	}
+	p := ex.scope.find([]string{name}, valueNames, false)
+	if p.unknown() {
+		return unknown, name
+	}
+	return ex.callee(p, name, "identifier")
 }
 
-// pathCallee returns the alias and the receiver type of a call of name
-// through path. Both are the full path, because the path names a type or a
-// module: pass 2 tries the type first. A path of crate, self and super
-// alone names a module only. When that module is the file and the file
-// declares name, the call is one of the bare name. The variables of the
-// body never matter, because no path starts with one.
-func (ex *extractor) pathCallee(path *tree_sitter.Node, name string) (pkgAlias, receiverType string) {
+// callee returns the alias and the name of a call of the function p that
+// the source calls name. A place with no path gets the alias of the syntax
+// kind, which matches no import.
+func (ex *extractor) callee(p place, name, kind string) (pkgAlias, callee string) {
+	path := p.text()
+	if path == "" || p.unknown() {
+		return goextract.UnknownAlias(kind), name
+	}
+	if module, item, ok := strings.CutLast(path, "::"); ok {
+		return ex.moduleAlias(module), item
+	}
+	return "", path
+}
+
+// pathCallee returns the alias, the receiver type and the name of a call
+// of name through path. When path is a module of the file, the call is one
+// of a function of that module. The alias and the receiver type are else
+// both the full path, because the path names a type or a module: pass 2
+// tries the type first. A path of crate, self and super alone names a
+// module only, and so does one name that an inline module does not know.
+// The variables of the body never matter, because no path starts with one.
+func (ex *extractor) pathCallee(path *tree_sitter.Node, name string) (pkgAlias, receiverType, callee string) {
 	if path == nil {
-		return goextract.UnknownAlias("scoped_identifier"), ""
+		return goextract.UnknownAlias("scoped_identifier"), "", name
 	}
 	if path.Utf8Text(ex.src) == "Self" {
 		// Self is the type of the enclosing impl block. Outside one it
 		// stays the candidate type Self, which no declaration has.
 		if implType, _ := ex.env.Lookup("self"); implType != "" {
-			return "", implType
+			return "", implType, name
 		}
-		return "", "Self"
+		return "", "Self", name
 	}
-	if ex.names.namesFile(path.Utf8Text(ex.src)) && ex.names.values[name] {
-		return "", ""
+	names := pathNames(path, ex.src)
+	if len(names) == 0 || ex.body.hasItem(names[0]) {
+		return goextract.UnknownAlias(path.Kind()), "", name
 	}
-	full, onlyModule, ok := ex.pathIn(path)
+	p := ex.scope.find(names, typeNames, false)
+	if p.kind == modulePlace {
+		pkgAlias, callee = ex.callee(ex.scope.find(append(names, name), valueNames, false), name, path.Kind())
+		return pkgAlias, "", callee
+	}
+	full := p.text()
 	switch {
-	case !ok:
-		return goextract.UnknownAlias(path.Kind()), ""
-	case onlyModule:
-		return ex.moduleAlias(full), ""
+	case full == "":
+		return goextract.UnknownAlias(path.Kind()), "", name
+	case !slices.ContainsFunc(names, isType), ex.scope.parent != nil && p.unknown():
+		return ex.moduleAlias(full), "", name
 	}
-	return ex.moduleAlias(full), full
+	return ex.moduleAlias(full), full, name
+}
+
+// isType reports whether name, a name of a path, can name a type.
+func isType(name string) bool {
+	return name != "crate" && name != "self" && name != "super"
 }
 
 // walkDescendants performs an iterative (stack-based, non-recursive)

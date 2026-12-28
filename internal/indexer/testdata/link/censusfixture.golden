@@ -22,7 +22,9 @@ edge {"source":"file:cbd1ae58946f21cadcb08b040f25fd79","target":"function:d0908f
 edge {"source":"file:cbd1ae58946f21cadcb08b040f25fd79","target":"interface:98c4db7eb78266c0aa14d19d2b8cfdd8","kind":"contains","provenance":"ast"}
 edge {"source":"file:f04766a2dfa8aa3e427d452cb3bd87b0","target":"struct:1f5dbd5b45f3ba6a9b60823e2cc55fd8","kind":"contains","provenance":"ast"}
 edge {"source":"file:f04766a2dfa8aa3e427d452cb3bd87b0","target":"struct:6351e4cec6c70c566f7d131d95526872","kind":"contains","provenance":"ast"}
+edge {"source":"file:f04766a2dfa8aa3e427d452cb3bd87b0","target":"struct:e570fb712d223f5dc4a6a1873e64a7bd","kind":"contains","provenance":"ast"}
 edge {"source":"file:f04766a2dfa8aa3e427d452cb3bd87b0","target":"function:930102bb448d91bd0857eec4a137138f","kind":"contains","provenance":"ast"}
+edge {"source":"file:f04766a2dfa8aa3e427d452cb3bd87b0","target":"function:985a4ae1611e16bd52bc2312cf943551","kind":"contains","provenance":"ast"}
 edge {"source":"file:f04766a2dfa8aa3e427d452cb3bd87b0","target":"interface:c642387f1dd60c1d0f56581aa142bd1e","kind":"contains","provenance":"ast"}
 edge {"source":"file:f5d192343a1afc8eec7b6a2f6f053e9c","target":"struct:40a26d7c1e8d98e606253efad71c208e","kind":"contains","provenance":"ast"}
 edge {"source":"file:f5d192343a1afc8eec7b6a2f6f053e9c","target":"struct:e86622acfe791ebb0414412c6f591e4b","kind":"contains","provenance":"ast"}
@@ -57,7 +59,7 @@ file {"path":"src/shapes.c","contentHash":"e3abdbb9500a09bb7524f16a8ba5c66f456e5
 file {"path":"src/shapes.h","contentHash":"d7a199c3dae4fba9e5b89df2631eb015beae80504e55109ab4adca15349f74e7","language":"c","nodeCount":"4","edgeCount":"3","sizeBytes":"115"}
 file {"path":"lib/shapes.rb","contentHash":"4cbd84faa0a8ee2713a5731be999c9e06eec00c93e21917c5ec9c5f677116d62","language":"ruby","nodeCount":"8","edgeCount":"8","sizeBytes":"285"}
 file {"path":"php/shapes.php","contentHash":"46d52a1077444a708dbc79ca399370e1f1188b2efc7616fe0946332b5f7fd718","language":"php","nodeCount":"9","edgeCount":"9","sizeBytes":"561","unresolvedNames":[{"moduleKey":"Shapes","name":"nested"}],"declaredModuleKey":"Shapes"}
-file {"path":"rust/src/shapes.rs","contentHash":"7bfa5184761dd0b3b0415778ce1b2906069a276fc429df463e4ff6a0903ab14d","language":"rust","nodeCount":"7","edgeCount":"7","sizeBytes":"493","unresolvedNames":[{"moduleKey":"rust/src/shapes.rs","name":"local"}]}
+file {"path":"rust/src/shapes.rs","contentHash":"7bfa5184761dd0b3b0415778ce1b2906069a276fc429df463e4ff6a0903ab14d","language":"rust","nodeCount":"9","edgeCount":"9","sizeBytes":"493","unresolvedNames":[{"moduleKey":"rust/src/shapes.rs","name":"local"}]}
 file {"path":"swift/Shapes.swift","contentHash":"a2fc2459044643af6c87763594eb9c9e35c0f949a44a1a54c40b84e37422431e","language":"swift","nodeCount":"5","edgeCount":"5","sizeBytes":"418","unresolvedNames":[{"moduleKey":"swift/Shapes.swift","name":"local"}]}
 index kt/shapes.kt node file:2e73f82b2c9d308bd4f382c85899bd62
 index kt/shapes.kt node method:1211abd741d08b9845511be472bed757
@@ -114,11 +116,15 @@ index rust/src/shapes.rs node method:4c9bdda9c8f577cb8ed1863642bba41f
 index rust/src/shapes.rs node method:e0d4e377fceaf681c7e6403bce027498
 index rust/src/shapes.rs node struct:1f5dbd5b45f3ba6a9b60823e2cc55fd8
 index rust/src/shapes.rs node struct:6351e4cec6c70c566f7d131d95526872
+index rust/src/shapes.rs node struct:e570fb712d223f5dc4a6a1873e64a7bd
 index rust/src/shapes.rs node function:930102bb448d91bd0857eec4a137138f
+index rust/src/shapes.rs node function:985a4ae1611e16bd52bc2312cf943551
 index rust/src/shapes.rs node interface:c642387f1dd60c1d0f56581aa142bd1e
 index rust/src/shapes.rs edge file:f04766a2dfa8aa3e427d452cb3bd87b0 contains struct:1f5dbd5b45f3ba6a9b60823e2cc55fd8
 index rust/src/shapes.rs edge file:f04766a2dfa8aa3e427d452cb3bd87b0 contains struct:6351e4cec6c70c566f7d131d95526872
+index rust/src/shapes.rs edge file:f04766a2dfa8aa3e427d452cb3bd87b0 contains struct:e570fb712d223f5dc4a6a1873e64a7bd
 index rust/src/shapes.rs edge file:f04766a2dfa8aa3e427d452cb3bd87b0 contains function:930102bb448d91bd0857eec4a137138f
+index rust/src/shapes.rs edge file:f04766a2dfa8aa3e427d452cb3bd87b0 contains function:985a4ae1611e16bd52bc2312cf943551
 index rust/src/shapes.rs edge file:f04766a2dfa8aa3e427d452cb3bd87b0 contains interface:c642387f1dd60c1d0f56581aa142bd1e
 index rust/src/shapes.rs edge struct:6351e4cec6c70c566f7d131d95526872 contains method:4c9bdda9c8f577cb8ed1863642bba41f
 index rust/src/shapes.rs edge struct:6351e4cec6c70c566f7d131d95526872 contains method:e0d4e377fceaf681c7e6403bce027498
