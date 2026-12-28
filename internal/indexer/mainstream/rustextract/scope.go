@@ -499,7 +499,11 @@ func (s *scope) throughGlobs(names []string, ns namespace, inUse bool, missing p
 	case p.kind == noPlace:
 		return missing
 	case p.kind == globPlace && p.path == "":
-		p.path = missing.text()
+		text, ok := s.textOf(missing)
+		if !ok {
+			return place{kind: blockedPlace}
+		}
+		p.path = text
 		if s.parent != nil && missing.unknown() {
 			p.path = "::" + p.path
 		}
@@ -520,10 +524,11 @@ func (s *scope) globbed(name string, ns namespace) place {
 	for _, module := range modules {
 		size += len(module) + len("::") + len(name)
 	}
-	if len(own) == 1 && len(modules) > 0 {
-		size += own[0].textSize()
-	}
 	ok = ok && s.fits(size)
+	ownText := ""
+	if ok && len(own) == 1 && len(modules) > 0 {
+		ownText, ok = s.textOf(own[0])
+	}
 	var p place
 	switch {
 	case !ok, len(own) > 1:
@@ -533,7 +538,7 @@ func (s *scope) globbed(name string, ns namespace) place {
 	case len(modules) > 0:
 		p = place{kind: globPlace, glob: &globNames{ns: ns}}
 		if len(own) == 1 {
-			p.path = own[0].text()
+			p.path = ownText
 			p.glob.paths = append(p.glob.paths, goextract.GlobPath{Path: p.path})
 		}
 		for _, module := range modules {
@@ -668,12 +673,18 @@ func (p place) text() string {
 	return ""
 }
 
-// textSize returns the size of the paths in the text of p, for fits.
-func (p place) textSize() int {
+// textOf returns the text of p and takes its size from what the file of s
+// has left (maxPathText). It reports false when the text does not fit.
+// Only textOf calls place.text, because a text repeats the path of a module.
+func (s *scope) textOf(p place) (string, bool) {
+	size := len(p.path)
 	if p.kind == itemPlace {
-		return len(p.scope.path) + len(p.path)
+		size += len(p.scope.path)
 	}
-	return len(p.path)
+	if !s.fits(size) {
+		return "", false
+	}
+	return p.text(), true
 }
 
 // noCrate returns p for a name that can name no crate, because it is a
@@ -697,10 +708,8 @@ func (ex *extractor) noCrate(p place) place {
 // text is the alias of the entry.
 func (ex *extractor) text(p place) string {
 	if p.kind != globPlace {
-		if !ex.scope.fits(p.textSize()) {
-			return ""
-		}
-		return p.text()
+		text, _ := ex.scope.textOf(p)
+		return text
 	}
 	use := globUse{names: p.glob, missing: p.path}
 	alias, ok := ex.globAliases[use]

@@ -198,13 +198,15 @@ func TestRustImportHops(t *testing.T) {
 func TestRustPathText(t *testing.T) {
 	const calls = 1000
 	long := strings.Repeat("m", 2*maxPathText/calls)
-	var globs strings.Builder
+	var globs, selfCalls strings.Builder
 	for i := range calls {
+		fmt.Fprintf(&selfCalls, "self::n%d();", i)
 		fmt.Fprintf(&globs, "mod g%d { use super::short::*; use a::*; fn f() { ok(); } }\n", i)
 	}
 	for name, src := range map[string]string{
-		"calls in one module": "mod " + long + " { fn ok() {} fn f() { " + strings.Repeat("ok();", calls) + " } }\n",
-		"globs of one module": "mod " + long + " { pub fn ok() {} }\nuse self::" + long + " as short;\n" + globs.String(),
+		"calls in one module":         "mod " + long + " { fn ok() {} fn f() { " + strings.Repeat("ok();", calls) + " } }\n",
+		"paths of self beside a glob": "mod " + long + " { use a::*; fn f() { " + selfCalls.String() + " } }\n",
+		"globs of one module":         "mod " + long + " { pub fn ok() {} }\nuse self::" + long + " as short;\n" + globs.String(),
 	} {
 		t.Run(name, func(t *testing.T) {
 			result, err := Extract(newTestParser(t), "mylib", "src/lib.rs", []byte(src))
@@ -215,7 +217,7 @@ func TestRustPathText(t *testing.T) {
 			for _, ref := range result.Unresolved {
 				switch {
 				case ref.Kind != goextract.RefKindCalls:
-				case ref.PkgAlias == goextract.UnknownAlias("identifier"):
+				case strings.HasPrefix(ref.PkgAlias, "<") && result.GlobNames[ref.PkgAlias].Paths == nil:
 					unknown++
 				default:
 					resolved++
