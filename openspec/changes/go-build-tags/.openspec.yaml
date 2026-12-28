@@ -1,0 +1,27 @@
+schema: spec-driven-reviewed
+created: 2026-12-28
+goal: >-
+  "The index takes in Go files that only a custom build tag keeps out"
+
+  "Two files with opposite constraints can declare the same function, such as
+  `cgo` and `!cgo`. Say what the index holds then, and what a call to that name
+  gives. A wrong edge is worse than a missing edge."
+
+  "The build tag changes nothing in the name of a package. An `integration` test
+  file is often in the same package as the unit tests, so look for helpers that
+  both declare."
+
+  "Today the index of one repository differs between macOS and Linux, because
+  the machine sets GOOS and GOARCH. Say whether that stays." The operator then
+  chose to take in the files of each system.
+
+  "we probably need to annotate the file as host/os/language specific?"
+
+  "An incremental sync must give the same store as a new index. A change of the
+  `//go:build` line alone is one case of this."
+
+  "The stale check and the watchers use the same rules as the walk. Keep them in
+  step."
+
+  "#588 (Go calls with several results), #612 (tests found by annotation) and
+  #613 (calls in top-level callbacks) are separate."

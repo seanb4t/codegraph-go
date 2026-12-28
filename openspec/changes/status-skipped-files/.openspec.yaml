@@ -1,0 +1,18 @@
+schema: spec-driven-reviewed
+created: 2026-12-28
+goal: >-
+  "The index takes in Go files that only a custom build tag keeps out, and
+  `codegraph status` shows which files the index skipped and why." This change
+  is the second part. The operator chose two changes.
+
+  "`status`, `status --json` and the MCP tool `codegraph_status` are a
+  compatibility surface. Say what each one prints, and keep it short, because
+  agents pay for each token. Most skipped files have an extension that no
+  language uses, so do not let those hide the Go files."
+
+  "we may need to keep the list of skipped files very terse unless there is a
+  --verbose option or some such"
+
+  "A user must be able to see that a test is missing from `affected`. Since #611
+  `affected` has notes for the other languages, and Go has none. Say whether Go
+  needs one."
