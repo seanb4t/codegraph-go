@@ -34,10 +34,9 @@ The 21 new wrong pairs in holomush have one cause that exists today: a conversio
 - The build of a file is the default build of the indexing machine with the fewest changes that the file needs. A file with no constraint is in the default build itself.
 - The index records its system. A sync on another system builds the index again.
 - Each file record holds its build constraint. The list of the definitions of a name, `node` and the rows of `affected` show it, such as `[integration]`.
-- A sync after an edit of a `//go:build` line alone gives the graph of a new index.
+- A sync after a change of the build constraint of a file builds the index again, so it gives the graph of a new index.
 - A malformed `//go:build` line no longer stops the whole index. The file comes in as one with no constraint.
 - A Go file whose name starts with `_` or `.` stays out, because the go command ignores it. Its record gets a reason of its own.
-- The first sync with the new version rebuilds each store one time.
 
 The answers to the open questions of the issue:
 
@@ -48,7 +47,7 @@ The answers to the open questions of the issue:
 | `//go:build ignore` and tool files | They come in, with no special rule. |
 | Mixed expressions such as `integration && !windows` | The whole expression is one condition. The build of the file satisfies it with the fewest changes. |
 | Automatic or a setting | Automatic. There is no setting. |
-| The cost on a large corpus | See the table. The worst case is the source tree of Go 1.27.5, where most packages have a file for each system: 5,636 to 7,291 files, 147,102 to 256,450 nodes, 61 to 89 MB, and 5.0 to 11.3 s before against 7.3 to 14.2 s after in three runs each. |
+| The cost on a large corpus | See the table. The worst case is the source tree of Go 1.27.5, where most packages have a file for each system: 5,636 to 7,291 files, 147,102 to 256,432 nodes, 61 to 89 MB, and 5.0 to 11.3 s before against 7.3 to 14.2 s after in three runs each. |
 | A sync against a new index | They are equal. See design D6. |
 
 ## Out of scope
@@ -74,8 +73,8 @@ None.
 
 ## Impact
 
-- Code: `internal/indexer/discover`, a new package for constraints, `internal/indexer/goextract`, `internal/indexer/symbols`, `internal/indexer/resolve`, the sync, `internal/query`, `internal/cli`, `internal/wtindex`, and the label of one reason in the web UI.
-- Store: a new field in `File`, one in `Meta` and one value of `ExclusionReason` in `internal/schema/graph.proto`. The indexer revision goes up.
+- Code: `internal/indexer/discover`, a new package for constraints, `internal/indexer/goextract`, `internal/indexer/symbols`, `internal/indexer/resolve`, the sync, the route detection, `internal/query`, `internal/cli`, `internal/wtindex`, and the label of one reason in the web UI.
+- Store: a new field in `File`, one in `Meta` and one value of `ExclusionReason` in `internal/schema/graph.proto`. The indexer revision goes up, so the first sync with the new version rebuilds each store one time. The requirement "A store from an older indexer is rebuilt once" of `graph-index` holds this today.
 - Output: `[<constraint>]` after a location in three places, a new key `build` in the JSON of two of them. A result with no such file does not change.
 - `rust-inline-modules` changes the same schema, resolver and sync. This change goes on top of it.
 - No new dependency and no new setting.

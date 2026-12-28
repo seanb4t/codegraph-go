@@ -45,14 +45,16 @@ If nothing is done: In holomush, 340 of 2,092 Go files stay out of the index, an
 | F11 | `affected` for 60 sampled holomush files lists 2,430 tests before and 3,242 after; 33 files gain a test, none loses one | aff.py, with the custom tags only |
 | F12 | A change of a tag line alone keeps each node id. Sync then misses a call that a fresh index has, when the caller had no visible copy before | cases w1 and w2 of the prototype |
 | F13 | `status` prints nothing about skipped files. The store has a record of each one, and `Engine.CoverageSummary` counts them by reason for the local UI | internal/query/coverage.go |
-| F14 | The Go source tree, src of Go 1.27.5, is the worst case: 5,636 to 7,291 files, 147,102 to 256,450 nodes, 366,763 to 492,337 edges, 61 to 89 MB, and three full indexes of 5.0, 8.0 and 11.3 s before against 7.3, 9.2 and 14.2 s after | codegraph index --force |
+| F14 | The Go source tree, src of Go 1.27.5, is the worst case: 5,636 to 7,291 files, 147,102 to 256,432 nodes, 366,763 to 492,319 edges, 61 to 89 MB, and three full indexes of 5.0, 8.0 and 11.3 s before against 7.3, 9.2 and 14.2 s after | codegraph index --force |
 | F15 | In the Go source tree, 35 references go away. All start at `v3` in a test file, whose type is in a file that was skipped, and each led to a field of an unrelated type | cgdiff, main.go of testgodefs |
 | F16 | In the Go source tree, 40 `implements` edges connect a type and an interface that no build has together. holomush, pebble and beads have no edge of any kind between two such files | cgnever |
 | F17 | `go/build` also refuses each Go file whose name starts with `_` or `.` | go/build, build.go |
 | F18 | One malformed `//go:build` line stops the whole index of main | a module of two files, codegraph init |
-| F19 | A rule that wakes files only for functions misses a variable: one of 160 random edits then differs from a fresh index. With the rule of C11, none of 240 random edits differs, and with no rule 34 of the same 240 do | steps.py |
+| F19 | A rule that wakes files only for functions misses a variable: one of 160 random edits then differs from a fresh index. With a rule for each kind of declaration, none of 240 random edits differs, and with no rule 34 of the same 240 do | steps.py |
 | F20 | The tags `goexperiment.*` have a default in each Go release: Go 1.27 turns `jsonv2` on. With these tags off, 3,702 references in the Go source tree go away and 1,985 new ones lead to the other copy of `encoding/json`. No node or edge of holomush, pebble or beads changes | cgdiff over two forms of the prototype |
 | F21 | With the check of C12, no `implements` edge of the Go source tree connects two files that no build has together, and none of 240 more random edits differs from a fresh index | cgnever, steps.py |
+| F22 | The rules of F19 also miss a call on a returned value whose type has two copies: after a swap of the two constraints, the sync keeps the old edge. With a rebuild instead, none of 240 random edits with a wider model differs from a fresh index, and 133 of them do not rebuild. holomush, pebble and beads get the same graph as before | the plan review of 2026-12-28, steps2.py |
+| F23 | Go copies reach four more places than the resolver: a route handler, an embedded struct, an `overrides` edge and an overload set. The prototype with a check in each gives the right copy in all of them. In the Go source tree, 18 overload sets of functions named `_` go away | the plan review of 2026-12-28, cgdiff |
 
 ## Assumptions
 
@@ -77,7 +79,7 @@ If nothing is done: In holomush, 340 of 2,092 Go files stay out of the index, an
 | C8 | Which Go files stay out? | Those whose name starts with `_` or `.`. A malformed constraint counts as none. | operator | no | yes | yes |
 | C9 | How does a mixed constraint such as `integration && !windows` count? | As one condition: the file comes in, and its build is the host with the tag `integration`. On Windows it would take another platform. | agent | no | no | yes |
 | C10 | Does Go get a note in `affected`? | Not in this change. The note of `status-skipped-files` goes away when no test file is skipped. | operator | no | yes | yes |
-| C11 | Which file does a sync read again after a change of a constraint? | Each file that waits on a name of the changed file, and each file with an edge to any copy of such a name. | agent | no | no | no |
+| C11 | What does a sync do after a change of a constraint? | It builds the index again. The first answer was to wake each file that waits on a name of the changed file or has an edge to a copy of it, and F22 refutes it. | agent | no | no | no |
 | C12 | Does an `implements` edge need a build with both files? | Yes. | agent | no | no | no |
 | C13 | Does the change separate the packages `x` and `x_test` of one folder? | No, as today. | agent | no | no | no |
 | C14 | Which tags does the default build turn on? | `cgo`, `gc` and each release tag `go1.<n>`. All others are off, also the experiments that a Go release turns on. A default from the toolchain would change edges with no change of the indexer. | agent | no | no | no |
@@ -147,7 +149,7 @@ If nothing is done: In holomush, 340 of 2,092 Go files stay out of the index, an
 | id | against | claim | answer | evidence | shown |
 |---|---|---|---|---|---|
 | O1 | C2 | The view hides a copy only for a reference. The `implements` edges come from a pass over all types, so they connect files that no build has together. | fixed | C12 | yes |
-| O2 | R2 | The first rule for the sync covered functions only, and the random edits found a variable that it misses. | fixed | F19, C11 | yes |
+| O2 | R2 | The first rule for the sync covered functions only, and the random edits found a variable that it misses. | fixed | F19, F22, C11 | yes |
 | O3 | C5 | A store that a sync on another platform updates would hold calls for two platforms. | fixed | N2: the platform is in the store, and another one rebuilds it. | yes |
 
 ## Not yet specified

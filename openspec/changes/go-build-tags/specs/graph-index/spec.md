@@ -36,9 +36,14 @@ The record of a Go file SHALL hold its whole build constraint as one expression:
 - **WHEN** a module has `linux.go`, `linux_helper.go` and `disk_linux_test.go`, and none has a constraint line
 - **THEN** only the record of `disk_linux_test.go` holds a constraint, which is `linux`
 
+#### Scenario: An architecture in a name
+
+- **WHEN** `x_arm64.go` starts with `//go:build linux || darwin`, and `x_linux_arm64.go` has no constraint line
+- **THEN** the first record holds `(linux || darwin) && arm64`, and the second holds `linux && arm64`
+
 ### Requirement: A Go reference reaches only a declaration in the build of its file
 
-A call, a type reference, a read, a write or a method owner in a Go file SHALL reach only a declaration whose constraint holds in the build of that file. If no declaration of the name does, the reference SHALL get no edge. The build of a file SHALL be the default build of the index with the fewest changes of the system, the architecture and the tags that its constraint needs.
+A call, a type reference, a read, a write, a method owner or a route in a Go file SHALL reach only a declaration whose constraint holds in the build of that file, or a declaration of that file itself. If no declaration of the name does, the reference SHALL get no edge. The build of a file SHALL be the default build of the index with the fewest changes of the system, the architecture and the tags that its constraint needs.
 
 #### Scenario: Two copies and a caller with no constraint
 
@@ -79,6 +84,36 @@ A call, a type reference, a read, a write or a method owner in a Go file SHALL r
 
 - **WHEN** a file with `//go:build linux && windows` calls `Open()` of a file with no constraint
 - **THEN** the index holds the declarations of the file, and the call has an edge to `Open`
+
+#### Scenario: A method with one copy for each system
+
+- **WHEN** `conn.go` declares `type Conn struct`, `close_linux.go` and `close_darwin.go` each declare the method `Close` of it, and a file with no constraint calls `Close` on a `Conn` in an index made on macOS
+- **THEN** the only edge of the call goes to `Close` of `close_darwin.go`
+
+#### Scenario: A type with one copy for each system
+
+- **WHEN** `opts_linux.go` and `opts_darwin.go` each declare `type Opts struct` with a field `Size`, and a function in a file with no constraint has a parameter of the type `Opts`, builds an `Opts{}` and writes its field `Size`, in an index made on macOS
+- **THEN** each reference of the function goes to `opts_darwin.go`
+
+#### Scenario: An embedded struct with one copy for each system
+
+- **WHEN** `db.go` declares `type DB struct { Base }`, `base_linux.go` and `base_darwin.go` each declare `Base` with a method `Inc`, and a function in `use_linux.go` calls `d.Base.Inc()` on a `DB` in an index made on macOS
+- **THEN** the function has no edge into `base_darwin.go`
+
+#### Scenario: A function variable that each system sets
+
+- **WHEN** `hook.go` declares `var Hook func()`, `init` in `hook_linux.go` sets it to `openLinux`, `init` in `hook_darwin.go` sets it to `openDarwin`, and `main.go` calls `Hook()` in an index made on macOS
+- **THEN** the derived edge of the call goes to `openDarwin`, and none goes to `openLinux`
+
+#### Scenario: An unknown value in a file of another system
+
+- **WHEN** in that module `init` in `hook_linux.go` sets `Hook` to the result of a call instead
+- **THEN** the derived edge of the call still goes to `openDarwin`
+
+#### Scenario: The handler of a route
+
+- **WHEN** a gin module registers `r.GET("/a", Handle)` in a file with no constraint, and `handle_linux.go`, `handle_darwin.go` and `handle_windows.go` each declare `func Handle`, in an index made on macOS
+- **THEN** the only edge of the route goes to `Handle` of `handle_darwin.go`
 
 ### Requirement: The default build of an index is the system of its machine
 
@@ -122,6 +157,15 @@ An `implements` edge SHALL connect a Go type and an interface only if some build
 - **WHEN** `a_linux.go` declares an interface `Closer` with `Close()`, `b_windows.go` declares a struct `File` with a method `Close()`, and `c.go` with no constraint declares a struct `Sock` with a method `Close()`
 - **THEN** the index holds an `implements` edge from `Sock` to `Closer`, and none from `File`
 
+### Requirement: A Go method overrides only a method in the build of its file
+
+An `overrides` edge from a Go method SHALL go only to a method whose constraint holds in the build of the file of the first method.
+
+#### Scenario: The embedded type has a method for each system
+
+- **WHEN** `c.go` declares `type Conn struct` and `type W struct { Conn }` with a method `Close` of `W`, `close_linux.go` and `close_darwin.go` each declare `Close` of `Conn`, and a user indexes the module on macOS
+- **THEN** the only `overrides` edge from `Close` of `W` goes to `close_darwin.go`
+
 ### Requirement: A sync follows a change of a build constraint
 
 WHEN only the build constraint of a file changes, a sync SHALL give the nodes, the edges and the file records of a new index of the tree.
@@ -146,11 +190,21 @@ WHEN only the build constraint of a file changes, a sync SHALL give the nodes, t
 - **WHEN** a struct in `b_windows.go` has the methods of an interface in `a.go`, and a user adds `//go:build linux` to `a.go` and runs `codegraph sync`
 - **THEN** the store has no `implements` edge from the struct to the interface
 
+#### Scenario: A type behind a function
+
+- **WHEN** `a.go` with `//go:build cgo` declares `type T struct { BaseA }`, `b.go` with `//go:build !cgo` declares `type T struct { BaseB }`, both embedded types have a method `Foo`, `mk.go` has `func mk() T`, `main.go` calls `mk().Foo()`, and a user swaps the two constraints and runs `codegraph sync`
+- **THEN** the call goes to `Foo` of `BaseB`, and no longer to `Foo` of `BaseA`
+
+#### Scenario: A method in a third file
+
+- **WHEN** `a.go` with `//go:build cgo` and `b.go` with `//go:build !cgo` each declare `type Conn struct`, `m.go` with no constraint declares the method `Close` of it, and a user swaps the two constraints and runs `codegraph sync`
+- **THEN** the owner of `Close` is `Conn` of `b.go`
+
 ## MODIFIED Requirements
 
 ### Requirement: Repeats that are not overloads follow their language
 
-In Python, Ruby and JavaScript, a call to a name that a module defines twice at module level SHALL resolve to the last definition. Declarations under different conditional-compilation blocks SHALL be alternatives, and a call to them SHALL target their set as ambiguous. The build constraint of a Go file is no such block, and its copies follow the build of the calling file. A Swift function's qualified name SHALL include its argument labels.
+In Python, Ruby and JavaScript, a call to a name that a module defines twice at module level SHALL resolve to the last definition. Declarations under different conditional-compilation blocks SHALL be alternatives, and a call to them SHALL target their set as ambiguous. The build constraint of a Go file is no such block, and Go declarations SHALL form no set. A Swift function's qualified name SHALL include its argument labels.
 
 #### Scenario: A Python redefinition
 
@@ -171,3 +225,8 @@ In Python, Ruby and JavaScript, a call to a name that a module defines twice at 
 
 - **WHEN** two Go files with the constraints `cgo` and `!cgo` each declare `func Open()`
 - **THEN** the index holds two functions and no overload set for `Open`
+
+#### Scenario: Copies of a Go method with different parameters
+
+- **WHEN** `put_linux.go` declares `func (Conn) Put(x int64)` and `put_darwin.go` declares `func (Conn) Put(x int)`
+- **THEN** the index holds no overload set for `Put`, and the type `Conn` contains both methods

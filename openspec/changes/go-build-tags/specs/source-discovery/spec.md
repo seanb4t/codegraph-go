@@ -28,7 +28,7 @@ A walk SHALL take in each Go file that no other rule excludes, whatever its `//g
 
 ### Requirement: A malformed build constraint does not stop the index
 
-IF a Go file has a `//go:build` line that is not valid, THEN the index SHALL take the file in as a file without that line, and SHALL index all other files.
+IF a Go file has a `//go:build` line that is not valid, or two such lines, THEN the index SHALL take the file in as a file without such a line and without `// +build` lines, and SHALL index all other files.
 
 #### Scenario: A constraint with a missing operand
 
@@ -45,3 +45,13 @@ A walk SHALL leave out a Go file whose name starts with `_` or `.`, and SHALL re
 - **WHEN** a module has `_draft.go` and `_draft_test.go`, and a user runs `codegraph index` and then `codegraph status`
 - **THEN** the index holds no declaration of the two files, and the output has the line `Skipped:   2 source files (ignored name 2); list: codegraph status --skipped`
 - **AND** `codegraph affected a.go` prints no note about skipped test files
+
+#### Scenario: A name with a dot, and another language
+
+- **WHEN** a module has `.gen.go` and `_draft.py`, and a user runs `codegraph index`
+- **THEN** the index holds no declaration of `.gen.go`, and it holds those of `_draft.py`
+
+#### Scenario: An edit of an ignored name
+
+- **WHEN** a user edits `_draft.go` after a sync, and then runs `codegraph status`
+- **THEN** the output recommends no sync
