@@ -141,7 +141,7 @@ The Rust entry of `internal/indexer/capability/matrix.go` loses the limits that 
 - [A name with one declaration gets a second one in a test module, and `node` or `callers` then reports both] → 19 names in ripgrep. The rows name the module, and `--file` and `--line` select as today.
 - [A name from a macro, or from a crate outside the repository, hides a glob name] → The index cannot see it, and the edge can be wrong. The answer key showed no such edge in ripgrep or serde_json.
 - [A sync parses more files after a common name goes away] → Only Rust files that wait on that name are parsed again.
-- [The work on #590 changes `affected` and the note on tests at the same time] → This change touches only how `affected` prints a row, not which tests it lists.
+- [#611 changed which tests `affected` lists, at the same time] → This change touches only how `affected` prints a row. `TestKindLabelRows` runs both together.
 
 ## Migration Plan
 
@@ -191,7 +191,7 @@ The indexer revision is new, so the first sync rebuilds each store one time. The
 ## Invariants
 
 - I1: The module of each node is the chain of the inline `mod` blocks around it in the source, and no two nodes of a file have one id. Enforced: `internal/indexer/mainstream/rustextract/scope.go`. Test: `FuzzRustModules`.
-- I2: The extractor ends and does not fail on any bytes, also with `use` declarations and globs that lead back to themselves, and with modules nested past the limit. Enforced: `internal/indexer/mainstream/rustextract/scope.go`. Test: `FuzzRustModules`, `TestRustModuleDepth`, `TestRustPathNames`, `TestRustImportHops`, `TestRustNameLimits`.
+- I2: The extractor ends and does not fail on any bytes, also with `use` declarations and globs that lead back to themselves, and with modules nested past the limit. Enforced: `internal/indexer/mainstream/rustextract/scope.go`. Test: `FuzzRustModules`, `TestRustModuleDepth`, `TestRustPathNames`, `TestRustImportHops`, `TestRustPathText`, `TestRustNameLimits`.
 - I3: A sync leaves the same store as a new index after any declaration of a glob module appears, goes away or changes its visibility. Enforced: `internal/indexer/sync.go`. Test: `TestRustGlobSyncSteps`.
 - I4: A name of an inline module that the module does not know never resolves to a declaration around it, and a return type is read in the module of its function. Enforced: `internal/indexer/mainstream/rustextract/scope.go`, `internal/indexer/resolve/resolver.go`. Test: `TestRustInlineModuleNames`.
 - I5: The marker of a glob name is in no node, edge or wait of a store. Enforced: `internal/indexer/resolve/globs.go`. Test: `TestRustGlobSyncSteps`.

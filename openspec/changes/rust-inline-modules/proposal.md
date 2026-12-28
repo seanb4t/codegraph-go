@@ -36,7 +36,7 @@ These blocks usually get their names from a glob import, which the indexer does 
 Out of scope:
 
 - The field `module` in other languages: the package of Java and Kotlin, the namespace of C#, PHP, C++ and TypeScript, and the module of Ruby. It changes ids or rows in each repository of these languages, so it needs measurements of its own (#608).
-- The tests that `affected` lists and the note on covering tests in `explore` (#590). Both know a test only by the name of a Go test file, so `affected` lists no Rust test before or after this change. A Rust unit test is in the file of the code that it tests, so #590 needs a rule that is not the file name.
+- The tests that `affected` lists and the note on covering tests in `explore` (#590, merged in #611). Both know a Rust test by the place of its file, such as `tests/login.rs`. A unit test is in the file of the code that it tests, so neither lists it, before or after this change.
 - The type of a call result whose function returns an imported type (#598). In ripgrep that would find 147 more pairs, 104 of them in inline modules.
 - A set for the `#[cfg]` copies of a declaration (#604). A call to a function in one of two inline modules with one path reaches one copy, as a call to one of two such functions does today.
 - A path through a re-export of another file, also when a glob names the module that re-exports (#513). A path through an import of an inline module of the same file does resolve, because the lookup that gives `use super::*` the imports of the file finds it too.
