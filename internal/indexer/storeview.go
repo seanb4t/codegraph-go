@@ -135,7 +135,7 @@ func loadStoreView(r graphstore.Reader, discovered map[string]discover.Discovere
 		// A type that several files declare parts of has no file path. The
 		// contains edges below give its modules.
 		if n.FilePath != "" && symbols.Reachable(n, fileExports[n.FilePath]) {
-			b.Add(moduleOf[n.FilePath], n)
+			b.Add(symbols.ModuleKeyOf(moduleOf[n.FilePath], n), n)
 		}
 	}
 

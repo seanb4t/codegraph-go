@@ -178,8 +178,14 @@ type Node struct {
 	// declared_type resolves: the module an import names, or else the
 	// module of the declaring file. It is set when declared_type is set.
 	DeclaredTypeModule string `protobuf:"bytes,24,opt,name=declared_type_module,json=declaredTypeModule,proto3" json:"declared_type_module,omitempty"`
-	unknownFields      protoimpl.UnknownFields
-	sizeCache          protoimpl.SizeCache
+	// module is the path of the package, namespace or module that the file
+	// declares around the declaration, from the outer one to the inner one.
+	// Rust sets it to the names of the inline mod blocks, joined with "::".
+	// It is empty for a declaration at the top level of a file, and for
+	// every other language.
+	Module        string `protobuf:"bytes,25,opt,name=module,proto3" json:"module,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Node) Reset() {
@@ -376,6 +382,13 @@ func (x *Node) GetDeclaredType() string {
 func (x *Node) GetDeclaredTypeModule() string {
 	if x != nil {
 		return x.DeclaredTypeModule
+	}
+	return ""
+}
+
+func (x *Node) GetModule() string {
+	if x != nil {
+		return x.Module
 	}
 	return ""
 }
@@ -1226,7 +1239,7 @@ var File_internal_schema_graph_proto protoreflect.FileDescriptor
 
 const file_internal_schema_graph_proto_rawDesc = "" +
 	"\n" +
-	"\x1binternal/schema/graph.proto\x12\fcodegraph.v1\"\x93\x06\n" +
+	"\x1binternal/schema/graph.proto\x12\fcodegraph.v1\"\xab\x06\n" +
 	"\x04Node\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04kind\x18\x02 \x01(\tR\x04kind\x12\x12\n" +
@@ -1257,7 +1270,8 @@ const file_internal_schema_graph_proto_rawDesc = "" +
 	"\tprototype\x18\x15 \x01(\bR\tprototype\x12\x1e\n" +
 	"\vc_param_key\x18\x16 \x01(\tR\tcParamKey\x12#\n" +
 	"\rdeclared_type\x18\x17 \x01(\tR\fdeclaredType\x120\n" +
-	"\x14declared_type_module\x18\x18 \x01(\tR\x12declaredTypeModuleJ\x04\b2\x10<\"\x88\x01\n" +
+	"\x14declared_type_module\x18\x18 \x01(\tR\x12declaredTypeModule\x12\x16\n" +
+	"\x06module\x18\x19 \x01(\tR\x06moduleJ\x04\b2\x10<\"\x88\x01\n" +
 	"\x05Param\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x12\n" +
 	"\x04type\x18\x02 \x01(\tR\x04type\x12\x1a\n" +

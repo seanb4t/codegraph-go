@@ -1325,7 +1325,7 @@ func newNames(r0 graphstore.Reader, results []goextract.FileResult) (map[unresol
 					return nil, err
 				}
 				if exposed {
-					names[unresolvedKey{moduleKey: r.ImportPath, name: en.Node.Name}] = struct{}{}
+					names[unresolvedKey{moduleKey: symbols.ModuleKeyOf(r.ImportPath, en.Node), name: en.Node.Name}] = struct{}{}
 				}
 				continue
 			}
@@ -1338,7 +1338,7 @@ func newNames(r0 graphstore.Reader, results []goextract.FileResult) (map[unresol
 				names[unresolvedKey{moduleKey: resolve.IncludeModule, name: r.RelPath}] = struct{}{}
 				continue
 			}
-			names[unresolvedKey{moduleKey: r.ImportPath, name: en.Node.Name}] = struct{}{}
+			names[unresolvedKey{moduleKey: symbols.ModuleKeyOf(r.ImportPath, en.Node), name: en.Node.Name}] = struct{}{}
 		}
 	}
 	return names, nil
@@ -1492,7 +1492,7 @@ func filesResolvingToChangedSets(r0 graphstore.Reader, discovered map[string]dis
 		// A deleted file has no module key unless its File record declares
 		// one, but the set of a C or C++ function needs none.
 		moduleKey, ok := moduleKeyOf(n.FilePath)
-		key := setKey(n, moduleKey)
+		key := setKey(n, symbols.ModuleKeyOf(moduleKey, n))
 		if !ok && key.moduleKey != resolve.AnyModule {
 			continue
 		}
@@ -1519,7 +1519,7 @@ func filesResolvingToChangedSets(r0 graphstore.Reader, discovered map[string]dis
 			if en.Node.Kind == goextract.KindFile || en.Node.Kind == goextract.KindOverloadSet {
 				continue
 			}
-			key := setKey(en.Node, r.ImportPath)
+			key := setKey(en.Node, symbols.ModuleKeyOf(r.ImportPath, en.Node))
 			record(after, key, en.Node.Id)
 			touched[key] = struct{}{}
 			if stored, ok := facts[en.Node.Id]; ok && stored != factsOf(en.Node) {

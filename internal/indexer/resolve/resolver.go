@@ -190,13 +190,13 @@ func (rs *resolver) fillDeferred(file, typ string) (filled, module string, ok bo
 				return "", "", false
 			}
 		}
-		return typ, rs.view.ModuleOf(members[0].FilePath), typ != ""
+		return typ, symbols.ModuleKeyOf(rs.view.ModuleOf(members[0].FilePath), members[0].Node), typ != ""
 	}
 	n := rs.view.Node(target)
 	if n == nil {
 		return "", "", false
 	}
-	module = rs.view.ModuleOf(n.FilePath)
+	module = symbols.ModuleKeyOf(rs.view.ModuleOf(n.FilePath), n)
 	switch n.Kind {
 	case goextract.KindStruct, goextract.KindInterface, goextract.KindTypeAlias:
 		return n.Name, module, true
