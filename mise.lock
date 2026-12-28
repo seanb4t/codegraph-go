@@ -379,13 +379,13 @@ url = "https://nodejs.org/dist/v26.15.1/node-v26.15.1-darwin-arm64.tar.gz"
 
 [[tools."npm:@fission-ai/openspec"]]
 version = "2.4.2"
-aube = { path = ".mise/locks/npm-fission-ai-openspec/2.4.2", digest = "sha256:7228fba2d878d50fd92761f55e58db1482620b4db9ac57f6643ce6d9088c67f7" }
+aube = { path = ".mise/locks/npm-fission-ai-openspec/2.4.2", digest = "sha256:e635c497e0a71430795c0e4ba5314d4640d80895e2dd4af4aed4b632e9bfa46a" }
 backend = "npm:@fission-ai/openspec"
 specifiers = ["2.4.2"]
 
 [[tools."npm:@sourcegraph/scip-typescript"]]
 version = "0.6.2"
-aube = { path = ".mise/locks/npm-sourcegraph-scip-typescript/0.6.2", digest = "sha256:27af9d9be06d8774e3a16b2785a0e42defae5ce6024ed4b1b5be2d4d25472fe0" }
+aube = { path = ".mise/locks/npm-sourcegraph-scip-typescript/0.6.2", digest = "sha256:811b7fa4105b4e752e045d05cc074b647b605344896fb5a80c66e4e96964f03a" }
 backend = "npm:@sourcegraph/scip-typescript"
 specifiers = ["0.6.2"]
 
