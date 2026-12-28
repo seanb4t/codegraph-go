@@ -228,6 +228,8 @@ func TestRustFileRootMacroCalls(t *testing.T) {
 		{"a macro in a function of the same file", map[string]string{
 			"tests/t.rs": setupFn + "check!(setup());\nfn inner() { check!(setup()); }\n",
 		}, map[string][]string{"tests/t.rs:tests/t.rs": {"tests/t.rs:setup"}, "tests/t.rs:inner": {"tests/t.rs:setup"}}},
+		{"a comment before the semicolon", inFile(freeFn, "check!(free()) /* note */;\n"),
+			map[string][]string{"src/lib.rs:src/lib.rs": {"src/lib.rs:free"}}},
 		{"an invocation at the last byte of the file", inFile(freeFn, "check!(free())"),
 			map[string][]string{"src/lib.rs:src/lib.rs": {"src/lib.rs:free"}}},
 	})

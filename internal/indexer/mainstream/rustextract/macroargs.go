@@ -126,10 +126,12 @@ func (ex *extractor) readMacro(fromID string, inv *tree_sitter.Node) {
 // collectRootMacros records the calls in the arguments of the macros at
 // the top level of the file. No function is around them, so the file is
 // the caller.
+// The expression of a statement is its first child, and a comment before
+// the semicolon is one more.
 func (ex *extractor) collectRootMacros(root *tree_sitter.Node) {
 	for i := uint(0); i < root.NamedChildCount(); i++ {
 		item := root.NamedChild(i)
-		if item.Kind() == "expression_statement" && item.NamedChildCount() == 1 {
+		if item.Kind() == "expression_statement" && item.NamedChildCount() > 0 {
 			item = item.NamedChild(0)
 		}
 		if item.Kind() == "macro_invocation" {
