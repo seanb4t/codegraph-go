@@ -126,6 +126,12 @@ func TestSpillRoundTrip(t *testing.T) {
 	inherited := t.TempDir()
 	writeFile(t, filepath.Join(inherited, "Derived.java"), "package p;\n\npublic class Derived extends Base {\n    int read() {\n        return count;\n    }\n}\n")
 	trees = append(trees, fixtureTree{"inherited", inherited})
+	// No fixture has a glob import of Rust, so one small crate adds one for
+	// a function and for a type.
+	globs := t.TempDir()
+	writeFile(t, filepath.Join(globs, "Cargo.toml"), "[package]\nname = \"globs\"\n")
+	writeFile(t, filepath.Join(globs, "src", "lib.rs"), "mod a;\nuse crate::a::*;\nfn run(l: &Line) { helper(); l.go(); }\n")
+	trees = append(trees, fixtureTree{"globs", globs})
 
 	set := make(map[string]bool)
 	results := 0
@@ -227,6 +233,7 @@ func TestSpillRoundTripProperty(t *testing.T) {
 			r.Imports = map[string]string{}
 			r.InterfaceMethods = map[string][]goextract.MethodSpec{}
 			r.MethodArity = map[string]int32{}
+			r.GlobNames = map[string]goextract.GlobName{}
 		case 2:
 			r.Imports = map[string]string{s("importAlias"): s("importPath2")}
 			r.InterfaceMethods = map[string][]goextract.MethodSpec{
@@ -235,6 +242,14 @@ func TestSpillRoundTripProperty(t *testing.T) {
 				}),
 			}
 			r.MethodArity = map[string]int32{s("method"): n("arity")}
+			r.GlobNames = map[string]goextract.GlobName{
+				s("globAlias"): {
+					Paths: drawSlice(t, "globPaths", func(int) goextract.GlobPath {
+						return goextract.GlobPath{Path: s("globPath"), Public: rapid.Bool().Draw(t, "globPublic")}
+					}),
+					Type: rapid.Bool().Draw(t, "globType"), Else: s("globElse"),
+				},
+			}
 		}
 		internal := false
 		switch rapid.IntRange(0, 2).Draw(t, "err") {
