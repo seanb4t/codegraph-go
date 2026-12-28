@@ -66,6 +66,9 @@ func Extract(p parser.Parser, moduleKey, relPath string, src []byte) (goextract.
 		EndLine:       int32(root.EndPosition().Row) + 1,
 	}})
 
+	// A parser with no parse of a range gives each reference but those of
+	// the macro arguments.
+	ranges, _ := p.(parser.RangeParser)
 	ex := &extractor{
 		src:             src,
 		relPath:         relPath,
@@ -74,6 +77,7 @@ func Extract(p parser.Parser, moduleKey, relPath string, src []byte) (goextract.
 		typeNodesByName: make(map[string]string),
 		fields:          make(map[string]*goextract.TypeEnv),
 		alloc:           nodeid.NewAllocator(relPath),
+		ranges:          ranges,
 	}
 
 	// The names come first, because a struct field can have an imported
@@ -89,6 +93,7 @@ func Extract(p parser.Parser, moduleKey, relPath string, src []byte) (goextract.
 	ex.emitUses(uses)
 	ex.collectImpls(root)
 	ex.collectFunctions(root)
+	ex.collectRootMacros(root)
 
 	goextract.FinalizeIDs(ex.alloc, root, &result)
 	return result, nil
@@ -106,17 +111,26 @@ type extractor struct {
 
 	// names holds the names that the declarations of the file give.
 	names nameTable
-	// body holds the names of the function body under extraction. It is
-	// empty outside a body.
-	body bodyNames
+	// body holds the names of the function body or the macro arguments
+	// under extraction. It is nil outside both.
+	body *bodyNames
 
-	// env is the type environment of the function body under extraction
-	// (design D17), or nil outside a body.
+	// env is the type environment of the function body or the macro
+	// arguments under extraction (design D17), or nil outside both.
 	env *goextract.TypeEnv
 
 	// fields maps each struct declared in the file to the environment of
 	// its fields, for the type of a field expression.
 	fields map[string]*goextract.TypeEnv
+
+	// ranges parses the arguments of a macro, or is nil when the parser
+	// has no parse of a range.
+	ranges parser.RangeParser
+	// scratch is a copy of src for these parses, or nil before the first.
+	scratch []byte
+	// macroDepth counts the macro invocations around the code under
+	// extraction whose arguments the extractor reads.
+	macroDepth int
 }
 
 // --- struct / enum / trait declarations (top-level only) ---
@@ -412,11 +426,19 @@ func (ex *extractor) buildFuncNode(kind, id, name, qualifiedName string, decl *t
 // collectBody records the calls in the body of the function item decl,
 // whose node has the id fromID.
 func (ex *extractor) collectBody(fromID string, decl, body *tree_sitter.Node) {
-	ex.body = bodyNamesOf(decl, ex.src)
+	ex.body = newBodyNames(nil)
+	ex.body.add(decl, ex.src)
 	ex.env = ex.bodyEnv(decl)
+	ex.readCalls(fromID, body)
+	ex.env, ex.body = nil, nil
+}
+
+// readCalls records the calls below body and in each function nested in
+// it. A nested function has no node, so its calls have the caller fromID
+// too. It sees no variable of the code around it, and it leaves its own
+// environment in ex.env.
+func (ex *extractor) readCalls(fromID string, body *tree_sitter.Node) {
 	nested := ex.collectCalls(fromID, body)
-	// A nested function has no node, so its calls belong to decl. It sees
-	// no variable of the function around it.
 	for len(nested) > 0 {
 		inner := nested[0]
 		nested = nested[1:]
@@ -425,11 +447,12 @@ func (ex *extractor) collectBody(fromID string, decl, body *tree_sitter.Node) {
 			nested = append(nested, ex.collectCalls(fromID, b)...)
 		}
 	}
-	ex.env, ex.body = nil, bodyNames{}
 }
 
-// collectCalls records the calls in body, and returns the functions
-// nested in it, whose calls it leaves out.
+// collectCalls records the calls in body, also those in the arguments of
+// its macros, and returns the functions nested in it, whose calls it
+// leaves out. A function that macro arguments declare is not among them:
+// readMacro reads it.
 func (ex *extractor) collectCalls(fromID string, body *tree_sitter.Node) (nested []*tree_sitter.Node) {
 	walkDescendants(body, func(n *tree_sitter.Node) bool {
 		switch n.Kind() {
@@ -438,6 +461,8 @@ func (ex *extractor) collectCalls(fromID string, body *tree_sitter.Node) (nested
 			return false
 		case "call_expression":
 			ex.recordCall(fromID, n)
+		case "macro_invocation":
+			ex.readMacro(fromID, n)
 		}
 		return true
 	})
@@ -493,10 +518,10 @@ func (ex *extractor) recordCall(fromID string, call *tree_sitter.Node) {
 // and a name that a pattern binds stay bare. An import, a type and a
 // module of the body get an alias that matches no import.
 func (ex *extractor) bareCallee(name string) (pkgAlias, callee string) {
-	if ex.body.items[name] {
+	if ex.body.hasItem(name) {
 		return goextract.UnknownAlias("use_declaration"), name
 	}
-	if !ex.body.values[name] && !ex.names.values[name] {
+	if !ex.body.hasValue(name) && !ex.names.values[name] {
 		if module, item, ok := strings.CutLast(ex.names.leaves[name], "::"); ok {
 			return ex.moduleAlias(module), item
 		}
