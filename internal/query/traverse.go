@@ -600,13 +600,14 @@ type ImpactResult struct {
 type AffectedResult struct {
 	Files         []string   `json:"files"`
 	AffectedTests []Location `json:"affectedTests"`
-	// Notes says which tests the list can miss (testLimit). It is nil
-	// when no language of the walk has such a limit.
+	// Notes says why the list can miss a test (testLimit). Affected says
+	// which files give a note.
 	Notes []string `json:"notes,omitempty"`
 }
 
 // NoTestsText is the text of a result that lists no test. It says that
-// no test is affected only when Notes names no test that can be missing.
+// no test is affected only when Notes is empty. It does not know that a
+// depth, a filter or a path that is not in the index removed a test.
 func (r AffectedResult) NoTestsText() string {
 	if len(r.Notes) == 0 {
 		return "no test files affected"
@@ -841,8 +842,8 @@ func isTestSymbol(n *schema.Node) bool {
 // of Impact's "expand everything": a dependent that passes isTestSymbol
 // is recorded as an affected test, and a Go test is also a leaf — it is
 // never queued for further expansion, so its own dependents can never
-// surface at any depth. In another language the file name does not prove
-// a test, so the walk goes on behind it (endsWalk). A non-test dependent
+// surface at any depth. In another language the walk goes on behind it
+// (testConvention.leaf). A non-test dependent
 // is queued for the next hop and is never itself recorded as an affected
 // test. There is no golden oracle for
 // this command (D-07a); behavior is proved structurally in
@@ -851,9 +852,9 @@ func isTestSymbol(n *schema.Node) bool {
 // The walk follows only stored calls, as Callers does. A test that
 // reaches a changed file only through an interface value is not listed.
 //
-// Notes holds the testLimit of each given file and of each file that the
-// walk reaches, without the test files, because the walk can pass a test
-// there without knowing it.
+// Notes holds the testLimit of each given file, and of each file that the
+// walk reaches and that is no test file by its name. A given file can be a
+// helper with the name of a test, so its name does not matter.
 func (e *Engine) Affected(files []string, depth int) (AffectedResult, error) {
 	if err := validateDepth(depth); err != nil {
 		return AffectedResult{}, err
@@ -917,9 +918,7 @@ func (e *Engine) Affected(files []string, depth int) (AffectedResult, error) {
 	tests := []Location{}
 	limits := make(map[string]bool)
 	for _, f := range files {
-		if !isTestPath(f) {
-			limits[testLimit(f)] = true
-		}
+		limits[testLimit(f)] = true
 	}
 	for d := 0; d < depth && len(frontier) > 0; d++ {
 		var next []*schema.Node

@@ -58,14 +58,15 @@ is not listed.
 
 The path of a file shows whether it is a test file, by the convention of
 its language: a_test.go, ATest.java, test_a.py or a.test.ts. A chain ends
-at a Go test file. In the other languages it goes on, because a helper can
-have such a name too. docs/LANGUAGE-CAPABILITY-MATRIX.md lists the names
-of each language.
+at a Go test file, so a test behind a helper in that file is not listed.
+In the other languages it goes on. The names of each language are in
+https://github.com/seanb4t/codegraph-go/blob/main/docs/LANGUAGE-CAPABILITY-MATRIX.md
 
-In most languages a file name cannot show each test, and for C no name is
-known. A note in the output says which tests can be missing. --quiet
-prints only paths, so it prints no note. --json has the notes. A given
-file that the index does not hold gives no test.
+In every language but Go, a note in the output says why a test can be
+missing. --quiet prints only paths, so it prints no note. --json has the
+notes. In Go, a test in a function literal of a package variable, as
+Ginkgo has it, is not listed. A given file that the index does not hold
+gives no test, and a chain longer than --depth gives none.
 
 A call through a value of an interface type is no call of a type that
 implements the interface. So a test that reaches a changed file only

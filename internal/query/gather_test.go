@@ -237,11 +237,9 @@ func TestGatherChannel2_NoPrefixMatchExcluded(t *testing.T) {
 	}
 }
 
-// TestIsTestFile holds the rule set of the ranking: the test file names of
-// each language (TestIsTestPath holds them), the wider names that count
-// in every language (test_*/*_test.*/*.test.*/*-spec.*/*Test.ext/
-// *Tests.ext/*TestCase.ext/*Spec.ext), directory patterns
-// (/tests?//__tests__//specs?//testlib/
+// TestIsTestFile pins RESEARCH §5's exact rule set: filename patterns
+// (test_*/*_test.*/*.test.*/*-spec.*/*Test.ext/*Tests.ext/*TestCase.ext/
+// *Spec.ext), directory patterns (/tests?//__tests__//specs?//testlib/
 // /testing/, CamelCase *Test* Gradle/Kotlin dirs), and non-production
 // dirs (integration, sample(s), example(s), fixture(s), benchmark(s),
 // demo(s)).
@@ -257,9 +255,6 @@ func TestIsTestFile(t *testing.T) {
 		{"js .test. infix", "src/foo.test.js", true},
 		{"hyphen -spec. infix", "src/foo-spec.js", true},
 		{"test_ prefix", "test_foo.py", true},
-		{"test_ prefix of a helper", "sstable/test_utils.go", true},
-		{".spec. infix", "e2e/login.spec.ts", true},
-		{"_test. infix, no known convention", "src/a_test.c", true},
 		{"__tests__ dir", "src/__tests__/foo.js", true},
 		{"tests dir", "src/tests/foo.go", true},
 		{"test dir singular", "src/test/foo.go", true},
@@ -466,6 +461,14 @@ func TestGatherTestDampen(t *testing.T) {
 		prod := findGatherCandidate(t, candidates, "func:Bar")
 		if prod.Score != 100 {
 			t.Fatalf("non-test-file score = %v, want untouched 100", prod.Score)
+		}
+	})
+
+	t.Run("dampened when only its own language reads the name as a test", func(t *testing.T) {
+		candidates := []gatherCandidate{{Node: &schema.Node{Id: "login", FilePath: "e2e/login.spec.ts"}, Score: 100}}
+		applyTestFileDampening(candidates, "find the bar helper", nil)
+		if want := 100 * testFileDampeningFactor; candidates[0].Score != want {
+			t.Fatalf("score = %v, want %v", candidates[0].Score, want)
 		}
 	})
 

@@ -277,11 +277,14 @@ func gatherChannel2(symbols []string) nodeChannel {
 // --- isTestFile (RESEARCH §5) ---
 
 var (
-	// rankedTestName matches the base names that the ranking takes for a
-	// test in every language, also helpers and names that no test tool
-	// selects: test_utils.go, foo_test.c, FooTestCase.py, FooSpec.kt. A
-	// wrong match costs little there. isTestPath decides for the output.
-	rankedTestName = regexp.MustCompile(`^test_|_test\.|\.test\.|-spec\.|(Test|Tests|TestCase|Spec)\.[^./]+$`)
+	// testFilenameSnakeDotPattern matches lowercase snake/dot test-file
+	// naming conventions: test_foo.py, foo_test.go, foo.test.js,
+	// foo-spec.js.
+	testFilenameSnakeDotPattern = regexp.MustCompile(`^test_|_test\.|\.test\.|-spec\.`)
+
+	// testFilenameSuffixPattern matches PascalCase test-file suffix
+	// conventions: FooTest.java, FooTests.cs, FooTestCase.py, FooSpec.kt.
+	testFilenameSuffixPattern = regexp.MustCompile(`(Test|Tests|TestCase|Spec)\.[^./]+$`)
 
 	// camelTestDirPattern matches a CamelCase directory segment
 	// containing "Test" (Gradle/Kotlin-style, e.g. "androidTest").
@@ -446,7 +449,8 @@ func queryMentionsTestOrSpec(query string) bool {
 
 // applyTestFileDampening is H7 (RESEARCH §C.2, context/index.js:607-616):
 // multiplies every test-file candidate's score by testFileDampeningFactor
-// (0.3), UNLESS the query mentions test/spec (queryMentionsTestOrSpec) —
+// (0.3), also one whose name only its own language reads as a test
+// (isTestPath), UNLESS the query mentions test/spec (queryMentionsTestOrSpec) —
 // in which case NO candidate is dampened at all, per the documented
 // short-circuit. exemptIDs (keyed by Node.Id) skips dampening for candidates
 // H9's distinctive-identifier exact-match exemption has already flagged
@@ -460,7 +464,7 @@ func applyTestFileDampening(candidates []gatherCandidate, query string, exemptID
 		if exemptIDs[candidates[i].Node.Id] {
 			continue
 		}
-		if isTestFile(candidates[i].Node.FilePath) {
+		if p := candidates[i].Node.FilePath; isTestFile(p) || isTestPath(p) {
 			candidates[i].Score *= testFileDampeningFactor
 		}
 	}
@@ -737,23 +741,22 @@ func applyPostMergeRerankers(candidates []gatherCandidate, query string, terms [
 	return candidates
 }
 
-// isTestFile is the file-PATH predicate of the ranking (RESEARCH §5,
+// isTestFile is the documented file-PATH predicate (RESEARCH §5,
 // search/query-utils.js:300-332 [cited from the frozen RESEARCH
-// capture]). It holds for a test file (isTestPath), for a file whose name
-// looks like a test in any language (rankedTestName), and for each file
-// in a directory of tests or of other code that is no product, such as
-// examples. Affected must not use it, because it would count a helper or
-// an example as a test.
+// capture]) — NOT isTestPath, which says for the output what a test file
+// of each language is. isLowValueFile drops the files of this predicate
+// from the answer, so do not add the names of isTestPath: tests.py is
+// also production code. Defined once, here, so neither H7 (plan 10's
+// test-file dampening) nor the relevance gate (plan 14) duplicates it.
 func isTestFile(filePath string) bool {
 	if filePath == "" {
 		return false
 	}
 	norm := strings.ReplaceAll(filePath, "\\", "/")
-	if isTestPath(norm) {
-		return true
-	}
 	segments := strings.Split(norm, "/")
-	if rankedTestName.MatchString(segments[len(segments)-1]) {
+	base := segments[len(segments)-1]
+
+	if testFilenameSnakeDotPattern.MatchString(base) || testFilenameSuffixPattern.MatchString(base) {
 		return true
 	}
 

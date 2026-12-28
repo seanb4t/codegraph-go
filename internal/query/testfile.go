@@ -17,13 +17,16 @@ import (
 // code.
 type testConvention struct {
 	isTest func(path string) bool
-	// exact says that isTest takes the files that the test tool takes, and
-	// no other file. Then Affected ends its walk at such a file. In each
-	// other language the walk goes on, because the file can be a helper,
-	// such as TestUtils.java, with the tests behind it.
-	exact bool
-	// limit says which tests isTest or the index cannot show. It is empty
-	// when the default of the test tool shows each test.
+	// leaf says that Affected ends its walk at a test file. Only Go has
+	// it: no other package can import a _test.go file, so a test behind a
+	// helper there is in the same directory, and go test runs both. In
+	// each other language the walk goes on, because the tests behind a
+	// helper such as TestUtils.java can be anywhere.
+	leaf bool
+	// limit says why codegraph can miss a test: isTest does not take the
+	// name of its file, or the index does not hold its call. Go has none,
+	// although the index does not hold a call in a function literal of a
+	// package variable, as Ginkgo has it. The docs say so.
 	limit string
 }
 
@@ -33,7 +36,7 @@ var jvmProductionRoot = regexp.MustCompile(`(^|/)src/([A-Za-z0-9]+M|m)ain/`)
 
 // jvmTests applies the default names of the Maven plugins Surefire
 // (Test*, *Test, *Tests, *TestCase) and Failsafe (*IT, *ITCase) to one
-// file extension. Three of the names are narrower here. Test* counts only
+// file extension. Two of the names are narrower here. Test* counts only
 // in a test directory and before a capital letter, a digit or _, because
 // it also names production classes, such as TestConnectionPool. *IT needs
 // a lowercase letter or a digit before it, because EXIT.java also ends
@@ -58,7 +61,7 @@ func otherNameLimit(language string) string {
 const callbackLimit = "codegraph does not see a call in a top-level callback, such as that of it(), so it can miss a test"
 
 // scriptTests holds the names that JavaScript and TypeScript share:
-// __tests__, .test and .spec of Jest and Vitest, -test and _test of
+// __tests__ of Jest, .test and .spec of Jest and Vitest, -test and _test of
 // Node.js, and the -spec and _spec of Jasmine and of the e2e tests of
 // NestJS. Node.js also takes test-*, which is left out because test-utils
 // is a common name of a helper. Jest and Node.js also take a file with
@@ -83,7 +86,7 @@ var javaScriptTests = func() func(string) bool {
 // extension has an entry. An entry whose pattern never takes the
 // extension, such as .hpp, is there for its limit.
 var testConventionByExt = conventions(map[string]testConvention{
-	".go":   {isTest: goextract.IsGoTestFile, exact: true},
+	".go":   {isTest: goextract.IsGoTestFile, leaf: true},
 	".java": jvmTests("java"),
 	// Surefire reads its patterns as class names, so they hold for Kotlin.
 	".kt .kts": jvmTests("kt"),
@@ -92,7 +95,10 @@ var testConventionByExt = conventions(map[string]testConvention{
 	".cs": {isTest: matches(`Tests?\.cs$`), limit: otherNameLimit("C#")},
 	// The default of pytest, and tests.py, which Django creates. The
 	// test*.py of unittest also takes testing.py and testclient.py.
-	".py":                {isTest: matches(`(^|/)(test_[^/]*|[^/]*_test|tests)\.py$`)},
+	".py": {
+		isTest: matches(`(^|/)(test_[^/]*|[^/]*_test|tests)\.py$`),
+		limit:  "codegraph does not see each call on a fixture or another value without a known type, so it can miss a Python test",
+	},
 	".ts .tsx":           {isTest: scriptTests, limit: callbackLimit},
 	".js .jsx .mjs .cjs": {isTest: javaScriptTests, limit: callbackLimit},
 	// Cargo builds tests/*.rs and tests/*/main.rs as tests, and leaves
@@ -104,9 +110,15 @@ var testConventionByExt = conventions(map[string]testConvention{
 	},
 	// The defaults of RSpec and Minitest. test_helper.rb holds the
 	// configuration of the tests in Rails.
-	".rb": {isTest: func(p string) bool { return rubyTests(p) && path.Base(p) != "test_helper.rb" }},
+	".rb": {
+		isTest: func(p string) bool { return rubyTests(p) && path.Base(p) != "test_helper.rb" },
+		limit:  "codegraph does not see a call in a block outside a method, such as that of it, and not each call into another file, so it can miss a Ruby test",
+	},
 	// The default of PHPUnit.
-	".php": {isTest: matches(`Test\.php$`)},
+	".php": {
+		isTest: matches(`Test\.php$`),
+		limit:  "codegraph does not see each call from another namespace, or a call in a top-level callback, so it can miss a PHP test",
+	},
 	// The name that `swift package init` gives.
 	".swift": {isTest: matches(`Tests\.swift$`), limit: otherNameLimit("Swift")},
 	// The Google C++ Style Guide, which GoogleTest follows.
@@ -157,7 +169,7 @@ func isTestPath(p string) bool {
 // endsWalk reports whether the walk of Affected ends at the test file p.
 func endsWalk(p string) bool {
 	c, _, _ := conventionOf(p)
-	return c.exact
+	return c.leaf
 }
 
 // testLimit says which tests codegraph cannot show for the language of
