@@ -68,7 +68,7 @@ A path starts at the root of the crate for `crate`, at the scope for `self`, and
 
 The extractor reads inline modules up to a depth of 64 and skips a deeper block. `Parent` of tree-sitter walks down from the root, and the shared code calls it for each ancestor of a declaration, so the time grows with about the third power of the depth. In the prototype, which has no limit, 200 modules take 0.7 s, 400 take 5 s, and 800 do not end in 30 s. Java, C# and TypeScript have the same growth today (#609).
 
-Other limits keep the time and the memory in proportion to the size of a file, because a repository can hold a file that somebody wrote to exhaust an indexer. Each node repeats its module path, and each reference repeats the path of its name. So a module with a path of more than 1,024 bytes is skipped like one below the depth limit, and a name with a longer path gets no edge. One name follows at most 64 `use` declarations in a row. The glob lookups of one file have a budget for the number of globs that they read and for the length of the paths that they collect, and a name after its end gets no edge. The constants are in `scope.go`.
+Other limits keep the time and the memory in proportion to the size of a file, because a repository can hold a file that somebody wrote to exhaust an indexer. The lookup of a path calls itself for each name, and Go ends the process when a stack is full. So a path has at most 128 names, and one name follows at most 64 `use` declarations in a row. A number of names does not limit the memory, because one name can be as long as the file, and each node and each reference repeats the path of its module. So all paths of one file together have a budget of 16 times the largest file. A module whose declarations need more than the rest of it is skipped like one below the depth limit, and a name that needs more gets no edge. The glob lookups of one file have a budget for the number of globs that they read. The constants are in `scope.go`.
 
 A name that an inline module does not know gets an alias that matches no declaration. So it never reaches a declaration of the file around the module. At the top level of a file, an unknown name stays a bare name, as today.
 
@@ -191,7 +191,7 @@ The indexer revision is new, so the first sync rebuilds each store one time. The
 ## Invariants
 
 - I1: The module of each node is the chain of the inline `mod` blocks around it in the source, and no two nodes of a file have one id. Enforced: `internal/indexer/mainstream/rustextract/scope.go`. Test: `FuzzRustModules`.
-- I2: The extractor ends and does not fail on any bytes, also with `use` declarations and globs that lead back to themselves, and with modules nested past the limit. Enforced: `internal/indexer/mainstream/rustextract/scope.go`. Test: `FuzzRustModules`, `TestRustModuleDepth`, `TestRustNameLimits`.
+- I2: The extractor ends and does not fail on any bytes, also with `use` declarations and globs that lead back to themselves, and with modules nested past the limit. Enforced: `internal/indexer/mainstream/rustextract/scope.go`. Test: `FuzzRustModules`, `TestRustModuleDepth`, `TestRustPathNames`, `TestRustImportHops`, `TestRustNameLimits`.
 - I3: A sync leaves the same store as a new index after any declaration of a glob module appears, goes away or changes its visibility. Enforced: `internal/indexer/sync.go`. Test: `TestRustGlobSyncSteps`.
 - I4: A name of an inline module that the module does not know never resolves to a declaration around it, and a return type is read in the module of its function. Enforced: `internal/indexer/mainstream/rustextract/scope.go`, `internal/indexer/resolve/resolver.go`. Test: `TestRustInlineModuleNames`.
 - I5: The marker of a glob name is in no node, edge or wait of a store. Enforced: `internal/indexer/resolve/globs.go`. Test: `TestRustGlobSyncSteps`.
@@ -199,7 +199,7 @@ The indexer revision is new, so the first sync rebuilds each store one time. The
 
 ## Not covered
 
-- A declaration more than 64 inline modules deep, or in a module with a path of more than 1,024 bytes. It gets no node.
+- A declaration more than 64 inline modules deep, or in a module that the budget of D3 does not hold. It gets no node.
 - A name that needs more than the limits of D3 allow. It gets no edge.
 - The `#[cfg]` copies of a module. A call reaches one copy (#604).
 - A module or type and a function of two other files that are imported with one local name. Only the first import counts, as today.
@@ -207,7 +207,7 @@ The indexer revision is new, so the first sync rebuilds each store one time. The
 - An import of a module beside the importing one in the same file. A glob takes it as if it were public. Rust refuses it when it is private, so code that compiles gets the name from another place. If that place is a second glob, the call gets no edge.
 - A glob of an enum, such as `use Color::*`. Variants have no node.
 - A path whose first module comes from a glob of another file. It gets no edge, or it reaches a crate of the repository that has this name, as today.
-- A glob of a module that re-exports (#513), a glob in a function body, and an item in a function body.
+- A path through a re-export of another file, and a glob of a module that re-exports (#513), a glob in a function body, and an item in a function body.
 - A module that a `#[path]` attribute or a macro places, as today.
 - The method of an `impl` block in another file than its type. It has no owner, as today.
 - The result of a function whose return type is imported (#598), also through a glob.

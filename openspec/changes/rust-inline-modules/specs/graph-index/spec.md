@@ -4,7 +4,7 @@
 
 ### Requirement: A declaration in an inline Rust module has a node
 
-The indexer SHALL store a node for each function, method and type that an inline `mod` block of a Rust file declares, up to a depth of 64 such blocks and a module path of 1,024 bytes. A declaration past one of these limits SHALL get no node. Its name and its qualified name SHALL be those that it has at the top level of a file. The file SHALL contain the node, or the type that owns a method. A module SHALL get no node.
+The indexer SHALL store a node for each function, method and type that an inline `mod` block of a Rust file declares, up to a depth of 64 such blocks. A declaration below that depth SHALL get no node. Its name and its qualified name SHALL be those that it has at the top level of a file. The file SHALL contain the node, or the type that owns a method. A module SHALL get no node.
 
 #### Scenario: A test function
 
@@ -330,7 +330,7 @@ When two or more functions or methods share a name under one owner, the indexer 
 
 ### Requirement: A Rust import that the indexer does not follow gives no edge
 
-The indexer SHALL NOT follow a path through a `pub use` of another module, a path into a crate outside the repository, a `use` declaration in a function body, a path into a module that a function body declares, or a path whose first module comes from a glob import of another file. A reference that needs one of them SHALL get no edge, and never one to a declaration, a crate or a type of the same name. The exceptions are the cases that the Rust entry of the capability matrix names.
+The indexer SHALL NOT follow a path through a `pub use` of another file, a path into a crate outside the repository, a `use` declaration in a function body, a path into a module that a function body declares, or a path whose first module comes from a glob import of another file. A reference that needs one of them SHALL get no edge, and never one to a declaration, a crate or a type of the same name. The exceptions are the cases that the Rust entry of the capability matrix names.
 
 #### Scenario: A glob import
 
@@ -341,6 +341,16 @@ The indexer SHALL NOT follow a path through a `pub use` of another module, a pat
 
 - **WHEN** `src/util.rs` declares `pub fn helper() {}`, `src/lib.rs` of the package `mylib` holds `pub use crate::util::helper;`, and `tests/t.rs` holds `use mylib::helper;` and `fn check() { helper(); }`
 - **THEN** `check` has no call edge
+
+#### Scenario: A re-export of an inline module of the same file
+
+- **WHEN** `src/util.rs` declares `pub fn helper() {}`, and `src/lib.rs` holds `mod util;`, `mod a { pub use crate::util::helper; }` and `fn run() { a::helper(); }`
+- **THEN** `run` has one call edge, to `helper`
+
+#### Scenario: A path of too many names
+
+- **WHEN** a Rust file of 4 MiB holds one call whose path has more than 128 names, up to as many as the file can hold
+- **THEN** the index run ends with no failure, and the call gives no edge
 
 #### Scenario: A crate outside the repository
 
