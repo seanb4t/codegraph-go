@@ -1,0 +1,8 @@
+schema: spec-driven-reviewed
+created: 2026-12-28
+goal: |
+  Issue 473 asks for a benchmark of codegraph against rg and ast-grep on search accuracy and output size.
+  The corpora: "All three", which are pebble, ripgrep and the main source files of Cassandra.
+  The answer key: "Compiler indexers".
+  How codegraph is called: "MCP".
+  The scoring rules: "1 - but as with any benchmark we need to document our methodology and scoring". Option 1 accepts all five proposed rules, which explore.md records as C8.
