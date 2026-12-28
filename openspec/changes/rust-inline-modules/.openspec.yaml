@@ -1,0 +1,12 @@
+schema: spec-driven-reviewed
+created: 2026-12-28
+goal: |
+  "Write the OpenSpec proposal for GitHub issue #599 of seanb4t/codegraph-go, planned together with #512. #599 indexes Rust declarations inside inline `mod name { ... }` blocks. #512 resolves names that a glob import such as `use super::*` brings in."
+  "Two functions with one name in two modules of a file need different stored names."
+  "Say what the caller is for a macro at the top level of an inline module."
+  "Test functions become visible. `search` results, node counts, `affected` and dead-code answers change for each Rust repository. #590 is an open bug about test files in `affected` and `explore`, so say how the two meet."
+  "A name that two glob modules declare must stay without an edge. A name that the file declares itself comes before a glob name."
+  "An incremental sync must give the same store as a new index."
+  "#592 and #593 are wrong edges for local names. Test functions have many locals, so measure whether this change makes those wrong edges more frequent."
+  "#598 (return types), #513 (re-exports), #579 and #582 are separate. Do not take them into this change without a yes from Sean."
+  "It may mean that we should formalize the 'package/module' concept and have a field for it, make it first class for those languages that have it?"
