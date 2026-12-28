@@ -62,6 +62,15 @@ func (it *gatherFakeNodeIterator) Node() *schema.Node { return it.nodes[it.i-1] 
 func (it *gatherFakeNodeIterator) Err() error         { return nil }
 func (it *gatherFakeNodeIterator) Close() error       { return nil }
 
+// runChannel feeds one gather channel from its own scan of r.
+func runChannel(t *testing.T, r graphstore.Reader, ch nodeChannel) []gatherCandidate {
+	t.Helper()
+	if err := scanNodes(r, ch.visit); err != nil {
+		t.Fatalf("scanNodes: unexpected error: %v", err)
+	}
+	return ch.candidates()
+}
+
 func findGatherCandidate(t *testing.T, candidates []gatherCandidate, id string) gatherCandidate {
 	t.Helper()
 	for _, c := range candidates {
@@ -85,10 +94,7 @@ func TestGatherChannel1_CoLocationBoost(t *testing.T) {
 	}
 	r := &gatherFakeReader{nodes: nodes}
 
-	got, err := gatherChannel1(r, []string{"Foo", "Bar"}, 8)
-	if err != nil {
-		t.Fatalf("gatherChannel1: unexpected error: %v", err)
-	}
+	got := runChannel(t, r, gatherChannel1([]string{"Foo", "Bar"}, 8))
 
 	coLocated := findGatherCandidate(t, got, "struct:Foo:multi")
 	alone := findGatherCandidate(t, got, "struct:Foo:single")
@@ -116,10 +122,7 @@ func TestGatherChannel1_NoMatchNoCoLocationBoost(t *testing.T) {
 	}
 	r := &gatherFakeReader{nodes: nodes}
 
-	got, err := gatherChannel1(r, []string{"Foo"}, 8)
-	if err != nil {
-		t.Fatalf("gatherChannel1: unexpected error: %v", err)
-	}
+	got := runChannel(t, r, gatherChannel1([]string{"Foo"}, 8))
 	if len(got) != 1 {
 		t.Fatalf("got %d candidates, want 1: %+v", len(got), got)
 	}
@@ -142,10 +145,7 @@ func TestGatherChannel1_TrimsToSearchLimitTimesTwo(t *testing.T) {
 	}
 	r := &gatherFakeReader{nodes: nodes}
 
-	got, err := gatherChannel1(r, []string{"Widget"}, 2) // searchLimit=2 -> cap 4
-	if err != nil {
-		t.Fatalf("gatherChannel1: unexpected error: %v", err)
-	}
+	got := runChannel(t, r, gatherChannel1([]string{"Widget"}, 2)) // searchLimit=2 -> cap 4
 	if len(got) != 4 {
 		t.Fatalf("got %d candidates, want exactly searchLimit*2=4: %+v", len(got), got)
 	}
@@ -155,10 +155,7 @@ func TestGatherChannel1_TrimsToSearchLimitTimesTwo(t *testing.T) {
 // (and no scan-time panic).
 func TestGatherChannel1_EmptySymbols(t *testing.T) {
 	r := &gatherFakeReader{nodes: []*schema.Node{{Id: "a", Name: "Foo"}}}
-	got, err := gatherChannel1(r, nil, 8)
-	if err != nil {
-		t.Fatalf("gatherChannel1: unexpected error: %v", err)
-	}
+	got := runChannel(t, r, gatherChannel1(nil, 8))
 	if len(got) != 0 {
 		t.Fatalf("got %d candidates, want 0 for empty symbols", len(got))
 	}
@@ -175,10 +172,7 @@ func TestGatherChannel2_TitlecasePrefixBrevity(t *testing.T) {
 	}
 	r := &gatherFakeReader{nodes: nodes}
 
-	got, err := gatherChannel2(r, []string{"widget"})
-	if err != nil {
-		t.Fatalf("gatherChannel2: unexpected error: %v", err)
-	}
+	got := runChannel(t, r, gatherChannel2([]string{"widget"}))
 
 	exact := findGatherCandidate(t, got, "struct:Widget")
 	wantExact := channel2PrefixBase + channel2BrevityMax
@@ -213,10 +207,7 @@ func TestGatherChannel2_OnlyDefinitionKindsParticipate(t *testing.T) {
 	}
 	r := &gatherFakeReader{nodes: nodes}
 
-	got, err := gatherChannel2(r, []string{"widget"})
-	if err != nil {
-		t.Fatalf("gatherChannel2: unexpected error: %v", err)
-	}
+	got := runChannel(t, r, gatherChannel2([]string{"widget"}))
 
 	ids := make(map[string]bool, len(got))
 	for _, c := range got {
@@ -240,10 +231,7 @@ func TestGatherChannel2_NoPrefixMatchExcluded(t *testing.T) {
 	}
 	r := &gatherFakeReader{nodes: nodes}
 
-	got, err := gatherChannel2(r, []string{"widget"})
-	if err != nil {
-		t.Fatalf("gatherChannel2: unexpected error: %v", err)
-	}
+	got := runChannel(t, r, gatherChannel2([]string{"widget"}))
 	if len(got) != 0 {
 		t.Fatalf("got %d candidates, want 0 (no prefix match): %+v", len(got), got)
 	}
@@ -305,10 +293,7 @@ func TestGatherChannel3_MultiTermBoost(t *testing.T) {
 	}
 	r := &gatherFakeReader{nodes: nodes}
 
-	got, err := gatherChannel3(r, []string{"foo", "bar", "baz"}, "")
-	if err != nil {
-		t.Fatalf("gatherChannel3: unexpected error: %v", err)
-	}
+	got := runChannel(t, r, gatherChannel3([]string{"foo", "bar", "baz"}, ""))
 
 	multi := findGatherCandidate(t, got, "func:fooBarBaz")
 	single := findGatherCandidate(t, got, "func:foo")
@@ -339,18 +324,12 @@ func TestGatherChannel3_ExcludesImportKindWithoutFilter(t *testing.T) {
 	}
 	r := &gatherFakeReader{nodes: nodes}
 
-	withoutFilter, err := gatherChannel3(r, []string{"foo"}, "")
-	if err != nil {
-		t.Fatalf("gatherChannel3: unexpected error: %v", err)
-	}
+	withoutFilter := runChannel(t, r, gatherChannel3([]string{"foo"}, ""))
 	if len(withoutFilter) != 0 {
 		t.Fatalf("expected import-kind node excluded without an explicit kind filter, got %+v", withoutFilter)
 	}
 
-	withFilter, err := gatherChannel3(r, []string{"foo"}, "import")
-	if err != nil {
-		t.Fatalf("gatherChannel3: unexpected error: %v", err)
-	}
+	withFilter := runChannel(t, r, gatherChannel3([]string{"foo"}, "import"))
 	if len(withFilter) != 1 || withFilter[0].Node.Id != "import:foo" {
 		t.Fatalf("expected import-kind node included with an explicit kind filter, got %+v", withFilter)
 	}
@@ -364,10 +343,7 @@ func TestGatherChannel3_NoTermHitExcluded(t *testing.T) {
 	}
 	r := &gatherFakeReader{nodes: nodes}
 
-	got, err := gatherChannel3(r, []string{"foo"}, "")
-	if err != nil {
-		t.Fatalf("gatherChannel3: unexpected error: %v", err)
-	}
+	got := runChannel(t, r, gatherChannel3([]string{"foo"}, ""))
 	if len(got) != 0 {
 		t.Fatalf("got %d candidates, want 0 (no term hit): %+v", len(got), got)
 	}

@@ -198,29 +198,6 @@ func clampExploreBudget(n int) int {
 	return n
 }
 
-// countIndexedFiles counts the distinct non-empty FilePath values across
-// the whole index (a full IterateNodes scan) — the "project file count"
-// H21's adaptive budget sizes itself against.
-func (e *Engine) countIndexedFiles() (int, error) {
-	it, err := e.reader.IterateNodes()
-	if err != nil {
-		return 0, err
-	}
-	defer it.Close()
-
-	files := make(map[string]bool)
-	for it.Next() {
-		n := it.Node()
-		if n.FilePath != "" {
-			files[n.FilePath] = true
-		}
-	}
-	if err := it.Err(); err != nil {
-		return 0, err
-	}
-	return len(files), nil
-}
-
 // computeFileTermHits counts, per file, how many DISTINCT query terms
 // (extractSearchTerms' output) case-insensitively match a Name or
 // QualifiedName substring among nodeIDs — the fileTermHits input H16's

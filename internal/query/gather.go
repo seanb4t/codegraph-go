@@ -109,6 +109,32 @@ var definitionKinds = map[string]bool{
 	goextract.KindTypeAlias: true,
 }
 
+// nodeChannel is one gather channel: visit takes each node of a scan, and
+// candidates gives the result after the scan. explore feeds all channels
+// from one scan (scanNodes).
+type nodeChannel struct {
+	visit      func(*schema.Node)
+	candidates func() []gatherCandidate
+}
+
+// scanNodes makes one full IterateNodes scan and gives each node, in
+// store order, to every visit function. It keeps no node itself.
+func scanNodes(r graphstore.Reader, visits ...func(*schema.Node)) error {
+	it, err := r.IterateNodes()
+	if err != nil {
+		return err
+	}
+	defer it.Close()
+
+	for it.Next() {
+		n := it.Node()
+		for _, visit := range visits {
+			visit(n)
+		}
+	}
+	return it.Err()
+}
+
 // sortGatherCandidates orders candidates score-descending then
 // Id-ascending (D-04's codebase-wide stable tie-break, reused verbatim
 // from sortRWRScores).
@@ -129,10 +155,7 @@ func sortGatherCandidates(c []gatherCandidate) {
 // +20*(distinctSymbolsInFile-1) boost. Results are trimmed to
 // searchLimit*2 (searchLimit<=0 falls back to defaultSearchLimit),
 // highest score first.
-func gatherChannel1(r graphstore.Reader, symbols []string, searchLimit int) ([]gatherCandidate, error) {
-	if len(symbols) == 0 {
-		return nil, nil
-	}
+func gatherChannel1(symbols []string, searchLimit int) nodeChannel {
 	if searchLimit <= 0 {
 		searchLimit = defaultSearchLimit
 	}
@@ -141,18 +164,11 @@ func gatherChannel1(r graphstore.Reader, symbols []string, searchLimit int) ([]g
 		want[s] = true
 	}
 
-	it, err := r.IterateNodes()
-	if err != nil {
-		return nil, err
-	}
-	defer it.Close()
-
 	var matches []*schema.Node
 	fileSymbols := make(map[string]map[string]bool)
-	for it.Next() {
-		n := it.Node()
+	visit := func(n *schema.Node) {
 		if !want[n.Name] {
-			continue
+			return
 		}
 		matches = append(matches, n)
 		if n.FilePath != "" {
@@ -164,31 +180,30 @@ func gatherChannel1(r graphstore.Reader, symbols []string, searchLimit int) ([]g
 			set[n.Name] = true
 		}
 	}
-	if err := it.Err(); err != nil {
-		return nil, err
-	}
 
-	candidates := make([]gatherCandidate, 0, len(matches))
-	for _, n := range matches {
-		score := channel1BaseScore
-		if n.FilePath != "" {
-			if distinct := len(fileSymbols[n.FilePath]); distinct > 1 {
-				score += channel1CoLocationBoost * float64(distinct-1)
+	return nodeChannel{visit: visit, candidates: func() []gatherCandidate {
+		candidates := make([]gatherCandidate, 0, len(matches))
+		for _, n := range matches {
+			score := channel1BaseScore
+			if n.FilePath != "" {
+				if distinct := len(fileSymbols[n.FilePath]); distinct > 1 {
+					score += channel1CoLocationBoost * float64(distinct-1)
+				}
 			}
+			candidates = append(candidates, gatherCandidate{
+				Node:     n,
+				Score:    score,
+				Channels: map[gatherChannelKind]bool{gatherChannelExactName: true},
+			})
 		}
-		candidates = append(candidates, gatherCandidate{
-			Node:     n,
-			Score:    score,
-			Channels: map[gatherChannelKind]bool{gatherChannelExactName: true},
-		})
-	}
 
-	sortGatherCandidates(candidates)
-	limit := searchLimit * 2
-	if len(candidates) > limit {
-		candidates = candidates[:limit]
-	}
-	return candidates, nil
+		sortGatherCandidates(candidates)
+		limit := searchLimit * 2
+		if len(candidates) > limit {
+			candidates = candidates[:limit]
+		}
+		return candidates
+	}}
 }
 
 // titlecase upper-cases s's first rune, leaving the rest unchanged — H4's
@@ -217,10 +232,7 @@ func titlecase(s string) string {
 // parameter), so this channel searches the literal titlecased symbol
 // tokens only. A follow-on plan can add stem expansion here once
 // getStemVariants is implemented.
-func gatherChannel2(r graphstore.Reader, symbols []string) ([]gatherCandidate, error) {
-	if len(symbols) == 0 {
-		return nil, nil
-	}
+func gatherChannel2(symbols []string) nodeChannel {
 	prefixes := make([]string, 0, len(symbols))
 	seen := make(map[string]bool)
 	for _, s := range symbols {
@@ -233,21 +245,11 @@ func gatherChannel2(r graphstore.Reader, symbols []string) ([]gatherCandidate, e
 			prefixes = append(prefixes, p)
 		}
 	}
-	if len(prefixes) == 0 {
-		return nil, nil
-	}
-
-	it, err := r.IterateNodes()
-	if err != nil {
-		return nil, err
-	}
-	defer it.Close()
 
 	var candidates []gatherCandidate
-	for it.Next() {
-		n := it.Node()
+	visit := func(n *schema.Node) {
 		if !definitionKinds[n.Kind] {
-			continue
+			return
 		}
 		for _, p := range prefixes {
 			if !strings.HasPrefix(n.Name, p) {
@@ -265,12 +267,11 @@ func gatherChannel2(r graphstore.Reader, symbols []string) ([]gatherCandidate, e
 			break // one match per node — first matching prefix (deterministic scan order) wins
 		}
 	}
-	if err := it.Err(); err != nil {
-		return nil, err
-	}
 
-	sortGatherCandidates(candidates)
-	return candidates, nil
+	return nodeChannel{visit: visit, candidates: func() []gatherCandidate {
+		sortGatherCandidates(candidates)
+		return candidates
+	}}
 }
 
 // --- isTestFile (RESEARCH §5) ---
@@ -320,26 +321,15 @@ var (
 // search's "" == no filter convention, see ValidateKind); an explicit
 // kindFilter both admits import-kind nodes and restricts every other
 // node to that one kind.
-func gatherChannel3(r graphstore.Reader, terms []string, kindFilter string) ([]gatherCandidate, error) {
-	if len(terms) == 0 {
-		return nil, nil
-	}
-
-	it, err := r.IterateNodes()
-	if err != nil {
-		return nil, err
-	}
-	defer it.Close()
-
+func gatherChannel3(terms []string, kindFilter string) nodeChannel {
 	var candidates []gatherCandidate
-	for it.Next() {
-		n := it.Node()
+	visit := func(n *schema.Node) {
 		if kindFilter == "" {
 			if n.Kind == channel3ImportKind {
-				continue
+				return
 			}
 		} else if n.Kind != kindFilter {
-			continue
+			return
 		}
 
 		nameLower := strings.ToLower(n.Name)
@@ -354,7 +344,7 @@ func gatherChannel3(r graphstore.Reader, terms []string, kindFilter string) ([]g
 			}
 		}
 		if hits == 0 {
-			continue
+			return
 		}
 
 		score := channel3BaseScore
@@ -367,12 +357,11 @@ func gatherChannel3(r graphstore.Reader, terms []string, kindFilter string) ([]g
 			Channels: map[gatherChannelKind]bool{gatherChannelFTS: true},
 		})
 	}
-	if err := it.Err(); err != nil {
-		return nil, err
-	}
 
-	sortGatherCandidates(candidates)
-	return candidates, nil
+	return nodeChannel{visit: visit, candidates: func() []gatherCandidate {
+		sortGatherCandidates(candidates)
+		return candidates
+	}}
 }
 
 // gatherMerge is H6: dedup by node id across any number of channel

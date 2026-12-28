@@ -674,7 +674,7 @@ func TestExploreResultZeroMatchModeCoversEveryBranch(t *testing.T) {
 // rows: maxFiles equal to the matched-file count includes every group;
 // maxFiles one below it drops exactly one; and maxFiles == 0 produces the
 // same result the pre-extraction code produces for the same input,
-// computed independently in this test (via countIndexedFiles/
+// computed independently in this test (from the files of the index, via
 // getExploreOutputBudget/clampExploreBudget — the exact H21 formula
 // buildExploreResult itself calls) rather than asserted as a hardcoded
 // constant, so the "behaves exactly as it does today" claim has a failing
@@ -718,11 +718,15 @@ func TestExploreResultMaxFilesBoundary(t *testing.T) {
 	})
 
 	t.Run("zero-is-unchanged", func(t *testing.T) {
-		fileCount, err := e.countIndexedFiles()
-		if err != nil {
-			t.Fatalf("countIndexedFiles: unexpected error: %v", err)
+		files := make(map[string]bool)
+		if err := scanNodes(e.reader, func(n *schema.Node) {
+			if n.FilePath != "" {
+				files[n.FilePath] = true
+			}
+		}); err != nil {
+			t.Fatalf("scanNodes: unexpected error: %v", err)
 		}
-		wantMaxFiles := clampExploreBudget(getExploreOutputBudget(fileCount))
+		wantMaxFiles := clampExploreBudget(getExploreOutputBudget(len(files)))
 
 		zero, err := e.ExploreDetail(query, 0)
 		if err != nil {

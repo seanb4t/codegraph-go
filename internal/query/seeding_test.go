@@ -105,6 +105,15 @@ func seedingContainsID(ids []string, id string) bool {
 
 // --- TestSeedingResolve: full-scan exact-name resolution ---
 
+// seedFromScan runs seedNamedSymbols on the definitions of its own node scan.
+func seedFromScan(r graphstore.Reader, query, projectName string) (seedResult, error) {
+	defs := newDefsByName(seedQueryTokens(query))
+	if err := scanNodes(r, defs.visit); err != nil {
+		return seedResult{}, err
+	}
+	return seedNamedSymbols(r, defs, query, projectName)
+}
+
 // TestSeedingResolve_ExactNameOnlyNotFTS pins H13's "getNodesByName, not
 // FTS" rule: a query token "Process" must resolve ONLY nodes whose Name
 // is EXACTLY "Process" — a node named "ProcessOrder" (which an FTS/
@@ -116,7 +125,7 @@ func TestSeedingResolve_ExactNameOnlyNotFTS(t *testing.T) {
 		"unrelate": {Id: "unrelate", Kind: goextract.KindFunction, Name: "Widget"},
 	}}
 
-	res, err := seedNamedSymbols(r, "Process", "")
+	res, err := seedFromScan(r, "Process", "")
 	if err != nil {
 		t.Fatalf("seedNamedSymbols: unexpected error: %v", err)
 	}
@@ -141,7 +150,7 @@ func TestSeedingResolve_TokenMinLength(t *testing.T) {
 		"long":  {Id: "long", Kind: goextract.KindFunction, Name: "Widget"},
 	}}
 
-	res, err := seedNamedSymbols(r, "AB Widget", "")
+	res, err := seedFromScan(r, "AB Widget", "")
 	if err != nil {
 		t.Fatalf("seedNamedSymbols: unexpected error: %v", err)
 	}
@@ -204,7 +213,7 @@ func TestSeedingSmallOverload_BothInjectedTierByCallerRatio(t *testing.T) {
 	}
 	r := &seedingFakeReader{nodes: nodes, edges: edges}
 
-	res, err := seedNamedSymbols(r, "Process", "")
+	res, err := seedFromScan(r, "Process", "")
 	if err != nil {
 		t.Fatalf("seedNamedSymbols: unexpected error: %v", err)
 	}
@@ -256,7 +265,7 @@ func TestSeedingSmallOverload_BelowThresholdExcludedFromTier(t *testing.T) {
 	}
 	r := &seedingFakeReader{nodes: nodes, edges: edges}
 
-	res, err := seedNamedSymbols(r, "Process", "")
+	res, err := seedFromScan(r, "Process", "")
 	if err != nil {
 		t.Fatalf("seedNamedSymbols: unexpected error: %v", err)
 	}
@@ -282,7 +291,7 @@ func TestSeedingSmallOverload_ThreeDefsAllInjected(t *testing.T) {
 	}
 	r := &seedingFakeReader{nodes: nodes}
 
-	res, err := seedNamedSymbols(r, "Process", "")
+	res, err := seedFromScan(r, "Process", "")
 	if err != nil {
 		t.Fatalf("seedNamedSymbols: unexpected error: %v", err)
 	}
@@ -408,7 +417,7 @@ func TestSeedingLargeOverload_WiredThroughSeedNamedSymbols(t *testing.T) {
 	nodes, edges, _ := sixOverloadedDefs(owners, spans)
 	r := &seedingFakeReader{nodes: nodes, edges: edges}
 
-	res, err := seedNamedSymbols(r, "Process", "")
+	res, err := seedFromScan(r, "Process", "")
 	if err != nil {
 		t.Fatalf("seedNamedSymbols: unexpected error: %v", err)
 	}
@@ -456,7 +465,7 @@ func TestSeedingProjectNameExcluded_NoFalseCorroboration(t *testing.T) {
 	nodes, edges, _ := sixOverloadedDefs(owners, spans)
 	r := &seedingFakeReader{nodes: nodes, edges: edges}
 
-	res, err := seedNamedSymbols(r, "Process Acme", "Acme")
+	res, err := seedFromScan(r, "Process Acme", "Acme")
 	if err != nil {
 		t.Fatalf("seedNamedSymbols: unexpected error: %v", err)
 	}
