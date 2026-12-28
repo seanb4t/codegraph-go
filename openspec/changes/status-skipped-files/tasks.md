@@ -17,9 +17,9 @@
 ## 4. Documents and integration
 
 - [x] 4.1 Name the line and the flag in `.claude/skills/codegraph/SKILL.md`. Verify by a read of `.claude/skills/codegraph/SKILL.md`: a reader learns that `codegraph status --skipped` lists the source files that no answer can hold. Correct the sentence about the notes of `affected` in `docs/LANGUAGE-CAPABILITY-MATRIX.md`, which says that Go gets none. Verify by a read of `docs/LANGUAGE-CAPABILITY-MATRIX.md`: a reader learns that a skipped test file gives a note in each language. Covers: none
-- [ ] 4.2 Run the golden suites. No file below `testdata/golden` changes, and neither do `testdata/wireoracle/transcripts/call-status.golden` and `internal/cli/testdata/plain/status.golden`, because no fixture of them has a skipped source file. Verify with `mise exec -- task test:golden test:wireoracle`. Covers: none
-- [ ] 4.3 Run the whole suite and the linters. Verify with `mise exec -- task test lint`. Covers: none
-- [ ] 4.4 Add the changelog fragment: `task changie -- new --interactive=false -k Features -b "codegraph status says how many source files the index skipped and why, codegraph status --skipped lists them, and affected prints a note when a skipped file is a test."` Verify with `git status --short .changes/unreleased`. Covers: none
+- [x] 4.2 Run the golden suites. No file below `testdata/golden` changes, and neither do `testdata/wireoracle/transcripts/call-status.golden` and `internal/cli/testdata/plain/status.golden`, because no fixture of them has a skipped source file. Verify with `mise exec -- task test:golden test:wireoracle`. Covers: none
+- [x] 4.3 Run the whole suite and the linters. Verify with `mise exec -- task test lint`. Covers: none
+- [x] 4.4 Add the changelog fragment: `task changie -- new --interactive=false -k Features -b "codegraph status says how many source files the index skipped and why, codegraph status --skipped lists them, and affected prints a note when a skipped file is a test."` Verify with `git status --short .changes/unreleased`. Covers: none
 
 ## Workflow follow-up
 
