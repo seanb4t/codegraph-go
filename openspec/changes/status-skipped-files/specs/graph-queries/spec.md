@@ -16,6 +16,11 @@ WHEN the index skipped a test file for its build constraint or its size, `affect
 - **WHEN** the index records `tests/test_big.py` with the reason size limit as its only skipped test file, and a user runs `codegraph affected a.go`
 - **THEN** the output has the line `note: the index skipped 1 test file, so a test can be missing; see codegraph status --skipped`
 
+#### Scenario: No affected test
+
+- **WHEN** the index records skipped test files, no test in the index calls anything in `a.go`, and a user runs `codegraph affected a.go`
+- **THEN** the first line of the output is `no test files found`, and the note follows
+
 #### Scenario: A skipped file that is no test
 
 - **WHEN** the index records `lib/open_windows.go` with the reason build tag as its only skipped source file, and a user runs `codegraph affected a.go`

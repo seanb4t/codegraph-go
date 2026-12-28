@@ -15,6 +15,16 @@ WHEN the index skipped at least one source file, `codegraph status` SHALL print 
 - **WHEN** the index records 343 files with the reason build tag and 1 source file with the reason size limit, and a user runs `codegraph status`
 - **THEN** the output has the line `Skipped:   344 source files (build tag 343, size limit 1); list: codegraph status --skipped` directly after the line `Files:`
 
+#### Scenario: The order of the reasons
+
+- **WHEN** the index records 2 source files with the reason size limit and 1 with the reason build tag
+- **THEN** the line has `(size limit 2, build tag 1)`
+
+#### Scenario: Two reasons with one number
+
+- **WHEN** the index records 1 source file with the reason size limit and 1 with the reason build tag
+- **THEN** the line has `(build tag 1, size limit 1)`
+
 #### Scenario: One skipped file
 
 - **WHEN** the index records 1 file with the reason build tag, and a user runs `codegraph status`
@@ -24,6 +34,11 @@ WHEN the index skipped at least one source file, `codegraph status` SHALL print 
 
 - **WHEN** the index records 1,359 files with an unsupported extension, 10 pruned directories and 2 ignored source files, and no other skipped path
 - **THEN** the output of `codegraph status` has no line `Skipped:` and is the output from before this requirement, byte for byte
+
+#### Scenario: A directory that the walk does not enter
+
+- **WHEN** a module has `vendor/x/x.go` and no other skipped path, and a user runs `codegraph index` and then `codegraph status`
+- **THEN** the output has no line `Skipped:`, because the index records only the directory
 
 #### Scenario: The styled form
 
@@ -61,7 +76,7 @@ WHEN the index skipped at least one source file, `codegraph_status` SHALL print 
 
 ### Requirement: Status lists the skipped source files on request
 
-WHEN a user runs `codegraph status --skipped`, the output SHALL list each skipped source file with its reason after the output of `codegraph status`, in the order of the paths. It SHALL then give the number of the other skipped paths for each reason, and SHALL NOT list those paths. The list SHALL have no limit.
+WHEN a user runs `codegraph status --skipped`, the output SHALL list each skipped source file with its reason after the output of `codegraph status`, in the order of the paths. It SHALL then give the number of the other skipped paths for each reason, in the order of the reasons in the line, and SHALL NOT list those paths. The list SHALL have no limit.
 
 #### Scenario: The list
 
@@ -75,10 +90,17 @@ WHEN a user runs `codegraph status --skipped`, the output SHALL list each skippe
 - **THEN** `skipped.files` is a list of 2 objects, and the second is `{"path":"test/a_test.go","reason":"build-tag","detail":"darwin/arm64"}`
 - **AND** `skipped.otherPaths` is `{"unsupported-extension":3}`
 
+#### Scenario: The order of the list
+
+- **WHEN** the index records `z.go` and `a/long_name.go` with the reason build tag, 2 files with an unsupported extension and 2 ignored files, and a user runs `codegraph status --skipped`
+- **THEN** the row of `a/long_name.go` stands before the row of `z.go`
+- **AND** the row `gitignored: 2` stands before the row `unsupported extension: 2`
+
 #### Scenario: No skipped source file
 
 - **WHEN** the index records no skipped source file, and a user runs `codegraph status --skipped`
-- **THEN** the output says that the index skipped no source file
+- **THEN** the output has the line `The index skipped no source file.`
+- **AND** with `--json`, `skipped.files` is `[]`
 
 #### Scenario: A path with a control character
 
@@ -92,4 +114,4 @@ IF the index does not record the paths that it skipped, THEN `codegraph status` 
 #### Scenario: An index of an old version
 
 - **WHEN** the index comes from a version that recorded no skipped path, and a user runs `codegraph status --skipped`
-- **THEN** the output says that the index does not record skipped files, and it does not say that none was skipped
+- **THEN** the output has the line `The index does not record skipped files; run codegraph index to record them.`, and it does not say that none was skipped
