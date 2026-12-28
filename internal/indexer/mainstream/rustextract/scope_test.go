@@ -186,6 +186,20 @@ func TestRustNameLimits(t *testing.T) {
 			}),
 			alias: "a",
 		},
+		{
+			name: "globs of many files and a call of a long name",
+			src: fill("use a::ok;\nfn f() { ok(); "+strings.Repeat("n", parser.MaxSourceBytes/2)+"(); }\n", func(i int) string {
+				return fmt.Sprintf("use a::m%d::*;\n", i)
+			}),
+			alias: "a",
+		},
+		{
+			name: "globs of many modules that declare one name",
+			src: fill("use a::ok;\nfn f() { ok(); }\n", func(i int) string {
+				return fmt.Sprintf("mod m%d { use super::*; pub fn x() {} fn g() { y(); } }\nuse m%d::*;\n", i, i)
+			}),
+			alias: "a",
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			src := tc.src

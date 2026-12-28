@@ -69,11 +69,12 @@ const propRustDir = "rs/"
 var (
 	// propRustPaths holds two pairs of files with one module key: the two
 	// root files, and the two places of the module a.
-	propRustPaths = []string{"src/lib.rs", "src/main.rs", "src/a.rs", "src/a/mod.rs", "src/b.rs", "tests/t.rs", "tests/a.rs"}
+	propRustPaths = []string{"src/lib.rs", "src/main.rs", "src/a.rs", "src/a/mod.rs", "src/a/c.rs", "src/b.rs", "tests/t.rs", "tests/a.rs"}
 	// propRustDecls declare a function, a type and a trait of one name
 	// each, import them, and reach them by a bare name, by a path and
 	// through a parameter, also from a macro in a function and at the top
-	// level of a file.
+	// level of a file. Some are private, some are in an inline module, and
+	// some reach a name through a glob import.
 	propRustDecls = []string{
 		"pub fn alpha() {}",
 		"pub struct Line;",
@@ -98,6 +99,16 @@ var (
 		"check!(alpha());",
 		"check!(crate::a::alpha());",
 		"fn in_macro() { check!(alpha()); }",
+		"fn alpha() {}",
+		"mod c;",
+		"use crate::a::*;",
+		"use crate::b::*;",
+		"use super::*;",
+		"pub mod inner { pub fn alpha() {} pub struct Line; pub trait Area {} }",
+		"mod ext { impl super::Line { pub fn run(&self) {} } }",
+		"mod tests { use super::*; fn t(l: &Line) { alpha(); l.run(); } struct Sq; impl Area for Sq {} }",
+		"mod far { use crate::a::*; use crate::b::*; fn t(l: &Line) { alpha(); l.run(); } }",
+		"fn nested() { crate::a::inner::alpha(); }",
 	}
 )
 

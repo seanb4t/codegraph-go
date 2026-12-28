@@ -560,6 +560,10 @@ func syncIncremental(repoRoot, storeDir string, opts Options, start time.Time) (
 		w.Close()
 		return Stats{}, err
 	}
+	if err := goneRustNames(r0, goneIDs, results, addedNames); err != nil {
+		w.Close()
+		return Stats{}, err
+	}
 	waiting, err := filesWaitingOn(r0, addedNames, changedSet, dependentPaths)
 	if err != nil {
 		w.Close()
@@ -1297,12 +1301,47 @@ type unresolvedKey struct {
 	moduleKey, name string
 }
 
+// anyRustModule is the module key of a name that a sync must look for in
+// the unresolved names of each Rust file, whatever module they name. No
+// path holds a NUL byte, so no module key of a symbol equals it.
+const anyRustModule = "\x00rust"
+
+// goneRustNames adds to names each function and type of a Rust file that
+// this sync removes: the ids of gone that results do not declare again. A
+// name that two glob imports gave has one declaration after that, and the
+// file that waits on the name has no edge to the one that went away.
+func goneRustNames(r0 graphstore.Reader, gone map[string]struct{}, results []goextract.FileResult, names map[unresolvedKey]struct{}) error {
+	kept := make(map[string]bool)
+	for _, r := range results {
+		for _, en := range r.Nodes {
+			kept[en.Node.Id] = true
+		}
+	}
+	for id := range gone {
+		if kept[id] {
+			continue
+		}
+		n, err := r0.GetNode(id)
+		if err != nil {
+			return err
+		}
+		if n.Language == "rust" && symbols.BareNameCandidate(n.Kind) && n.Kind != goextract.KindMethod {
+			names[unresolvedKey{moduleKey: anyRustModule, name: n.Name}] = struct{}{}
+		}
+	}
+	return nil
+}
+
 // newNames returns the (module key, name) pairs results declare under a
 // node id r0 does not hold, or under one that another file could not
 // reach in r0 and can reach now (design D15): the symbols this sync adds
 // or exports, the declarations of a JavaScript file that loses its last
 // export, and under resolve.IncludeModule the path of each C or C++ file
-// it adds.
+// it adds. A Rust declaration counts when its visibility changes in either
+// direction, because one that other files no longer see can leave a glob
+// name with one declaration. A new Rust method is there under
+// anyRustModule too, because its impl block can be in another module than
+// its type, which is the module that a call waits on.
 func newNames(r0 graphstore.Reader, results []goextract.FileResult) (map[unresolvedKey]struct{}, error) {
 	names := make(map[unresolvedKey]struct{})
 	for _, r := range results {
@@ -1324,7 +1363,7 @@ func newNames(r0 graphstore.Reader, results []goextract.FileResult) (map[unresol
 				if err != nil {
 					return nil, err
 				}
-				if exposed {
+				if exposed || r.Language == "rust" && stored.IsExported != en.Node.IsExported {
 					names[unresolvedKey{moduleKey: symbols.ModuleKeyOf(r.ImportPath, en.Node), name: en.Node.Name}] = struct{}{}
 				}
 				continue
@@ -1339,6 +1378,9 @@ func newNames(r0 graphstore.Reader, results []goextract.FileResult) (map[unresol
 				continue
 			}
 			names[unresolvedKey{moduleKey: symbols.ModuleKeyOf(r.ImportPath, en.Node), name: en.Node.Name}] = struct{}{}
+			if r.Language == "rust" && en.Node.Kind == goextract.KindMethod {
+				names[unresolvedKey{moduleKey: anyRustModule, name: en.Node.Name}] = struct{}{}
+			}
 		}
 	}
 	return names, nil
@@ -1672,7 +1714,8 @@ func mergeSortedPaths(a []string, more ...[]string) []string {
 // filesWaitingOn returns, sorted, the paths of r0's files that are in
 // neither changed nor dependents and whose unresolved names include one
 // of names. An unresolved name under resolve.AnyModule matches a name in
-// any module.
+// any module, and a name under anyRustModule matches each unresolved name
+// of a Rust file.
 func filesWaitingOn(r0 graphstore.Reader, names map[unresolvedKey]struct{}, changed, dependents map[string]struct{}) ([]string, error) {
 	if len(names) == 0 {
 		return nil, nil
@@ -1686,9 +1729,12 @@ func filesWaitingOn(r0 graphstore.Reader, names map[unresolvedKey]struct{}, chan
 	for k := range names {
 		anyModule[k.name] = true
 	}
-	match := func(_ *schema.File, u *schema.UnresolvedName) bool {
+	match := func(f *schema.File, u *schema.UnresolvedName) bool {
 		if u.GetModuleKey() == resolve.AnyModule {
 			return anyModule[u.GetName()]
+		}
+		if _, ok := names[unresolvedKey{moduleKey: anyRustModule, name: u.GetName()}]; ok && f.GetLanguage() == "rust" {
+			return true
 		}
 		_, ok := names[unresolvedKey{moduleKey: u.GetModuleKey(), name: u.GetName()}]
 		return ok

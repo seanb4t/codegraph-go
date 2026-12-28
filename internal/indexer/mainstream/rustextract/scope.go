@@ -479,13 +479,14 @@ func (s *scope) globbed(name string, ns namespace) place {
 		return p
 	}
 	file := s.file()
-	if file.globBytes > maxGlobBytes {
+	if len(name) > maxPathBytes || file.globBytes >= maxGlobBytes {
 		return place{kind: blockedPlace}
 	}
 	own, modules, ok := s.readGlobs(name, ns, func(*scope, useLeaf) bool { return true })
 	for _, module := range modules {
-		file.globBytes += len(module) + len(name)
+		file.globBytes += len(module) + len("::") + len(name)
 	}
+	ok = ok && file.globBytes <= maxGlobBytes
 	var p place
 	switch {
 	case !ok, len(own) > 1:
@@ -542,8 +543,9 @@ func (s *scope) knows(name string) bool {
 // readGlobs reads the globs of s that want accepts, and those of each
 // module of this file that they name and that does not give name. own holds
 // the declarations and the imports that these modules give for name, and
-// modules the paths of the modules of other files. ok is false when the
-// file has no reads left (maxGlobReads).
+// modules the paths of the modules of other files. The read ends at the
+// second declaration. ok is false when the file has no reads left
+// (maxGlobReads).
 func (s *scope) readGlobs(name string, ns namespace, want func(around *scope, l useLeaf) bool) (own []place, modules []string, ok bool) {
 	queue, seen := []*scope{s}, map[*scope]bool{s: true}
 	seenPaths := map[string]bool{}
@@ -577,7 +579,9 @@ func (s *scope) readGlobs(name string, ns namespace, want func(around *scope, l 
 				case p.kind == noPlace:
 					queue = append(queue, g.scope)
 				case !slices.Contains(own, p):
-					own = append(own, p)
+					if own = append(own, p); len(own) > 1 {
+						return own, modules, true
+					}
 				}
 			}
 		}
