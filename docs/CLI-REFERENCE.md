@@ -63,10 +63,10 @@ In the other languages it goes on. The names of each language are in
 https://github.com/seanb4t/codegraph-go/blob/main/docs/LANGUAGE-CAPABILITY-MATRIX.md
 
 In every language but Go, a note in the output names a limit of the
-language that can hide a test. In every language, a note gives the number
-of test files that the index skipped, for a build constraint or for their
-size. codegraph status --skipped lists them. --quiet prints only paths, so
-it prints no note. --json has the notes.
+language that can hide a test. When the index skipped a test file for its
+build constraint or its size, a note gives the number of such files, and
+codegraph status --skipped lists them. --quiet prints only paths, so it
+prints no note. --json has the notes.
 
 In Go, a test in a function literal of a package variable, as Ginkgo has
 it, is not listed. A given file that the index does not hold gives no

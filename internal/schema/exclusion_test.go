@@ -78,4 +78,7 @@ func TestExclusionReasonsAreClassified(t *testing.T) {
 			t.Errorf("%v is %+v, want %+v", r, got, c)
 		}
 	}
+	if newer := ExclusionReason(values.Len()); IsSourceExclusion(newer) {
+		t.Errorf("the unknown reason %v stands for a source file", newer)
+	}
 }

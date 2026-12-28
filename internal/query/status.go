@@ -223,7 +223,8 @@ func dbSizeBytes(storeDir string) (int64, error) {
 // the 9-kind ranked set is still tallied. edgeCount itself still comes
 // from GetMeta's indexer-stamped Meta.EdgeCount aggregate
 // (internal/indexer/resolve.go) — a separate read from edgesByKind, not a
-// sum of it.
+// sum of it. skipped holds the counts of SkippedSources, which scans the
+// records of the skipped paths.
 //
 // A full edge scan is now UNCONDITIONAL on every status call — previously
 // this method read only Meta.EdgeCount and never scanned edges at all.
@@ -238,8 +239,8 @@ func dbSizeBytes(storeDir string) (int64, error) {
 // correct and only reasonable approach given the current key layout.
 //
 // Every scan-derived count in the returned StatusResult (fileCount,
-// nodeCount, nodesByKind, filesByLanguage, edgesByKind) comes from the
-// SAME e.reader snapshot, so they are mutually consistent with each
+// nodeCount, nodesByKind, filesByLanguage, edgesByKind, skipped) comes
+// from the SAME e.reader snapshot, so they are mutually consistent with each
 // other. Meta.EdgeCount, by contrast, is a separately-stamped aggregate
 // the indexer writes at index time — while a background re-index is in
 // flight, it may legitimately disagree with the sum of edgesByKind. That
@@ -261,7 +262,7 @@ func (e *Engine) Status(ctx context.Context) (StatusResult, error) {
 	// Each iterator below is closed explicitly right after its own Err()
 	// check — on BOTH the success and error path, before any return — so
 	// no iterator is ever retained deferred to method exit and no early
-	// return can leak one. Three scans run one at a time rather than all
+	// return can leak one. The scans run one at a time rather than all
 	// held open simultaneously.
 	fileIt, err := e.reader.IterateFiles()
 	if err != nil {

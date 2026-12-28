@@ -96,7 +96,8 @@ func formatMB(bytes int64) string {
 // relies on Object.entries insertion order for ties, which Go cannot reproduce
 // (map iteration is deliberately randomized) — a key tiebreak is the
 // deterministic substitute, a documented minor divergence. Shared by both
-// renderers' Nodes-by-Kind and Files-by-Language/Languages breakdowns.
+// renderers' Nodes-by-Kind and Files-by-Language/Languages breakdowns, and by
+// the reasons of the skipped files.
 func sortedCounts(m map[string]int64) []kindCount {
 	out := make([]kindCount, 0, len(m))
 	for k, v := range m {

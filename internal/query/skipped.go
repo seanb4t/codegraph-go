@@ -9,9 +9,9 @@ import (
 	"github.com/seanb4t/codegraph-go/internal/schema"
 )
 
-// SkippedSources says which files of a supported language the index left
-// out for a reason other than an ignore rule. A symbol in such a file is in
-// no answer. Every output that names them reads this one summary.
+// SkippedSources says which source files the index left out for their build
+// constraint or their size. A symbol in such a file is in no answer. All the
+// outputs of status and affected read this one summary.
 //
 // Files and OtherPaths are nil in the result of Status, and the JSON form
 // leaves them out there. Engine.SkippedSources never gives nil for them, so
@@ -25,8 +25,8 @@ type SkippedSources struct {
 	TestFiles int64 `json:"-"`
 	// Files holds the source files in the order of their paths.
 	Files []SkippedFile `json:"files,omitzero"`
-	// OtherPaths counts the paths that are no source file, such as a pruned
-	// directory.
+	// OtherPaths counts the other skipped paths: pruned directories, ignored
+	// files and files of no supported language.
 	OtherPaths map[string]int64 `json:"otherPaths,omitzero"`
 }
 
@@ -80,7 +80,8 @@ func (e *Engine) SkippedSources() (*SkippedSources, error) {
 
 // The lines of codegraph status --skipped that stand in place of a list.
 const (
-	// NoSkippedSourcesText says that the index has every source file.
+	// NoSkippedSourcesText says that the index left out no file for its build
+	// constraint or its size.
 	NoSkippedSourcesText = "The index skipped no source file."
 	// NoSkippedRecordText says that the store cannot tell.
 	NoSkippedRecordText = "The index does not record skipped files; run codegraph index to record them."
@@ -135,7 +136,7 @@ func RenderSkippedText(s *SkippedSources) string {
 		return "\n" + NoSkippedRecordText + "\n"
 	}
 	var b strings.Builder
-	if len(s.Files) == 0 {
+	if s.SourceFiles == 0 {
 		b.WriteString("\n" + NoSkippedSourcesText + "\n")
 	} else {
 		b.WriteString("\nSkipped Source Files:\n")

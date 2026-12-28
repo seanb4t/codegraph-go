@@ -63,8 +63,8 @@ func indexedWithSkipped(t *testing.T, sources map[string]string, records ...*sch
 var oneFile = map[string]string{"a.go": "package a\n\nfunc A() {}\n"}
 
 // statusOfOneFile is the plain output for oneFile. line goes after the line
-// of the files, and sections to the end. Without both, it is the output
-// from before codegraph named a skipped file.
+// of the files, and sections to the end. Without both, it is the output for
+// an index with no skipped source file.
 func statusOfOneFile(line, sections string) string {
 	return "CodeGraph Status\n\nProject: <DIR>\n\nIndex Statistics:\n" +
 		"  Files:     1\n" + line +
@@ -208,21 +208,21 @@ func TestStatusSkippedForms(t *testing.T) {
 		},
 		{
 			name:    "no skipped source file beside another path",
-			records: skipped(1, "%d.md", unsupportedExt),
+			records: skipped(1359, "%d.md", unsupportedExt),
 			args:    []string{"--skipped"},
-			plain:   statusOfOneFile("", "\nThe index skipped no source file.\n\nOther Skipped Paths:\n  unsupported extension: 1\n"),
-			json:    statusJSONOfOneFile(`,"skipped":{"sourceFiles":0,"byReason":{},"files":[],"otherPaths":{"unsupported-extension":1}}`),
+			plain:   statusOfOneFile("", "\nThe index skipped no source file.\n\nOther Skipped Paths:\n  unsupported extension: 1,359\n"),
+			json:    statusJSONOfOneFile(`,"skipped":{"sourceFiles":0,"byReason":{},"files":[],"otherPaths":{"unsupported-extension":1359}}`),
 		},
 		{
 			name:    "a path with a control character",
-			records: []*schema.ExcludedFile{{Path: "a\x1b[31m.go", Reason: buildTag, Detail: "linux/amd64"}},
+			records: []*schema.ExcludedFile{{Path: "a\x1b[31m.go", Reason: buildTag, Detail: "linux\x1b[31m/amd64"}},
 			args:    []string{"--skipped"},
 			plain: statusOfOneFile("  Skipped:   1 source file (build tag 1); list: codegraph status --skipped\n",
-				"\nSkipped Source Files:\n  a\x1b[31m.go  build tag, not in a linux/amd64 build\n"),
+				"\nSkipped Source Files:\n  a\x1b[31m.go  build tag, not in a linux\x1b[31m/amd64 build\n"),
 			styled: statusOfOneFile("  Skipped:   1 source file (build tag 1); list: codegraph status --skipped\n",
-				"\nSkipped Source Files:\n  a[31m.go  build tag, not in a linux/amd64 build\n"),
+				"\nSkipped Source Files:\n  a[31m.go  build tag, not in a linux[31m/amd64 build\n"),
 			json: statusJSONOfOneFile(`,"skipped":{"sourceFiles":1,"byReason":{"build-tag":1},"files":[` +
-				`{"path":"a\u001b[31m.go","reason":"build-tag","detail":"linux/amd64"}],"otherPaths":{}}`),
+				`{"path":"a\u001b[31m.go","reason":"build-tag","detail":"linux\u001b[31m/amd64"}],"otherPaths":{}}`),
 		},
 		{
 			name:          "an index of an old version",

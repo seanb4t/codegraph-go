@@ -91,13 +91,8 @@ func TestIndexMetaOnAGraphWithNoMeta(t *testing.T) {
 }
 
 // statusResultKnownFieldNames is a literal fixture of StatusResult's field
-// names, transcribed from internal/query/status.go's struct definition as
-// of 2026-08-23 (Phase 1, 01-06). D-06 requires codegraph status's output
-// bytes stay byte-identical across this plan — this test is one of three
-// independent controls proving it (the others: status.go asserted
-// unmodified by diff, and a before/after `codegraph status --json`
-// capture recorded in the SUMMARY). A field added to StatusResult without
-// an entry here fails this test's set-equality and length assertions both.
+// names. A field added to StatusResult without an entry here fails the
+// set-equality and length assertions of the test that reads it.
 var statusResultKnownFieldNames = []string{
 	"Initialized",
 	"Version",

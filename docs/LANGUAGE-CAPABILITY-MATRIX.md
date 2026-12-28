@@ -123,7 +123,7 @@ A test that reaches a changed file only through an interface value is not in the
 - In TypeScript, JavaScript, Ruby and PHP, the index records no caller for a call that no named function makes. The call in `it("runs", () => { run(); })` is an example, and so is each call in an RSpec block or in `test "runs" do` of Rails. If a test calls a function only there, neither command lists it. The same holds for Kotest in Kotlin, Catch2 in C++ and Ginkgo in Go.
 - In PHP, the index misses calls from another namespace, such as `App\Tests`. In Ruby, it misses many calls into another file. In Python, it misses a call on a value without a known type, such as `client.get()` on a parameter that a pytest fixture fills.
 - In Rust, neither command lists a unit test inside a source file. It also lists no test in a module of an integration test, such as `tests/suite/login.rs`.
-- When the index skipped a test file for its build constraint or its size, `affected` prints a note with the number of such files, in each language. `codegraph status --skipped` lists them.
+- The index can skip a test file for its build constraint or its size. `affected` then prints a note with the number of such files. `codegraph status --skipped` lists them.
 - In every language but Go, `affected` also prints a note that names a limit of the language that can hide a test. `explore` prints it when a caller of a symbol is in a file that is no test file. At a symbol with no caller, `explore` says nothing about tests.
 
 ## Semantic Evaluation Evidence

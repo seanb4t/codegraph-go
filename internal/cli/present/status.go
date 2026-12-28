@@ -203,7 +203,7 @@ func RenderSkipped(s *query.SkippedSources, pal Palette, w io.Writer) error {
 	switch {
 	case s == nil:
 		b.WriteString("\n" + query.NoSkippedRecordText + "\n")
-	case len(s.Files) == 0:
+	case s.SourceFiles == 0:
 		b.WriteString("\n" + query.NoSkippedSourcesText + "\n")
 	default:
 		b.WriteString("\n" + pal.Header.Render("Skipped Source Files:") + "\n")

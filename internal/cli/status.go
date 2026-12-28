@@ -45,8 +45,8 @@ import (
 // implying broader chattiness across the whole command.
 //
 // --skipped is CLI-only too. It adds the list of the source files that the
-// index left out. Without it, the output has one line with their number, and
-// codegraph_status has the same line, which names this flag.
+// index left out. When there is such a file, a line with their number stands
+// in the output with and without the flag, and in codegraph_status.
 func newStatusCmd() *cobra.Command {
 	var path string
 	var jsonOut bool

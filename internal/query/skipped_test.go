@@ -2,7 +2,7 @@ package query
 
 import (
 	"cmp"
-	"fmt"
+	"errors"
 	"slices"
 	"testing"
 
@@ -26,38 +26,74 @@ const (
 
 // skippedEngine opens an engine over a new store that holds records. The
 // store says that it records its skipped files only when coverage is true.
-func skippedEngine(tb rapid.TB, dir string, coverage bool, records ...*schema.ExcludedFile) (*Engine, func()) {
-	tb.Helper()
-	store, err := graphstore.Open(dir)
+func skippedEngine(t *testing.T, coverage bool, records ...*schema.ExcludedFile) *Engine {
+	t.Helper()
+	store, err := graphstore.Open(t.TempDir())
 	if err != nil {
-		tb.Fatalf("graphstore.Open: %v", err)
+		t.Fatalf("graphstore.Open: %v", err)
 	}
+	t.Cleanup(func() { _ = store.Close() })
 	w, err := store.NewWriter()
 	if err != nil {
-		tb.Fatalf("NewWriter: %v", err)
+		t.Fatalf("NewWriter: %v", err)
 	}
 	for _, r := range records {
 		if err := w.PutExcludedFile(r); err != nil {
-			tb.Fatalf("PutExcludedFile: %v", err)
+			t.Fatalf("PutExcludedFile: %v", err)
 		}
 	}
 	meta := schema.NewMeta()
 	meta.HasCoverage = coverage
 	if err := w.PutMeta(meta); err != nil {
-		tb.Fatalf("PutMeta: %v", err)
+		t.Fatalf("PutMeta: %v", err)
 	}
 	if err := w.Commit(); err != nil {
-		tb.Fatalf("Commit: %v", err)
+		t.Fatalf("Commit: %v", err)
 	}
 	snap, err := store.Snapshot()
 	if err != nil {
-		tb.Fatalf("Snapshot: %v", err)
+		t.Fatalf("Snapshot: %v", err)
 	}
-	return New(snap), func() {
-		_ = snap.Close()
-		_ = store.Close()
-	}
+	t.Cleanup(func() { _ = snap.Close() })
+	return New(snap)
 }
+
+// skippedReader is a Reader whose records of skipped paths are in memory.
+// Their iterator gives records in their order and then ends with err.
+type skippedReader struct {
+	graphstore.Reader
+	records []*schema.ExcludedFile
+	err     error
+}
+
+func (r *skippedReader) GetMeta() (*schema.Meta, error) {
+	meta := schema.NewMeta()
+	meta.HasCoverage = true
+	return meta, nil
+}
+
+func (r *skippedReader) IterateExcludedFiles() (graphstore.ExcludedFileIterator, error) {
+	return &skippedIterator{records: r.records, err: r.err}, nil
+}
+
+type skippedIterator struct {
+	graphstore.ExcludedFileIterator
+	records []*schema.ExcludedFile
+	current *schema.ExcludedFile
+	err     error
+}
+
+func (it *skippedIterator) Next() bool {
+	if len(it.records) == 0 {
+		return false
+	}
+	it.current, it.records = it.records[0], it.records[1:]
+	return true
+}
+
+func (it *skippedIterator) ExcludedFile() *schema.ExcludedFile { return it.current }
+func (it *skippedIterator) Err() error                         { return it.err }
+func (it *skippedIterator) Close() error                       { return nil }
 
 // TestSkippedSources compares the whole summary, and what Status keeps of
 // it: the counts, and never the rows.
@@ -125,9 +161,7 @@ func TestSkippedSources(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			e, closeStore := skippedEngine(t, t.TempDir(), !tc.noCoverage, tc.records...)
-			defer closeStore()
-
+			e := skippedEngine(t, !tc.noCoverage, tc.records...)
 			got, err := e.SkippedSources()
 			if err != nil {
 				t.Fatalf("SkippedSources: %v", err)
@@ -151,12 +185,30 @@ func TestSkippedSources(t *testing.T) {
 	}
 }
 
+// TestSkippedSourcesReadError fails the read after the first record. Each
+// caller has to give the error, because a short count looks complete.
+func TestSkippedSourcesReadError(t *testing.T) {
+	errRead := errors.New("the record does not decode")
+	e := New(&skippedReader{
+		Reader:  skippedEngine(t, true).reader,
+		records: []*schema.ExcludedFile{{Path: "a_test.go", Reason: buildTag}},
+		err:     errRead,
+	})
+	if _, err := e.SkippedSources(); !errors.Is(err, errRead) {
+		t.Errorf("SkippedSources: err = %v, want %v", err, errRead)
+	}
+	if _, err := e.Status(t.Context()); !errors.Is(err, errRead) {
+		t.Errorf("Status: err = %v, want %v", err, errRead)
+	}
+	if _, err := e.Affected([]string{"a.go"}, 0); !errors.Is(err, errRead) {
+		t.Errorf("Affected: err = %v, want %v", err, errRead)
+	}
+}
+
 // TestSkippedSourcesProperty checks on random records that no record is
 // lost or counted two times, and that the rows are in path order.
 func TestSkippedSourcesProperty(t *testing.T) {
 	reasons := schema.ExclusionReason(0).Descriptor().Values()
-	base := t.TempDir()
-	run := 0
 	rapid.Check(t, func(t *rapid.T) {
 		paths := rapid.SliceOfNDistinct(rapid.StringMatching(`[a-c]{1,3}(/[a-z_]{1,9})?(\.go|_test\.go|\.md)`), 0, 12, rapid.ID[string]).Draw(t, "paths")
 		var records []*schema.ExcludedFile
@@ -164,11 +216,8 @@ func TestSkippedSourcesProperty(t *testing.T) {
 			i := rapid.IntRange(0, reasons.Len()-1).Draw(t, "reason")
 			records = append(records, &schema.ExcludedFile{Path: p, Reason: schema.ExclusionReason(reasons.Get(i).Number())})
 		}
-		run++
-		e, closeStore := skippedEngine(t, fmt.Sprintf("%s/%d", base, run), true, records...)
-		defer closeStore()
 
-		got, err := e.SkippedSources()
+		got, err := New(&skippedReader{records: records}).SkippedSources()
 		if err != nil {
 			t.Fatalf("SkippedSources: %v", err)
 		}

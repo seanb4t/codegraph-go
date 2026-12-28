@@ -48,10 +48,10 @@ func newAffectedCmd() *cobra.Command {
 			"In the other languages it goes on. The names of each language are in\n" +
 			"https://github.com/seanb4t/codegraph-go/blob/main/docs/LANGUAGE-CAPABILITY-MATRIX.md\n\n" +
 			"In every language but Go, a note in the output names a limit of the\n" +
-			"language that can hide a test. In every language, a note gives the number\n" +
-			"of test files that the index skipped, for a build constraint or for their\n" +
-			"size. codegraph status --skipped lists them. --quiet prints only paths, so\n" +
-			"it prints no note. --json has the notes.\n\n" +
+			"language that can hide a test. When the index skipped a test file for its\n" +
+			"build constraint or its size, a note gives the number of such files, and\n" +
+			"codegraph status --skipped lists them. --quiet prints only paths, so it\n" +
+			"prints no note. --json has the notes.\n\n" +
 			"In Go, a test in a function literal of a package variable, as Ginkgo has\n" +
 			"it, is not listed. A given file that the index does not hold gives no\n" +
 			"test, and a chain longer than --depth gives none.\n\n" +
