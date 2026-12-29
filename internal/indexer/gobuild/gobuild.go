@@ -48,6 +48,11 @@ var (
 // of them.
 const maxCustomTags = 10
 
+// maxPlusBuildLines is above the most // +build lines that one expression
+// can hold: go/build/constraint parses no expression of more than 1,000
+// parts. The limit keeps the time to join the lines short.
+const maxPlusBuildLines = 1000
+
 // Constraint returns the whole build constraint of the Go file name with
 // the bytes src, as one expression, or "" for a file with none. It joins
 // the //go:build line, or else the // +build lines, with cgo for a file
@@ -55,15 +60,31 @@ const maxCustomTags = 10
 // part that the line already requires is not written twice.
 //
 // A //go:build line that does not parse, and a second one, make the file
-// one without any constraint line.
+// one without any constraint line. So do lines that together are too long
+// to parse as one expression.
 func Constraint(name string, src []byte, cgo bool) string {
-	parts := constraintLines(src)
+	var fixed []constraint.Expr
 	if cgo {
-		parts = append(parts, &constraint.TagExpr{Tag: "cgo"})
+		fixed = append(fixed, &constraint.TagExpr{Tag: "cgo"})
 	}
 	for _, tag := range nameTags(name) {
-		parts = append(parts, &constraint.TagExpr{Tag: tag})
+		fixed = append(fixed, &constraint.TagExpr{Tag: tag})
 	}
+	if lines := constraintLines(src); len(lines) > 0 {
+		text := join(slices.Concat(lines, fixed))
+		if _, err := parse(text); err == nil {
+			return text
+		}
+	}
+	return join(fixed)
+}
+
+// parse returns the expression of the text of a constraint.
+func parse(text string) (constraint.Expr, error) { return constraint.Parse("//go:build " + text) }
+
+// join returns the text of parts joined with &&, or "" for none. It leaves
+// out a tag that the parts before it already require.
+func join(parts []constraint.Expr) string {
 	var whole constraint.Expr
 	for _, x := range parts {
 		switch tag, ok := x.(*constraint.TagExpr); {
@@ -124,6 +145,9 @@ func constraintLines(src []byte) []constraint.Expr {
 		}
 	}
 	if len(goBuild) == 0 {
+		if len(plusBuild) > maxPlusBuildLines {
+			return nil
+		}
 		return plusBuild
 	}
 	x, err := constraint.Parse(goBuild[0])
@@ -205,12 +229,11 @@ func defaultOn(tag string) bool {
 }
 
 // Builds answers which build a file is in, for one default platform. It
-// keeps each answer, so the cost follows the number of distinct
-// constraints. Several goroutines can use it at once.
+// keeps the result of each search for a build, so their number follows the
+// number of distinct constraints. Several goroutines can use it at once.
 type Builds struct {
 	standard Build
 	files    sync.Map // from a constraint to its parsed
-	sees     sync.Map // from the two constraints of Sees to its answer
 	common   sync.Map // from the two constraints of Common to its answer
 }
 
@@ -244,7 +267,7 @@ func (b *Builds) parse(text string) parsed {
 		return p.(parsed)
 	}
 	p := parsed{build: b.standard}
-	if x, err := constraint.Parse("//go:build " + text); err == nil {
+	if x, err := parse(text); err == nil {
 		p.expr = x
 		if found, ok := b.fewestChanges(x); ok {
 			p.build = found
@@ -260,10 +283,8 @@ func (b *Builds) Sees(from, decl string) bool {
 	if decl == "" {
 		return true
 	}
-	return remember(&b.sees, from, decl, func() bool {
-		x := b.parse(decl).expr
-		return x == nil || x.Eval(b.Of(from).Has)
-	})
+	x := b.parse(decl).expr
+	return x == nil || x.Eval(b.Of(from).Has)
 }
 
 // Common reports whether some build has both a file with the constraint x
@@ -273,31 +294,23 @@ func (b *Builds) Common(x, y string) bool {
 	if x == "" && y == "" {
 		return true
 	}
-	return remember(&b.common, x, y, func() bool {
-		both, other := b.parse(x).expr, b.parse(y).expr
-		switch {
-		case both == nil:
-			both = other
-		case other != nil:
-			both = &constraint.AndExpr{X: both, Y: other}
-		}
-		if both == nil {
-			return true
-		}
-		_, ok := b.fewestChanges(both)
-		return ok
-	})
-}
-
-// remember returns the answer of ask for the pair x and y, and asks once.
-func remember(answers *sync.Map, x, y string, ask func() bool) bool {
 	pair := [2]string{x, y}
-	if known, ok := answers.Load(pair); ok {
+	if known, ok := b.common.Load(pair); ok {
 		return known.(bool)
 	}
-	answer := ask()
-	answers.Store(pair, answer)
-	return answer
+	both, other := b.parse(x).expr, b.parse(y).expr
+	switch {
+	case both == nil:
+		both = other
+	case other != nil:
+		both = &constraint.AndExpr{X: both, Y: other}
+	}
+	found := both == nil
+	if !found {
+		_, found = b.fewestChanges(both)
+	}
+	b.common.Store(pair, found)
+	return found
 }
 
 // fewestChanges returns the build of Of for x, and false when the search

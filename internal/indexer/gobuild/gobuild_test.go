@@ -37,6 +37,8 @@ func TestConstraintOfFile(t *testing.T) {
 		{name: "a malformed line in a file with a name", file: "a_linux.go", src: "//go:build linux &&\n\npackage p\n", want: "linux"},
 		{name: "a malformed line beside an old line", file: "a.go", src: "//go:build linux &&\n// +build linux\n\npackage p\n"},
 		{name: "two lines", file: "a.go", src: "//go:build linux\n\n//go:build darwin\n\npackage p\n"},
+		{name: "old lines above the limit of the parser", file: "a_linux.go", src: strings.Repeat("// +build a b\n", 20000) + "\npackage p\n", want: "linux"},
+		{name: "a line and a name above the limit of the parser", file: "a_linux.go", src: "//go:build " + strings.Repeat("a || ", 999) + "b\n\npackage p\n", want: "linux"},
 		{name: "an old line with no blank line after it", file: "a.go", src: "// +build linux\npackage p\n"},
 		{name: "a byte order mark", file: "a.go", src: "\ufeff//go:build linux\n\npackage p\n", want: "linux"},
 		{name: "a broken body", file: "a.go", src: "//go:build linux\n\npackage p\n\nfunc (\n", want: "linux"},

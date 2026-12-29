@@ -5,7 +5,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 
 	tree_sitter "github.com/tree-sitter/go-tree-sitter"
 
@@ -113,8 +112,7 @@ func routeResultFrom(nodes []*schema.Node, edges []*schema.Edge) goextract.FileR
 
 // fileHandlerIndex implements routes.HandlerResolver against one file's
 // own already-extracted function/method nodes (byLine/byName), falling
-// back to the whole-language index of globalHandlers for a handler
-// declared in a DIFFERENT file —
+// back to globalHandlers for a handler declared in a DIFFERENT file —
 // the common case for Django's `path("x", views.some_view)` and any
 // framework whose route-registration file is split from its handler
 // module.
@@ -148,8 +146,7 @@ func (h *fileHandlerIndex) ResolveByName(name string) (string, bool) {
 	if id, ok := h.byName[name]; ok {
 		return id, true
 	}
-	id, ok := h.global.index(h.res.Language, h.res.BuildConstraint)[name]
-	return id, ok
+	return h.global.find(h.res, name)
 }
 
 func (h *fileHandlerIndex) ResolveByLine(line int32) (string, bool) {
@@ -157,49 +154,49 @@ func (h *fileHandlerIndex) ResolveByLine(line int32) (string, bool) {
 	return id, ok
 }
 
-// globalHandlers finds the handlers that other files declare, for the
-// files of one detection run. Several goroutines can use it at once.
+// globalHandlers is the cross-file fallback of
+// fileHandlerIndex.ResolveByName: the functions and methods that the
+// results of the languages with routes declare, by language and name. It
+// does not change after newGlobalHandlers.
 type globalHandlers struct {
-	decls  []symbols.Declarations
+	byName map[string]map[string][]globalHandler
 	builds *gobuild.Builds
-	// made maps a language and a build constraint to the function that
-	// gives their index, which runs once.
-	made sync.Map
 }
 
-// index returns the index of buildGlobalHandlerIndex for a file of language
-// with the build constraint from.
-func (g *globalHandlers) index(language, from string) map[string]string {
-	once, _ := g.made.LoadOrStore([2]string{language, from}, sync.OnceValue(func() map[string]string {
-		return buildGlobalHandlerIndex(g.decls, g.builds, language, from)
-	}))
-	return once.(func() map[string]string)()
-}
+// globalHandler is the id of a function or method, and the build constraint
+// of its file.
+type globalHandler struct{ id, constraint string }
 
-// buildGlobalHandlerIndex composes a (name -> node id) index over every
-// function/method node this language's own results declare, in ANY file that
-// the build of a file with the constraint from has —
-// the cross-file fallback fileHandlerIndex.ResolveByName consults. A
-// same-name collision resolves deterministically (lowest node id wins),
-// mirroring pickSymbol's own WR-01 tie-break — never last-write-wins, so
-// the resolved handler is stable across runs regardless of
-// file-processing order.
-func buildGlobalHandlerIndex(decls []symbols.Declarations, builds *gobuild.Builds, language, from string) map[string]string {
-	out := make(map[string]string)
+// newGlobalHandlers indexes the declarations of each language of active.
+func newGlobalHandlers(decls []symbols.Declarations, active map[string][]routes.Detector, builds *gobuild.Builds) *globalHandlers {
+	g := &globalHandlers{byName: make(map[string]map[string][]globalHandler, len(active)), builds: builds}
+	for lang := range active {
+		g.byName[lang] = make(map[string][]globalHandler)
+	}
 	for _, d := range decls {
-		if d.Err != nil || d.Language != language || !builds.Sees(from, d.BuildConstraint) {
+		names := g.byName[d.Language]
+		if d.Err != nil || names == nil {
 			continue
 		}
 		for _, n := range d.Nodes {
-			if n.Kind != goextract.KindFunction && n.Kind != goextract.KindMethod {
-				continue
-			}
-			if existing, ok := out[n.Name]; !ok || n.Id < existing {
-				out[n.Name] = n.Id
+			if n.Kind == goextract.KindFunction || n.Kind == goextract.KindMethod {
+				names[n.Name] = append(names[n.Name], globalHandler{n.Id, d.BuildConstraint})
 			}
 		}
 	}
-	return out
+	return g
+}
+
+// find returns the handler name for a route in the file of res: of the
+// handlers in the build of that file, the one with the lowest id. So the
+// answer does not depend on the order of the files, as with symbols.Pick.
+func (g *globalHandlers) find(res *goextract.FileResult, name string) (id string, ok bool) {
+	for _, h := range g.byName[res.Language][name] {
+		if (!ok || h.id < id) && g.builds.Sees(res.BuildConstraint, h.constraint) {
+			id, ok = h.id, true
+		}
+	}
+	return id, ok
 }
 
 // routeManifestText reads language's own manifest file(s) at repoRoot,

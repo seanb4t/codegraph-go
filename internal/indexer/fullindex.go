@@ -444,7 +444,7 @@ func detectRoutes(
 	if len(active) == 0 {
 		return nil
 	}
-	handlers := &globalHandlers{decls: st.decls, builds: gobuild.NewBuilds(platform)}
+	handlers := newGlobalHandlers(st.decls, active, gobuild.NewBuilds(platform))
 	var targets []int
 	for i, f := range files {
 		if len(active[f.Language]) > 0 && st.decls[i].Err == nil {
