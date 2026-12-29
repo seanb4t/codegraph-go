@@ -81,6 +81,9 @@ func FuzzRustModules(f *testing.F) {
 		f.Fatal("no seed gives a declaration in a module")
 	}
 	f.Fuzz(func(t *testing.T, src []byte) {
+		if len(src) > parser.MaxSourceBytes {
+			t.Skip("the parser reads no source of this size")
+		}
 		result, err := Extract(p, "mylib", "src/lib.rs", src)
 		if err != nil || result.Err != nil {
 			t.Fatalf("Extract: %v, %v", err, result.Err)
@@ -102,7 +105,7 @@ func FuzzRustModules(f *testing.F) {
 			}
 			ids[en.Node.Id] = decl
 			want, ok := modules[[2]int32{en.Node.StartLine, en.Node.StartCol}]
-			if !ok || len(want) > maxModuleDepth || strings.Join(want, "::") != en.Node.Module {
+			if !ok || strings.Join(want, "::") != en.Node.Module {
 				t.Errorf("%s has the module %q, and the modules around it are %q", decl, en.Node.Module, want)
 			}
 		}
@@ -110,11 +113,15 @@ func FuzzRustModules(f *testing.F) {
 }
 
 // moduleChains maps the place of each declaration below root to the names
-// of the inline modules around it, from the outer one to the inner one.
+// of the inline modules around it, from the outer one to the inner one. It
+// leaves out what is inside more than maxModuleDepth modules.
 func moduleChains(root *tree_sitter.Node, src []byte) map[[2]int32][]string {
 	out := map[[2]int32][]string{}
 	var walk func(n *tree_sitter.Node, around []string)
 	walk = func(n *tree_sitter.Node, around []string) {
+		if len(around) > maxModuleDepth {
+			return
+		}
 		start := n.StartPosition()
 		switch n.Kind() {
 		case "function_item", "struct_item", "enum_item", "union_item", "trait_item", "type_item":
@@ -147,10 +154,22 @@ func fill(head string, part func(i int) string) string {
 }
 
 // TestRustPathNames checks the longest path that a lookup follows. Each
-// name m of the path is the module itself.
+// name m of the path is the module itself, and the crate m is outside the
+// file.
 func TestRustPathNames(t *testing.T) {
-	for names, want := range map[int]string{maxPathNames: "self::m", maxPathNames + 1: goextract.UnknownAlias("scoped_identifier")} {
-		src := "mod m { pub use super::m; pub fn ok() {} }\nfn f() { " + strings.Repeat("m::", names-1) + "ok(); }\n"
+	const own = "mod m { pub use super::m; pub fn ok() {} }\n"
+	unknown := goextract.UnknownAlias("scoped_identifier")
+	for _, tc := range []struct {
+		decl  string
+		names int
+		want  string
+	}{
+		{own, maxPathNames, "self::m"},
+		{own, maxPathNames + 1, unknown},
+		{"", maxPathNames, strings.Repeat("m::", maxPathNames-2) + "m"},
+		{"", maxPathNames + 1, unknown},
+	} {
+		src := tc.decl + "fn f() { " + strings.Repeat("m::", tc.names-1) + "ok(); }\n"
 		result, err := Extract(newTestParser(t), "mylib", "src/lib.rs", []byte(src))
 		if err != nil || result.Err != nil {
 			t.Fatalf("Extract: %v, %v", err, result.Err)
@@ -161,8 +180,8 @@ func TestRustPathNames(t *testing.T) {
 				got = append(got, ref.PkgAlias)
 			}
 		}
-		if !slices.Equal(got, []string{want}) {
-			t.Errorf("a path of %d names has the aliases %q, want %q", names, got, want)
+		if !slices.Equal(got, []string{tc.want}) {
+			t.Errorf("after %q, a path of %d names has the aliases %q, want %q", tc.decl, tc.names, got, tc.want)
 		}
 	}
 }
@@ -345,10 +364,11 @@ func TestRustNameLimits(t *testing.T) {
 			aliases: []string{"a"},
 		},
 		{
+			// The name a can be the import that the lists hold.
 			name: "lists inside lists",
 			src: "use a::ok;\nfn f() { ok(); }\nuse " + strings.Repeat("{", parser.MaxSourceBytes/3) + "b" +
 				strings.Repeat("}", parser.MaxSourceBytes/3) + ";\n",
-			aliases: []string{"a"},
+			aliases: []string{goextract.UnknownAlias("identifier")},
 		},
 		{
 			name: "globs of many modules that declare one name",

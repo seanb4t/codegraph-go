@@ -78,8 +78,11 @@ type scope struct {
 	// imported maps a local name to its leaves. A `self` in a list comes
 	// first there, because it gives a module. Of the leaves that name skips
 	// for one reason, only the first is there.
+	// partial marks a module with a leaf that a limit left out (leavesOf). A
+	// name that such a module does not know can be the one of that leaf.
 	leaves   []useLeaf
 	imported map[string][]int
+	partial  bool
 	// globLeaves holds the leaves that are globs.
 	globLeaves []globLeaf
 	// places holds the place that a leaf gives in each namespace. open holds
@@ -266,7 +269,8 @@ func (s *scope) fits(size int) bool {
 
 // readUses reads the use declarations of s.
 func (s *scope) readUses(src []byte) {
-	s.leaves = useLeaves(s.node, src, s.fits)
+	leaves, complete := useLeaves(s.node, src, s.fits)
+	s.leaves, s.partial = leaves, !complete
 	s.imported, s.places = make(map[string][]int), make(map[leafKey]kept)
 	s.open, s.reading = make(map[nameKey]bool), make(map[leafKey]bool)
 	for _, self := range []bool{true, false} {
@@ -498,7 +502,8 @@ func (s *scope) pathTo(path string, names []string) place {
 // and then an import. inUse marks the first name of a use path of s. A
 // `use a` or a `use a::a` gives no such name, because a path that starts
 // with a means the module or the crate there. An import whose path leads
-// back to the name gives nothing.
+// back to the name gives nothing. In a partial scope, a name that nothing
+// gives has a blockedPlace.
 func (s *scope) name(name string, ns namespace, inUse bool) place {
 	switch {
 	case ns == valueNames:
@@ -530,6 +535,9 @@ func (s *scope) name(name string, ns namespace, inUse bool) place {
 			continue
 		}
 		return s.leafPlace(i, ns)
+	}
+	if s.partial {
+		return place{kind: blockedPlace}
 	}
 	return place{}
 }

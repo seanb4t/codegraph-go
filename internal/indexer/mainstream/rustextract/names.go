@@ -31,29 +31,32 @@ type useLeaf struct {
 }
 
 // useLeaves returns the leaves of the use declarations among the children
-// of root, in source order.
-func useLeaves(root *tree_sitter.Node, src []byte, fits func(size int) bool) []useLeaf {
-	var out []useLeaf
+// of root, in source order. complete is false when a limit left one out
+// (leavesOf).
+func useLeaves(root *tree_sitter.Node, src []byte, fits func(size int) bool) (out []useLeaf, complete bool) {
+	complete = true
 	for i := uint(0); i < root.NamedChildCount(); i++ {
 		decl := root.NamedChild(i)
 		if decl.Kind() == "use_declaration" {
-			out = append(out, leavesOf(decl, src, fits)...)
+			leaves, all := leavesOf(decl, src, fits)
+			out = append(out, leaves...)
+			complete = complete && all
 		}
 	}
-	return out
+	return out, complete
 }
 
 // leavesOf returns the leaves of one use declaration, which can hold
 // lists inside lists. It leaves out what is inside more than maxPathNames
 // lists, and each path whose size fits refuses: each path in a list repeats
-// the path before the list.
-func leavesOf(decl *tree_sitter.Node, src []byte, fits func(size int) bool) []useLeaf {
+// the path before the list. complete is false when it left one out.
+func leavesOf(decl *tree_sitter.Node, src []byte, fits func(size int) bool) (out []useLeaf, complete bool) {
 	arg := decl.ChildByFieldName("argument")
 	if arg == nil {
-		return nil
+		return nil, true
 	}
+	complete = true
 	pos := decl.StartPosition()
-	var out []useLeaf
 	add := func(l useLeaf) {
 		if l.written == "" {
 			return
@@ -65,6 +68,7 @@ func leavesOf(decl *tree_sitter.Node, src []byte, fits func(size int) bool) []us
 	var walk func(written string, prefix []string, n *tree_sitter.Node, lists int)
 	walk = func(written string, prefix []string, n *tree_sitter.Node, lists int) {
 		if lists > maxPathNames {
+			complete = false
 			return
 		}
 		// under returns the path of c below the lists around it, or the zero
@@ -72,6 +76,7 @@ func leavesOf(decl *tree_sitter.Node, src []byte, fits func(size int) bool) []us
 		under := func(c *tree_sitter.Node) useLeaf {
 			text := c.Utf8Text(src)
 			if !fits(len(written) + len(text)) {
+				complete = false
 				return useLeaf{}
 			}
 			l := useLeaf{written: joinRustPath(written, text)}
@@ -126,7 +131,7 @@ func leavesOf(decl *tree_sitter.Node, src []byte, fits func(size int) bool) []us
 		}
 	}
 	walk("", nil, arg, 0)
-	return out
+	return out, complete
 }
 
 // joinRustPath joins two parts of a path. The prefix "::" starts a path at
@@ -213,6 +218,9 @@ type bodyNames struct {
 	// parameters of the body. They hide a name of the module in both
 	// namespaces.
 	items map[string]bool
+	// partial marks a body with an import that leavesOf left out. Each name
+	// can be the one of that import, so each name counts as an item.
+	partial bool
 }
 
 // newBodyNames returns an empty set of names whose lookups fall back to
@@ -231,10 +239,11 @@ func (b *bodyNames) hasValue(name string) bool {
 	return false
 }
 
-// hasItem reports whether name is one of the items of b or of a parent.
+// hasItem reports whether name is, or can be, one of the items of b or of a
+// parent.
 func (b *bodyNames) hasItem(name string) bool {
 	for ; b != nil; b = b.parent {
-		if b.items[name] {
+		if b.partial || b.items[name] {
 			return true
 		}
 	}
@@ -250,10 +259,14 @@ func (b *bodyNames) addTypeParameters(decl *tree_sitter.Node, src []byte) {
 
 // add adds the names that the code at root and below it gives. The
 // parameters of a function count, and so do the names of nested functions
-// and closures. The name of a function item that is root itself does not.
+// and closures. The name of a function item that is root itself does not,
+// and neither do the type parameters of a declaration: they are names of
+// that declaration alone (addTypeParameters).
 func (b *bodyNames) add(root *tree_sitter.Node, src []byte) {
 	walkDescendants(root, func(n *tree_sitter.Node) bool {
 		switch n.Kind() {
+		case "type_parameters":
+			return n.Id() == root.Id()
 		case "parameter", "let_declaration", "let_condition", "for_expression":
 			bindPattern(n.ChildByFieldName("pattern"), src, b.values)
 		case "match_pattern":
@@ -285,7 +298,9 @@ func (b *bodyNames) add(root *tree_sitter.Node, src []byte) {
 			}
 		case "use_declaration":
 			left := maxPathText
-			for _, l := range leavesOf(n, src, func(size int) bool { left -= size; return left >= 0 }) {
+			leaves, complete := leavesOf(n, src, func(size int) bool { left -= size; return left >= 0 })
+			b.partial = b.partial || !complete
+			for _, l := range leaves {
 				if l.local != "" {
 					b.items[l.local] = true
 				}

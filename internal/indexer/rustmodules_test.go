@@ -413,6 +413,12 @@ func TestRustGlobOrder(t *testing.T) {
 			"src/regs.rs": "pub struct R;\nimpl R { pub fn go(&self) {} }\n",
 			"src/lib.rs":  "mod regs;\nuse crate::regs::*;\nstruct H<R> { r: R }\nimpl<R> H<R> { fn m(&self, r: &R) { r.go(); self.r.go(); } }\nfn f<R>(r: &R) { r.go(); }\nfn ok(r: &R) { r.go(); }\n",
 		}), map[string][]string{"src/lib.rs:ok": {"src/regs.rs:R.go"}}},
+		{"a type parameter of a nested function, impl block and trait", inOneFile("struct R;\nimpl R { fn go(&self) {} }\n" +
+			"fn a(r: &R) { fn n<R>(r: &R) { r.go(); } r.go(); }\n" +
+			"fn b() { fn n<R>(r: &R) { r.go(); } }\n" +
+			"fn c() { struct S; impl<R> Of<R> for S { fn n(r: &R) { r.go(); } } trait Of<R> { fn n(r: &R) { r.go(); } } }\n" +
+			"fn d() { struct S; impl S { fn n(r: &R) { r.go(); } } }\n"),
+			map[string][]string{"src/lib.rs:a": {"src/lib.rs:R.go"}, "src/lib.rs:d": {"src/lib.rs:R.go"}}},
 		{"a type argument of the crate glob", inLib(map[string]string{
 			"src/util.rs": utilHelper,
 			"src/lib.rs": "mod util;\nuse crate::util::*;\nstruct Line;\nimpl Line { fn width(&self) {} }\nstruct Wrap<T> { inner: Line, t: T }\nimpl<T> Wrap<T> { fn go(&self) {} }\n" +

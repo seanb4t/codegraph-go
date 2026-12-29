@@ -459,6 +459,7 @@ func (ex *extractor) buildFuncNode(kind, id, name, qualifiedName string, decl *t
 // whose node has the id fromID.
 func (ex *extractor) collectBody(fromID string, decl, body *tree_sitter.Node) {
 	ex.body = newBodyNames(ex.implParams)
+	ex.body.addTypeParameters(decl, ex.src)
 	ex.body.add(decl, ex.src)
 	ex.env = ex.bodyEnv(decl)
 	ex.readCalls(fromID, body)
@@ -468,17 +469,46 @@ func (ex *extractor) collectBody(fromID string, decl, body *tree_sitter.Node) {
 // readCalls records the calls below body and in each function nested in
 // it. A nested function has no node, so its calls have the caller fromID
 // too. It sees no variable of the code around it, and it leaves its own
-// environment in ex.env.
+// environment in ex.env. Its type parameters, and those of an impl block or
+// a trait around it, are names of the nested function alone.
 func (ex *extractor) readCalls(fromID string, body *tree_sitter.Node) {
+	around := ex.body
+	defer func() { ex.body = around }()
+	// blocks holds the names of each impl block and trait, which all of its
+	// functions share.
+	blocks := make(map[uintptr]*bodyNames)
 	nested := ex.collectCalls(fromID, body)
 	for len(nested) > 0 {
 		inner := nested[0]
 		nested = nested[1:]
 		if b := inner.ChildByFieldName("body"); b != nil {
+			outer := around
+			if block := blockOf(inner); block != nil {
+				if blocks[block.Id()] == nil {
+					blocks[block.Id()] = newBodyNames(around)
+					blocks[block.Id()].addTypeParameters(block, ex.src)
+				}
+				outer = blocks[block.Id()]
+			}
+			ex.body = newBodyNames(outer)
+			ex.body.addTypeParameters(inner, ex.src)
 			ex.env = ex.bodyEnv(inner)
 			nested = append(nested, ex.collectCalls(fromID, b)...)
 		}
 	}
+}
+
+// blockOf returns the impl block or the trait that declares the function
+// item fn, or nil.
+func blockOf(fn *tree_sitter.Node) *tree_sitter.Node {
+	list := fn.Parent()
+	if list == nil || list.Kind() != "declaration_list" {
+		return nil
+	}
+	if block := list.Parent(); block != nil && (block.Kind() == "impl_item" || block.Kind() == "trait_item") {
+		return block
+	}
+	return nil
 }
 
 // collectCalls records the calls in body, also those in the arguments of
@@ -598,8 +628,9 @@ func (ex *extractor) pathCallee(path *tree_sitter.Node, name string) (pkgAlias, 
 		}
 		return "", "Self", name
 	}
+	// The path of the call is names and then name.
 	names := pathNames(path, ex.src)
-	if len(names) == 0 || ex.body.hasItem(names[0]) {
+	if len(names) == 0 || len(names) >= maxPathNames || ex.body.hasItem(names[0]) {
 		return goextract.UnknownAlias(path.Kind()), "", name
 	}
 	p := ex.scope.find(names, typeNames, false)

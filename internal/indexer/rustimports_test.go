@@ -2,6 +2,7 @@ package indexer
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
@@ -392,6 +393,8 @@ func TestRustImportsNotFollowed(t *testing.T) {
 			"crates/core/src/other.rs":  "fn other() { printer::trim(); }\n",
 		}
 	}
+	// deep is an import that is inside more lists than the extractor reads.
+	deep := "use " + strings.Repeat("{", 129) + "outside as printer" + strings.Repeat("}", 129) + ";"
 	coreOther := map[string][]string{"crates/core/src/other.rs:other": {"crates/printer/src/lib.rs:trim"}}
 	utilOther := map[string][]string{"src/lib.rs:other": {"src/util.rs:helper"}}
 	runRustCases(t, goextract.RefKindCalls, []rustCase{
@@ -423,6 +426,8 @@ func TestRustImportsNotFollowed(t *testing.T) {
 			"crates/core/src/other.rs:other": {"crates/printer/src/lib.rs:trim"},
 		}},
 		{"a crate of a function body with the name of a crate", core("fn run() { extern crate outside as printer; printer::trim(); }\n"), coreOther},
+		{"an import inside too many lists with the name of a crate", core(deep + "\nfn run() { printer::trim(); }\n"), coreOther},
+		{"a body import inside too many lists with the name of a crate", core("fn run() { " + deep + " printer::trim(); }\n"), coreOther},
 		{"a method of a type outside the repository", inLib(map[string]string{
 			"src/lib.rs": "pub struct Error;\nimpl Error { pub fn kind(&self) {} }\nfn kind() {}\ntrait Report { fn report(&self); }\nimpl Report for std::io::Error { fn report(&self) { self.kind(); } }\nfn other(e: &Error) { e.kind(); e.report(); }\n",
 		}), map[string][]string{"src/lib.rs:other": {"src/lib.rs:Error.kind"}}},
