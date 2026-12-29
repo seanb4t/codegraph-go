@@ -10,11 +10,15 @@ import (
 	"strings"
 	"testing"
 
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/testing/protocmp"
 	"pgregory.net/rapid"
 
+	gocmp "github.com/google/go-cmp/cmp"
 	"github.com/seanb4t/codegraph-go/internal/graphstore"
 	"github.com/seanb4t/codegraph-go/internal/indexer/goextract"
 	"github.com/seanb4t/codegraph-go/internal/indexer/invariant"
+	"github.com/seanb4t/codegraph-go/internal/schema"
 )
 
 // propDecl is one declaration in the model of TestSyncEqualsFreshIndex.
@@ -59,6 +63,53 @@ type propModel struct {
 	// rust maps each Rust file to its declarations, each from
 	// propRustDecls.
 	rust map[string][]string
+	// builds is the part whose edges depend on the build of each file.
+	builds propBuilds
+	// constraint and system hold, by the path of a Go file of any part,
+	// the expression of its //go:build line and the system in its name.
+	constraint, system map[string]string
+}
+
+// propBuilds is one Go package with two copies of a type, of a function and
+// of a variable.
+type propBuilds struct {
+	// Gone holds the files that the tree does not have.
+	Gone map[string]bool
+	// More adds a call to the function that uses the copies.
+	More bool
+}
+
+// propBuildsDir is the directory of the part propBuilds.
+const propBuildsDir = "builds/"
+
+// propBuildsFiles are the files of the part propBuilds: two copies, the
+// structs that they embed, a method in another file than its type, an
+// interface, a method that overrides a promoted one, and calls through a
+// variable with a function value and on a returned value.
+var propBuildsFiles = map[string]string{
+	"one.go":    "type Conn struct{ BaseA }\n\nfunc Open() {}\n\nvar Dial = Open\n",
+	"two.go":    "type Conn struct{ BaseB }\n\nfunc Open() {}\n\nvar Dial = Open\n",
+	"base.go":   "type BaseA struct{}\n\nfunc (BaseA) Ping() {}\n\ntype BaseB struct{}\n\nfunc (BaseB) Ping() {}\n",
+	"close.go":  "func (Conn) Close() {}\n",
+	"closer.go": "type Closer interface{ Close() }\n",
+	"wrap.go":   "type Wrap struct{ Conn }\n\nfunc (Wrap) Close() {}\n\nfunc (Wrap) Ping() {}\n",
+	"mk.go":     "func mk() Conn { return Conn{} }\n",
+	"use.go":    "func use(c Conn) {\n\tOpen()\n\tDial()\n\tc.Close()\n\tmk().Ping()\n}\n",
+}
+
+// sources returns the content of the files of b by path.
+func (b propBuilds) sources() map[string]string {
+	out := make(map[string]string, len(propBuildsFiles))
+	for name, src := range propBuildsFiles {
+		if b.Gone[name] {
+			continue
+		}
+		if b.More && name == "use.go" {
+			src += "\nfunc more() { mk().Close() }\n"
+		}
+		out[propBuildsDir+name] = "package builds\n\n" + src
+	}
+	return out
 }
 
 // propRustDir is the directory of the Rust package prop_rs, whose manifest
@@ -164,11 +215,33 @@ func (r propReceiver) sources() map[string]string {
 	return out
 }
 
+// goSources returns the content of each Go file of the tree by the path
+// that its part gives it, without the constraint and the system.
+func (m *propModel) goSources() map[string]string {
+	out := m.recv.sources()
+	maps.Copy(out, m.builds.sources())
+	for _, p := range m.goPaths() {
+		out[p] = m.render(p)
+	}
+	return out
+}
+
 // sources returns the content of each file of the tree by path.
 func (m *propModel) sources() map[string]string {
-	out := m.recv.sources()
+	out := make(map[string]string)
+	for p, src := range m.goSources() {
+		if x := m.constraint[p]; x != "" {
+			src = "//go:build " + x + "\n\n" + src
+		}
+		if system := m.system[p]; system != "" {
+			p = strings.TrimSuffix(p, ".go") + "_" + system + ".go"
+		}
+		out[p] = src
+	}
 	for p := range m.files {
-		out[p] = m.render(p)
+		if !strings.HasSuffix(p, ".go") {
+			out[p] = m.render(p)
+		}
 	}
 	out[propRustDir+"Cargo.toml"] = "[package]\nname = \"prop-rs\"\n"
 	for p, decls := range m.rust {
@@ -642,6 +715,39 @@ var propRustOps = []func(t *rapid.T, m *propModel) string{
 	},
 }
 
+// propBuildOps are the operations on the constraint of a Go file of any
+// part, and on the files of the part propBuilds. The first one, and no
+// other, changes the //go:build line of a file.
+var propBuildOps = []func(t *rapid.T, m *propModel) string{
+	func(t *rapid.T, m *propModel) string { // set the constraint of a file
+		p := rapid.SampledFrom(slices.Sorted(maps.Keys(m.goSources()))).Draw(t, "path")
+		x := rapid.SampledFrom([]string{"", "cgo", "!cgo", "slow", "!slow", "linux", "windows", "slow && !windows"}).Draw(t, "constraint")
+		if m.constraint[p] == x {
+			return ""
+		}
+		m.constraint[p] = x
+		return fmt.Sprintf("set the constraint of %s to %q", p, x)
+	},
+	func(t *rapid.T, m *propModel) string { // rename a file to a name with another system
+		p := rapid.SampledFrom(slices.Sorted(maps.Keys(m.goSources()))).Draw(t, "path")
+		system := rapid.SampledFrom([]string{"", "linux", "darwin", "windows"}).Draw(t, "system")
+		if m.system[p] == system {
+			return ""
+		}
+		m.system[p] = system
+		return fmt.Sprintf("set the system in the name of %s to %q", p, system)
+	},
+	func(t *rapid.T, m *propModel) string { // delete a file, or add it again
+		name := rapid.SampledFrom(slices.Sorted(maps.Keys(propBuildsFiles))).Draw(t, "name")
+		m.builds.Gone[name] = !m.builds.Gone[name]
+		return fmt.Sprintf("set %s%s is gone to %v", propBuildsDir, name, m.builds.Gone[name])
+	},
+	func(t *rapid.T, m *propModel) string { // add or remove a function that uses the copies
+		m.builds.More = !m.builds.More
+		return fmt.Sprintf("set more calls in %suse.go to %v", propBuildsDir, m.builds.More)
+	},
+}
+
 // goPaths returns the model's Go files.
 func (m *propModel) goPaths() []string {
 	var out []string
@@ -765,7 +871,10 @@ func newPropRun(t *rapid.T, base string) (dir, root string, m *propModel) {
 			"a.go": {{Name: "alpha"}},
 			"x.ts": {{Name: "alpha"}},
 		},
-		recv: propReceiver{Field: "Set", Embeds: true, Roots: true, Var: true},
+		recv:       propReceiver{Field: "Set", Embeds: true, Roots: true, Var: true},
+		builds:     propBuilds{Gone: map[string]bool{}},
+		constraint: map[string]string{propBuildsDir + "one.go": "cgo", propBuildsDir + "two.go": "!cgo"},
+		system:     map[string]string{},
 		rust: map[string][]string{
 			"src/lib.rs": {"use crate::a::alpha;", "use crate::a::Line;", "fn bare() { alpha(); }", "fn typed() { Line::run(); }"},
 			"src/a.rs":   {"pub fn alpha() {}", "pub struct Line;", "impl Line { pub fn run(&self) {} }"},
@@ -842,16 +951,25 @@ func callsAcrossRustFiles(t *rapid.T, r graphstore.Reader) bool {
 // TestSyncEqualsFreshIndex runs Sync after each step of a generated
 // sequence of file and declaration edits, checks the invariants after each
 // sync, and then checks that the store equals a fresh index of the final
-// tree. A third of the runs draw only the operations of the receiver part,
-// and a third only those of the Rust files. At least one run must edit a
-// declaration of the receiver part and end with a call edge through a
-// field, and at least one must edit the Rust files and end with a call
-// edge between two of them, so the property reaches the receivers that a
-// declaration types and the imports of Rust.
+// tree. Three quarters of the runs draw only the operations of one part:
+// the receiver part, the Rust files or the build constraints. At least one
+// run must edit a declaration of the receiver part and end with a call edge
+// through a field, and at least one must edit the Rust files and end with a
+// call edge between two of them, so the property reaches the receivers that
+// a declaration types and the imports of Rust. In at least one run an edit
+// of a constraint must change an edge, and in at least one a sync must
+// leave a tree with constraints without a rebuild, so the property reaches
+// both the rebuild for a constraint and the sync beside one.
 func TestSyncEqualsFreshIndex(t *testing.T) {
 	base := t.TempDir()
-	throughField, acrossRust := 0, 0
+	throughField, acrossRust, constraintMoved, noRebuild := 0, 0, 0, 0
 	defer func() {
+		if !t.Failed() && constraintMoved == 0 {
+			t.Errorf("no edit of a constraint changed an edge")
+		}
+		if !t.Failed() && noRebuild == 0 {
+			t.Errorf("each sync of a tree with constraints rebuilt the store")
+		}
 		if !t.Failed() && acrossRust == 0 {
 			t.Errorf("no run edited the Rust files and ended with a call edge between two of them")
 		}
@@ -886,30 +1004,45 @@ func TestSyncEqualsFreshIndex(t *testing.T) {
 		}
 		checkStore(t, storeDir, len(m.files))
 
-		ops := slices.Concat(propOps, propRecvOps, propRustOps)
-		firstRecvOp, firstRustOp := len(propOps), len(propOps)+len(propRecvOps)
-		switch rapid.SampledFrom([]string{"all", "receiver", "rust"}).Draw(t, "edits") {
+		ops := slices.Concat(propOps, propRecvOps, propRustOps, propBuildOps)
+		firstRecvOp := len(propOps)
+		firstRustOp := firstRecvOp + len(propRecvOps)
+		firstBuildOp := firstRustOp + len(propRustOps)
+		firstOp, lastOp := 0, len(ops)-1
+		switch rapid.SampledFrom([]string{"all", "receiver", "rust", "builds"}).Draw(t, "edits") {
 		case "receiver":
-			ops, firstRecvOp, firstRustOp = propRecvOps, 0, len(propRecvOps)
+			firstOp, lastOp = firstRecvOp, firstRustOp-1
 		case "rust":
-			ops, firstRecvOp, firstRustOp = propRustOps, 0, 0
+			firstOp, lastOp = firstRustOp, firstBuildOp-1
+		case "builds":
+			firstOp = firstBuildOp
 		}
-		recvEdited, rustEdited := false, false
+		recvEdited, rustEdited, moved, kept := false, false, false, false
 		steps := rapid.IntRange(1, 8).Draw(t, "steps")
 		for i := 0; i < steps; i++ {
-			op := rapid.IntRange(0, len(ops)-1).Draw(t, "op")
+			op := rapid.IntRange(firstOp, lastOp).Draw(t, "op")
 			desc := ops[op](t, m)
 			if desc == "" {
 				continue
 			}
 			recvEdited = recvEdited || op >= firstRecvOp && op < firstRustOp
-			rustEdited = rustEdited || op >= firstRustOp
+			rustEdited = rustEdited || op >= firstRustOp && op < firstBuildOp
 			t.Logf("step %d: %s", i+1, desc)
 			writeModel(t, root, m, written)
-			if _, err := Sync(root, storeDir, Options{Workers: workers}); err != nil {
+			var before map[string]bool
+			if op == firstBuildOp {
+				before = edgeKeys(t, storeDir)
+			}
+			stats, err := Sync(root, storeDir, Options{Workers: workers})
+			if err != nil {
 				t.Fatalf("Sync after %q: %v", desc, err)
 			}
 			checkStore(t, storeDir, len(m.files))
+			if op == firstBuildOp {
+				moved = moved || !maps.Equal(before, edgeKeys(t, storeDir))
+			}
+			constrained := slices.ContainsFunc(slices.Collect(maps.Values(m.constraint)), func(x string) bool { return x != "" })
+			kept = kept || constrained && stats.FilesReparsed > 0 && stats.FilesReparsed < stats.Files
 		}
 
 		if _, err := Run(root, freshDir, Options{Workers: workers}); err != nil {
@@ -922,6 +1055,13 @@ func TestSyncEqualsFreshIndex(t *testing.T) {
 		if err := invariant.Equal(synced, fresh); err != nil {
 			t.Fatalf("the synced store differs from a fresh index (first store: synced):\n%v", err)
 		}
+		requireEqualFiles(t, synced, fresh)
+		if moved {
+			constraintMoved++
+		}
+		if kept {
+			noRebuild++
+		}
 		if recvEdited && callsThroughField(t, fresh) {
 			throughField++
 		}
@@ -929,6 +1069,50 @@ func TestSyncEqualsFreshIndex(t *testing.T) {
 			acrossRust++
 		}
 	})
+}
+
+// requireEqualFiles fails when the file records of the synced store are not
+// those of the fresh one.
+func requireEqualFiles(t *rapid.T, synced, fresh graphstore.Reader) {
+	records := func(r graphstore.Reader) map[string]*schema.File {
+		it, err := r.IterateFiles()
+		if err != nil {
+			t.Fatalf("IterateFiles: %v", err)
+		}
+		defer it.Close()
+		out := make(map[string]*schema.File)
+		for it.Next() {
+			out[it.File().GetPath()] = proto.Clone(it.File()).(*schema.File)
+		}
+		if err := it.Err(); err != nil {
+			t.Fatalf("IterateFiles: %v", err)
+		}
+		return out
+	}
+	if diff := gocmp.Diff(records(fresh), records(synced), protocmp.Transform()); diff != "" {
+		t.Fatalf("the file records differ from those of a fresh index (-fresh +synced):\n%s", diff)
+	}
+}
+
+// edgeKeys returns the source, the kind and the target of each edge of the
+// store at storeDir.
+func edgeKeys(t *rapid.T, storeDir string) map[string]bool {
+	r, closeAll := openRapidSnapshot(t, storeDir)
+	defer closeAll()
+	it, err := r.IterateEdges("")
+	if err != nil {
+		t.Fatalf("IterateEdges: %v", err)
+	}
+	defer it.Close()
+	out := make(map[string]bool)
+	for it.Next() {
+		e := it.Edge()
+		out[e.Source+" "+e.Kind+" "+e.Target] = true
+	}
+	if err := it.Err(); err != nil {
+		t.Fatalf("IterateEdges: %v", err)
+	}
+	return out
 }
 
 func openRapidSnapshot(t *rapid.T, storeDir string) (graphstore.Reader, func()) {
