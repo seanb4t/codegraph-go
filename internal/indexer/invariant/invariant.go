@@ -6,6 +6,8 @@ package invariant
 import (
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"sort"
 	"strings"
 
@@ -13,6 +15,7 @@ import (
 
 	"github.com/seanb4t/codegraph-go/internal/graphstore"
 	"github.com/seanb4t/codegraph-go/internal/indexer/goextract"
+	"github.com/seanb4t/codegraph-go/internal/indexer/resolve"
 	"github.com/seanb4t/codegraph-go/internal/schema"
 )
 
@@ -58,6 +61,9 @@ var nestingParentKinds = map[string]bool{
 //   - Each contains edge between a type and a member of the same file, in
 //     a language where that edge stands for lexical nesting, has the
 //     member's line range inside the type's line range.
+//   - The file index of each stored file names the nodes with the path of
+//     that file and the edges that such a node owns (resolve.EdgeOwnerID),
+//     and nothing else.
 func Check(r graphstore.Reader) (Counts, error) {
 	var c Counts
 	var errs []error
@@ -94,6 +100,12 @@ func Check(r graphstore.Reader) (Counts, error) {
 		}
 	}
 
+	indexErrs, err := checkFileIndex(r, nodes, edges)
+	if err != nil {
+		return c, err
+	}
+	errs = append(errs, indexErrs...)
+
 	meta, err := r.GetMeta()
 	if err != nil {
 		return c, fmt.Errorf("invariant: read meta: %w", err)
@@ -105,6 +117,69 @@ func Check(r graphstore.Reader) (Counts, error) {
 		errs = append(errs, fmt.Errorf("Meta.EdgeCount = %d, the store holds %d edges", meta.GetEdgeCount(), c.Edges))
 	}
 	return c, errors.Join(errs...)
+}
+
+// checkFileIndex compares the file index of each stored file with the
+// nodes and edges that belong to the file, and returns one error for each
+// entry that is missing or that names no such record. A stale entry is not
+// harmless: a sync deletes and counts what the index of a changed file
+// names.
+func checkFileIndex(r graphstore.Reader, nodes map[string]*schema.Node, edges []*schema.Edge) ([]error, error) {
+	want := make(map[string]map[graphstore.FileIndexEntry]bool)
+	fit, err := r.IterateFiles()
+	if err != nil {
+		return nil, fmt.Errorf("invariant: iterate files: %w", err)
+	}
+	for fit.Next() {
+		want[fit.File().GetPath()] = make(map[graphstore.FileIndexEntry]bool)
+	}
+	err = fit.Err()
+	fit.Close()
+	if err != nil {
+		return nil, fmt.Errorf("invariant: iterate files: %w", err)
+	}
+	for id, n := range nodes {
+		if owned, ok := want[n.FilePath]; ok {
+			owned[graphstore.FileIndexEntry{IsNode: true, NodeID: id}] = true
+		}
+	}
+	for _, e := range edges {
+		if owned, ok := want[nodes[resolve.EdgeOwnerID(e)].GetFilePath()]; ok {
+			owned[graphstore.FileIndexEntry{Source: e.Source, Kind: e.Kind, Target: e.Target}] = true
+		}
+	}
+
+	var errs []error
+	for _, path := range slices.Sorted(maps.Keys(want)) {
+		owned := want[path]
+		it, err := r.IterateFileIndex(path)
+		if err != nil {
+			return nil, fmt.Errorf("invariant: iterate the file index of %s: %w", path, err)
+		}
+		for it.Next() {
+			e := it.Entry()
+			if !owned[e] {
+				errs = append(errs, fmt.Errorf("the file index of %s names %s, which the file does not own", path, entryName(e)))
+			}
+			delete(owned, e)
+		}
+		err = it.Err()
+		it.Close()
+		if err != nil {
+			return nil, fmt.Errorf("invariant: iterate the file index of %s: %w", path, err)
+		}
+		for e := range owned {
+			errs = append(errs, fmt.Errorf("the file index of %s does not name %s", path, entryName(e)))
+		}
+	}
+	return errs, nil
+}
+
+func entryName(e graphstore.FileIndexEntry) string {
+	if e.IsNode {
+		return "node " + e.NodeID
+	}
+	return "edge " + e.Source + " -" + e.Kind + "-> " + e.Target
 }
 
 // isNesting reports whether e is a contains edge that stands for lexical

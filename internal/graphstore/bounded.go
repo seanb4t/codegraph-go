@@ -194,6 +194,10 @@ func (w *boundedWriter) DeleteFileIndexEdge(ownerPath, source, kind, target stri
 	return w.add(func() error { return w.inner.DeleteFileIndexEdge(ownerPath, source, kind, target) })
 }
 
+func (w *boundedWriter) DeleteFileIndexNode(ownerPath, id string) error {
+	return w.add(func() error { return w.inner.DeleteFileIndexNode(ownerPath, id) })
+}
+
 func (w *boundedWriter) DeleteFileSubgraph(path string) error {
 	return w.add(func() error { return w.inner.DeleteFileSubgraph(path) })
 }
