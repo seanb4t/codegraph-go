@@ -104,16 +104,17 @@ The type of a receiver, a field, a parameter or an `impl` block goes through the
 
 ### D7: The sync
 
-A sync parses a waiting file again when a name that it waits on can have another answer. Today that is a new declaration, or one that other files can now see. Four rules change for Rust:
+A sync parses a waiting file again when a name that it waits on can have another answer. Today that is a new declaration, or one that other files can now see. Three rules change for Rust:
 
 - The module key of a new declaration comes from D2.
 - A change of the visibility in either direction counts. A declaration that loses its `pub` can end a clash.
 - A declaration that goes away wakes each Rust file that waits on its name, in any module, private or not. It can end a clash too, and the file has no edge to it that shows the need.
-- A new method wakes each Rust file that waits on its name, in any module. The caller waits on the module of the type, or on no module when a glob gives the type. The method can be in an `impl` block of another module.
 
-The third and the fourth rule compare the name only and not the module. For the third rule, the key of a deleted file is not known in a sync, because discovery no longer finds the file. A file that is parsed again for nothing gives the same result, so the cost is time only.
+The third rule compares the name only and not the module. The key of a deleted file is not known in a sync, because discovery no longer finds the file. A file that is parsed again for nothing gives the same result, so the cost is time only.
 
-A prototype step test went through all 600 steps between 25 states of two glob modules, with callers outside and inside one of them. After each step it compared the store with a new index. With the rules, no step differs. Without the third rule, 12 differ. Two weaker forms failed: one compared the module too, and one ignored private declarations. The random sync test passes with and without the rule, so it does not prove the rule. The fourth rule came from the plan review: without it, the scenario "A method arrives in another module than its type" loses its call edge. With it, the 600 steps still give equal stores.
+A prototype step test went through all 600 steps between 25 states of two glob modules, with callers outside and inside one of them. After each step it compared the store with a new index. With the rules, no step differs. Without the third rule, 12 differ. Two weaker forms failed: one compared the module too, and one ignored private declarations. The random sync test passes with and without the rule, so it does not prove the rule.
+
+A new method can be in an `impl` block of another module than its type, and the caller waits on the module of the type. No rule of its own is needed. `methodDependents` finds the callers through the type, because the type and each `impl` block that gives it methods are in one file, and it uses the module keys of D2. A second step test took 660 steps between 30 states of a type and its `impl` blocks, with callers that reach the type through a glob, a named import, a path, a field and a return value. No step differs from a new index. Without `methodDependents`, 138 differ.
 
 ### D8: The order of the work in one lookup
 

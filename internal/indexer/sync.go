@@ -1342,9 +1342,9 @@ func goneRustNames(r0 graphstore.Reader, gone map[string]struct{}, results []goe
 // or exports, the declarations of a JavaScript file that loses its last
 // export, and under resolve.IncludeModule the path of each C or C++ file
 // it adds. A Rust declaration counts when its visibility changes in either
-// direction: without it, a glob name can have one declaration. A new Rust
-// method is there under anyRustModule too, because its impl block can be in
-// another module than its type, which is the module that a call waits on.
+// direction: without it, a glob name can have one declaration. A call of a
+// new method that is in another module than its type is the work of
+// methodDependents.
 func newNames(r0 graphstore.Reader, results []goextract.FileResult) (map[unresolvedKey]struct{}, error) {
 	names := make(map[unresolvedKey]struct{})
 	for _, r := range results {
@@ -1381,9 +1381,6 @@ func newNames(r0 graphstore.Reader, results []goextract.FileResult) (map[unresol
 				continue
 			}
 			names[unresolvedKey{moduleKey: symbols.ModuleKeyOf(r.ImportPath, en.Node), name: en.Node.Name}] = struct{}{}
-			if r.Language == "rust" && en.Node.Kind == goextract.KindMethod {
-				names[unresolvedKey{moduleKey: anyRustModule, name: en.Node.Name}] = struct{}{}
-			}
 		}
 	}
 	return names, nil

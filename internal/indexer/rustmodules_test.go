@@ -232,21 +232,28 @@ func TestRustInlineModuleNames(t *testing.T) {
 		}
 	})
 
-	t.Run("one function name in two inline modules", func(t *testing.T) {
-		g := indexTree(t, inOneFile("mod first { fn make() {} fn go() { make(); } }\nmod second { fn make() {} fn go() { make(); } }\n"))
-		want := map[string][]string{
-			"src/lib.rs:first::go":  {"src/lib.rs:first::make"},
-			"src/lib.rs:second::go": {"src/lib.rs:second::make"},
-		}
-		if diff := gocmp.Diff(want, edgesByName(g, goextract.RefKindCalls)); diff != "" {
-			t.Errorf("calls edges (-want +got):\n%s", diff)
-		}
-		for _, n := range g.nodes {
-			if n.Kind == goextract.KindOverloadSet {
-				t.Errorf("the graph has a set node for %s", n.QualifiedName)
+	// Two functions with one signature get no set in Rust, in one module
+	// either, so the second tree gives the functions different parameters.
+	for _, tc := range []struct{ name, second string }{
+		{"one function name in two inline modules", "mod second { fn make() {} fn go() { make(); } }\n"},
+		{"one function name with other parameters in two inline modules", "mod second { fn make(n: u8) {} fn go() { make(1); } }\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g := indexTree(t, inOneFile("mod first { fn make() {} fn go() { make(); } }\n"+tc.second))
+			want := map[string][]string{
+				"src/lib.rs:first::go":  {"src/lib.rs:first::make"},
+				"src/lib.rs:second::go": {"src/lib.rs:second::make"},
 			}
-		}
-	})
+			if diff := gocmp.Diff(want, edgesByName(g, goextract.RefKindCalls)); diff != "" {
+				t.Errorf("calls edges (-want +got):\n%s", diff)
+			}
+			for _, n := range g.nodes {
+				if n.Kind == goextract.KindOverloadSet {
+					t.Errorf("the graph has a set node for %s", n.QualifiedName)
+				}
+			}
+		})
+	}
 }
 
 // TestRustInlineModuleMacros checks a call in the arguments of a macro that
@@ -413,10 +420,6 @@ func TestRustGlobOrder(t *testing.T) {
 		}), map[string][]string{run: {"src/lib.rs:Line.width", "src/lib.rs:Wrap.go", helper}}},
 		{"a path through an import that a glob starts with, and then the glob", inOneFile("mod a { pub mod b { pub fn f() {} pub fn g() {} } }\nmod tests { use super::*; use a::b; use b::*; fn t() { b::f(); g(); } }\n"),
 			map[string][]string{"src/lib.rs:tests::t": {"src/lib.rs:a::b::f", "src/lib.rs:a::b::g"}}},
-		{"two conditional copies of one function", inLib(map[string]string{
-			"src/util.rs": "#[cfg(unix)]\npub fn helper() {}\n#[cfg(windows)]\npub fn helper() {}\n",
-			"src/lib.rs":  "use crate::util::*;\nfn run() { helper(); }\n",
-		}), map[string][]string{run: {helper}}},
 		{"one declaration through two globs", inLib(map[string]string{
 			"src/util.rs": utilHelper,
 			"src/lib.rs":  "use crate::util::helper;\nmod tests { use super::*; use crate::util::*; fn t() { helper(); } }\n",
@@ -450,5 +453,23 @@ func TestRustGlobOrder(t *testing.T) {
 			"src/pre.rs":  "pub use crate::util::helper;\npub fn g() {}\n",
 			"src/lib.rs":  "use crate::pre::*;\nfn run() { helper(); }\nfn ok() { g(); }\n",
 		}), map[string][]string{"src/lib.rs:ok": {"src/pre.rs:g"}}},
+	})
+
+	// The two copies have one name, so this case compares lines.
+	t.Run("two conditional copies of one function", func(t *testing.T) {
+		g := indexTree(t, inLib(map[string]string{
+			"src/util.rs": "#[cfg(unix)]\npub fn helper() {}\n#[cfg(windows)]\npub fn helper() {}\n",
+			"src/lib.rs":  "use crate::util::*;\nfn run() { helper(); }\n",
+		}))
+		byID := g.byID()
+		var got []string
+		for _, e := range g.edges {
+			if e.Kind == goextract.RefKindCalls {
+				got = append(got, fmt.Sprintf("%s -> %s:%d", byID[e.Source].GetName(), byID[e.Target].GetFilePath(), byID[e.Target].GetStartLine()))
+			}
+		}
+		if want := []string{"run -> src/util.rs:2"}; !slices.Equal(got, want) {
+			t.Errorf("calls %q, want %q", got, want)
+		}
 	})
 }

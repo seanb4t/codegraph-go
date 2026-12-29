@@ -100,9 +100,9 @@ func TestKindLabelRows(t *testing.T) {
 	})
 }
 
-// TestNodeFileOutsideModules checks that `node <name> --file` shows the
-// declaration outside every inline module. The ids have no known order, so
-// the tree has eight pairs.
+// TestNodeFileOutsideModules checks that `node <name> --file` shows one
+// definition, the one outside every inline module. The ids have no known
+// order, so the tree has eight pairs.
 func TestNodeFileOutsideModules(t *testing.T) {
 	var top, tests strings.Builder
 	for i := range 8 {
@@ -112,8 +112,9 @@ func TestNodeFileOutsideModules(t *testing.T) {
 	dir := initTree(t, map[string]string{"src/lib.rs": top.String() + "mod tests {\n" + tests.String() + "}\n"})
 	for i := range 8 {
 		out, _, err := execCmd("node", fmt.Sprintf("f%d", i), "--file", "src/lib.rs", "-p", dir)
-		if want := fmt.Sprintf("**Location:** src/lib.rs:%d\n", i+1); err != nil || !strings.Contains(out, want) {
-			t.Errorf("node f%d: %v\n%s\nwant it to hold %q", i, err, out, want)
+		want := fmt.Sprintf("**f%d** (function)\n\n**Location:** src/lib.rs:%d\n", i, i+1)
+		if err != nil || !strings.HasPrefix(out, want) || strings.Count(out, "**Location:**") != 1 {
+			t.Errorf("node f%d: %v\n%s\nwant one definition that starts with %q", i, err, out, want)
 		}
 	}
 }

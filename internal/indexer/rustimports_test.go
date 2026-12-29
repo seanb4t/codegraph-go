@@ -417,6 +417,7 @@ func TestRustImportsNotFollowed(t *testing.T) {
 			"crates/core/src/main.rs:run":    {"crates/core/src/main.rs:printer::trim"},
 			"crates/core/src/other.rs:other": {"crates/printer/src/lib.rs:trim"},
 		}},
+		{"an inline module with the name of a crate, without the function", core("mod printer { pub fn other() {} }\nfn run() { printer::trim(); }\n"), coreOther},
 		{"a module of an inline module with the name of a crate", core("mod inner { pub mod printer { pub fn trim() {} } }\nuse inner::printer;\nfn run() { printer::trim(); }\n"), map[string][]string{
 			"crates/core/src/main.rs:run":    {"crates/core/src/main.rs:inner::printer::trim"},
 			"crates/core/src/other.rs:other": {"crates/printer/src/lib.rs:trim"},
