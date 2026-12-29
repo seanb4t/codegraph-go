@@ -270,7 +270,7 @@ func (b *Builder) addSymbols(decl Declarations) {
 		if !Reachable(n, fileExports) {
 			continue
 		}
-		b.Add(decl.ImportPath, n)
+		b.Add(ModuleKeyOf(decl.ImportPath, n), n)
 	}
 	for _, e := range decl.Contains {
 		if !inFile[e.Source] || !inFile[e.Target] {

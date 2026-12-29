@@ -35,6 +35,12 @@ func writeJSONLine(cmd *cobra.Command, data []byte) error {
 	return err
 }
 
+// locationRow is the plain row of l that search, callers, callees, impact
+// and affected print. The styled rows of present strip back to it.
+func locationRow(l query.Location) string {
+	return fmt.Sprintf("%s (%s) %s:%d", l.Name, query.KindLabel(l.Kind, l.Module), l.FilePath, l.StartLine)
+}
+
 // renderFullLine renders the D-01 second line for a --full hit: four-space
 // indent, QualifiedName, then (if Signature is non-empty) two spaces and
 // Signature. Line 1 (the default search line, byte-identical) is rendered
@@ -116,7 +122,7 @@ func newSearchCmd() *cobra.Command {
 				// in the exact same position as the default branch below (D-02).
 				fmt.Fprint(out, query.WorktreeNotice(eng.WorktreeMismatch(cmd.Context())))
 				for _, n := range nodes {
-					fmt.Fprintf(out, "%s (%s) %s:%d\n", n.Name, n.Kind, n.FilePath, n.StartLine)
+					fmt.Fprintf(out, "%s (%s) %s:%d\n", n.Name, query.KindLabel(n.Kind, n.Module), n.FilePath, n.StartLine)
 					fmt.Fprintln(out, renderFullLine(n))
 				}
 				return nil
@@ -157,7 +163,7 @@ func newSearchCmd() *cobra.Command {
 			// placement is codegraph-go's own design call.
 			fmt.Fprint(out, query.WorktreeNotice(eng.WorktreeMismatch(cmd.Context())))
 			for _, l := range locs {
-				fmt.Fprintf(out, "%s (%s) %s:%d\n", l.Name, l.Kind, l.FilePath, l.StartLine)
+				fmt.Fprintln(out, locationRow(l))
 			}
 			return nil
 		},

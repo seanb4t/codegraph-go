@@ -52,8 +52,8 @@ var declarationExceptions = map[string]string{
 	"swift-nested-type-not-extracted":          "the Swift extractor emits top-level types only",
 	"swift-operator-function-not-extracted":    "the Swift extractor emits functions with a simple name only",
 	"swift-function-not-at-top-or-type-body":   "the Swift extractor emits top-level functions and the functions of a top-level type body only",
-	"rust-item-not-at-top-level":               "the Rust extractor emits top-level items only, not the items of a module block",
-	"rust-function-not-at-top-level-or-impl":   "the Rust extractor emits top-level functions and the functions of an impl block only",
+	"rust-item-not-at-top-level":               "the Rust extractor emits the items of a file and of its inline modules only, not those of a body",
+	"rust-function-not-at-top-level-or-impl":   "the Rust extractor emits the functions of a file, of its inline modules and of their impl blocks only",
 	"php-enum-not-extracted":                   "the PHP extractor emits no node for an enum or its methods",
 	"php-method-outside-type-body":             "the PHP extractor emits the methods of a class, interface or trait declaration only",
 	"php-function-not-at-top-level":            "the PHP extractor emits functions at the top level, under a namespace or under a top-level if only",
@@ -945,11 +945,21 @@ func rustImplType(c *declCollector, n *tree_sitter.Node) (string, bool) {
 	return "", false
 }
 
+// inRustModule reports whether n is an item of the file or of an inline
+// module that is an item of one of these.
+func inRustModule(n *tree_sitter.Node) bool {
+	p := n.Parent()
+	for p != nil && p.Kind() == "declaration_list" && parentKind(p) == "mod_item" {
+		p = p.Parent().Parent()
+	}
+	return p != nil && p.Kind() == "source_file"
+}
+
 func rustDecls(c *declCollector, root *tree_sitter.Node) {
 	walkTree(root, func(n *tree_sitter.Node) {
 		switch n.Kind() {
 		case "struct_item", "enum_item", "trait_item":
-			if parentKind(n) != "source_file" {
+			if !inRustModule(n) {
 				c.except("rust-item-not-at-top-level")
 				return
 			}
@@ -967,9 +977,9 @@ func rustDecls(c *declCollector, root *tree_sitter.Node) {
 			}
 			parent := n.Parent()
 			switch {
-			case parent != nil && parent.Kind() == "source_file":
+			case inRustModule(n):
 				c.add(name, goextract.KindFunction, n)
-			case parent != nil && parent.Kind() == "declaration_list" && parentKind(parent) == "impl_item" && parentKind(parent.Parent()) == "source_file":
+			case parent != nil && parent.Kind() == "declaration_list" && parentKind(parent) == "impl_item" && inRustModule(parent.Parent()):
 				if _, ok := rustImplType(c, parent.Parent().ChildByFieldName("type")); ok {
 					c.add(name, goextract.KindMethod, n)
 				}

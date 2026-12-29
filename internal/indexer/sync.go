@@ -551,12 +551,16 @@ func syncIncremental(repoRoot, storeDir string, opts Options, start time.Time) (
 		return slices.Compact(out), nil
 	}
 
-	// A file whose reference did not resolve when it was last indexed is
-	// re-extracted when this sync adds a symbol it names, so the
-	// reference resolves now. Its owned edges are pruned like a
+	// A file that waits on a name is re-extracted when this sync adds the
+	// name, and for Rust also when it removes a declaration of the name or
+	// changes its visibility. Its owned edges are pruned like a
 	// dependent's, before any edge below is staged.
 	addedNames, err := newNames(r0, results)
 	if err != nil {
+		w.Close()
+		return Stats{}, err
+	}
+	if err := goneRustNames(r0, goneIDs, results, addedNames); err != nil {
 		w.Close()
 		return Stats{}, err
 	}
@@ -1297,12 +1301,50 @@ type unresolvedKey struct {
 	moduleKey, name string
 }
 
+// anyRustModule is the module key of a name that a sync must look for in
+// the unresolved names of each Rust file, whatever module they name. No
+// path holds a NUL byte, so no module key of a symbol equals it.
+const anyRustModule = "\x00rust"
+
+// goneRustNames adds to names each function and type of a Rust file that
+// this sync removes: the ids of gone that results do not declare again. A
+// name that two glob imports gave has one declaration after that, and the
+// file that waits on the name has no edge to the one that went away. The
+// index of a file can name a node that r0 does not hold.
+func goneRustNames(r0 graphstore.Reader, gone map[string]struct{}, results []goextract.FileResult, names map[unresolvedKey]struct{}) error {
+	kept := make(map[string]bool)
+	for _, r := range results {
+		for _, en := range r.Nodes {
+			kept[en.Node.Id] = true
+		}
+	}
+	for id := range gone {
+		if kept[id] {
+			continue
+		}
+		n, err := r0.GetNode(id)
+		if errors.Is(err, graphstore.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if n.Language == "rust" && symbols.BareNameCandidate(n.Kind) && n.Kind != goextract.KindMethod {
+			names[unresolvedKey{moduleKey: anyRustModule, name: n.Name}] = struct{}{}
+		}
+	}
+	return nil
+}
+
 // newNames returns the (module key, name) pairs results declare under a
 // node id r0 does not hold, or under one that another file could not
-// reach in r0 and can reach now (design D15): the symbols this sync adds
+// reach in r0 and can reach now: the symbols this sync adds
 // or exports, the declarations of a JavaScript file that loses its last
 // export, and under resolve.IncludeModule the path of each C or C++ file
-// it adds.
+// it adds. A Rust declaration counts when its visibility changes in either
+// direction: without it, a glob name can have one declaration. A call of a
+// new method that is in another module than its type is the work of
+// methodDependents.
 func newNames(r0 graphstore.Reader, results []goextract.FileResult) (map[unresolvedKey]struct{}, error) {
 	names := make(map[unresolvedKey]struct{})
 	for _, r := range results {
@@ -1324,8 +1366,8 @@ func newNames(r0 graphstore.Reader, results []goextract.FileResult) (map[unresol
 				if err != nil {
 					return nil, err
 				}
-				if exposed {
-					names[unresolvedKey{moduleKey: r.ImportPath, name: en.Node.Name}] = struct{}{}
+				if exposed || r.Language == "rust" && stored.IsExported != en.Node.IsExported {
+					names[unresolvedKey{moduleKey: symbols.ModuleKeyOf(r.ImportPath, en.Node), name: en.Node.Name}] = struct{}{}
 				}
 				continue
 			}
@@ -1338,7 +1380,7 @@ func newNames(r0 graphstore.Reader, results []goextract.FileResult) (map[unresol
 				names[unresolvedKey{moduleKey: resolve.IncludeModule, name: r.RelPath}] = struct{}{}
 				continue
 			}
-			names[unresolvedKey{moduleKey: r.ImportPath, name: en.Node.Name}] = struct{}{}
+			names[unresolvedKey{moduleKey: symbols.ModuleKeyOf(r.ImportPath, en.Node), name: en.Node.Name}] = struct{}{}
 		}
 	}
 	return names, nil
@@ -1492,7 +1534,7 @@ func filesResolvingToChangedSets(r0 graphstore.Reader, discovered map[string]dis
 		// A deleted file has no module key unless its File record declares
 		// one, but the set of a C or C++ function needs none.
 		moduleKey, ok := moduleKeyOf(n.FilePath)
-		key := setKey(n, moduleKey)
+		key := setKey(n, symbols.ModuleKeyOf(moduleKey, n))
 		if !ok && key.moduleKey != resolve.AnyModule {
 			continue
 		}
@@ -1519,7 +1561,7 @@ func filesResolvingToChangedSets(r0 graphstore.Reader, discovered map[string]dis
 			if en.Node.Kind == goextract.KindFile || en.Node.Kind == goextract.KindOverloadSet {
 				continue
 			}
-			key := setKey(en.Node, r.ImportPath)
+			key := setKey(en.Node, symbols.ModuleKeyOf(r.ImportPath, en.Node))
 			record(after, key, en.Node.Id)
 			touched[key] = struct{}{}
 			if stored, ok := facts[en.Node.Id]; ok && stored != factsOf(en.Node) {
@@ -1672,7 +1714,8 @@ func mergeSortedPaths(a []string, more ...[]string) []string {
 // filesWaitingOn returns, sorted, the paths of r0's files that are in
 // neither changed nor dependents and whose unresolved names include one
 // of names. An unresolved name under resolve.AnyModule matches a name in
-// any module.
+// any module, and a name under anyRustModule matches each unresolved name
+// of a Rust file.
 func filesWaitingOn(r0 graphstore.Reader, names map[unresolvedKey]struct{}, changed, dependents map[string]struct{}) ([]string, error) {
 	if len(names) == 0 {
 		return nil, nil
@@ -1686,9 +1729,12 @@ func filesWaitingOn(r0 graphstore.Reader, names map[unresolvedKey]struct{}, chan
 	for k := range names {
 		anyModule[k.name] = true
 	}
-	match := func(_ *schema.File, u *schema.UnresolvedName) bool {
+	match := func(f *schema.File, u *schema.UnresolvedName) bool {
 		if u.GetModuleKey() == resolve.AnyModule {
 			return anyModule[u.GetName()]
+		}
+		if _, ok := names[unresolvedKey{moduleKey: anyRustModule, name: u.GetName()}]; ok && f.GetLanguage() == "rust" {
+			return true
 		}
 		_, ok := names[unresolvedKey{moduleKey: u.GetModuleKey(), name: u.GetName()}]
 		return ok

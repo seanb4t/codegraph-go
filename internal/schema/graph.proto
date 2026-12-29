@@ -105,6 +105,13 @@ message Node {
   // module of the declaring file. It is set when declared_type is set.
   string declared_type_module = 24;
 
+  // module is the path of the package, namespace or module that the file
+  // declares around the declaration, from the outer one to the inner one.
+  // Rust sets it to the names of the inline mod blocks, joined with "::".
+  // It is empty for a declaration at the top level of a file, and for
+  // every other language.
+  string module = 25;
+
   // Reserved now, before any consumer exists, so a future embedding-vector
   // or community/cluster-assignment field lands at a pre-agreed number
   // instead of colliding with whatever the next organic field would be.

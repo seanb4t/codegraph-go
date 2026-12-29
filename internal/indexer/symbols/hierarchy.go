@@ -54,7 +54,7 @@ type hierarchy struct {
 // NewHierarchy reads the supertype and ownership edges of typeEdges and
 // of the view's stored edges, then declares the overload set of every
 // overloaded name in view: the members of each type and the functions of
-// each file. A set exists even when no call is ambiguous (D14).
+// each module of a file. A set exists even when no call is ambiguous (D14).
 func NewHierarchy(view View, typeEdges []*schema.Edge) Hierarchy {
 	h := &hierarchy{
 		view:           view,
@@ -100,7 +100,7 @@ func (h *hierarchy) learnEdges(edges []*schema.Edge) {
 func (h *hierarchy) declareSets() {
 	declare := func(cands []Candidate) {
 		if owner, ok := h.overloadGroup(cands); ok {
-			h.setOf(owner, cands[0].Node.Name, cands)
+			h.setOf(owner, cands)
 		}
 	}
 	for ownerID, byName := range h.view.d.membersByOwner {
@@ -113,15 +113,15 @@ func (h *hierarchy) declareSets() {
 			declare(cands)
 		}
 	}
-	// Free functions group by file and name over every node of the pass,
-	// reachable or not: a file's unexported functions overload too.
+	// Free functions group by file, module and name over every node of the
+	// pass, reachable or not: a file's unexported functions overload too.
 	type fileName struct{ file, name string }
 	groups := make(map[fileName][]Candidate)
 	for _, n := range h.view.d.nodes {
 		if n.Kind != goextract.KindFunction || n.Nested {
 			continue
 		}
-		k := fileName{n.FilePath, n.Name}
+		k := fileName{n.FilePath, setName(n)}
 		groups[k] = append(groups[k], CandidateOf(n))
 	}
 	keys := make([]fileName, 0, len(groups))
@@ -238,15 +238,32 @@ func (h *hierarchy) groupOwner(cands []Candidate) (string, bool) {
 	return owner, owner != ""
 }
 
-// setOf returns the overload set for name under ownerID, creating its
-// node from members on first use (D14). The node spans the members in
+// setName returns the name part of the id of the overload set that n is a
+// member of. The functions of one module of a file form a set. The methods
+// of a type form one set in whatever modules they are, because the type
+// owns it.
+func setName(n *schema.Node) string {
+	if n.Kind != goextract.KindFunction {
+		return n.Name
+	}
+	return nodeid.ScopedName(n.Module, n.Name)
+}
+
+// setID returns the id of the overload set under ownerID that n is a
+// member of.
+func setID(ownerID string, n *schema.Node) string {
+	return nodeid.NodeID(goextract.KindOverloadSet, setName(n), ownerID)
+}
+
+// setOf returns the overload set of members under ownerID, creating its
+// node on first use (D14). The node spans the members in
 // their file. When they span files, the node has no location: its
 // FilePath is "", the sentinel a merged C# partial type uses too. The
 // sync relies on it: no file prune reaches such a set, so the sync
 // deletes it when a resolve stops declaring it, and treats it as owned
 // by no file.
-func (h *hierarchy) setOf(ownerID, name string, members []Candidate) *OverloadSet {
-	id := nodeid.NodeID(goextract.KindOverloadSet, name, ownerID)
+func (h *hierarchy) setOf(ownerID string, members []Candidate) *OverloadSet {
+	id := setID(ownerID, members[0].Node)
 	if set, ok := h.sets[id]; ok {
 		return set
 	}
@@ -258,11 +275,16 @@ func (h *hierarchy) setOf(ownerID, name string, members []Candidate) *OverloadSe
 		return sorted[i].Node.StartLine < sorted[j].Node.StartLine
 	})
 	first := sorted[0].Node
+	module := first.Module
+	if first.Kind != goextract.KindFunction {
+		module = h.view.Node(ownerID).GetModule()
+	}
 	n := &schema.Node{
 		Id:            id,
 		Kind:          goextract.KindOverloadSet,
 		Name:          first.Name,
 		QualifiedName: first.QualifiedName,
+		Module:        module,
 		Language:      first.Language,
 		Visibility:    first.Visibility,
 		IsExported:    first.IsExported,
@@ -332,18 +354,19 @@ func (h Hierarchy) Set(id string) (*OverloadSet, bool) {
 // the set of their name under their shared owner. It makes no set
 // itself, so a call never creates a set that a fresh index would not
 // hold. It returns nil when the candidates have no shared owner, when
-// one of them is nested, or when no set exists for them.
+// one of them is nested, when they are functions of different modules of
+// the file, or when no set exists for them.
 func (h Hierarchy) SetFor(cands []Candidate) *OverloadSet {
 	owner, ok := h.h.groupOwner(cands)
 	if !ok {
 		return nil
 	}
 	for _, c := range cands {
-		if c.Node.Nested {
+		if c.Node.Nested || setName(c.Node) != setName(cands[0].Node) {
 			return nil
 		}
 	}
-	return h.h.sets[nodeid.NodeID(goextract.KindOverloadSet, cands[0].Node.Name, owner)]
+	return h.h.sets[setID(owner, cands[0].Node)]
 }
 
 // SetNodes returns the set nodes in id order.

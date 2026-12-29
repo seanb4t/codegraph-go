@@ -3,6 +3,7 @@ package indexer
 import (
 	"maps"
 	"slices"
+	"strings"
 
 	"github.com/seanb4t/codegraph-go/internal/bfs"
 	"github.com/seanb4t/codegraph-go/internal/indexer/goextract"
@@ -60,7 +61,11 @@ func methodDependents(idx *storeIndex, results []goextract.FileResult, paths []s
 	for id := range touched {
 		before, now := idx.classFacts(id, inBatch), after.facts(id)
 		reached := make(map[unresolvedKey]bool)
-		for key := range symmetricDifference(before.supers, now.supers) {
+		supers := symmetricDifference(before.supers, now.supers)
+		if now.possible {
+			maps.Copy(supers, before.supers)
+		}
+		for key := range supers {
 			if len(idx.classes[key]) > 0 || len(after.classes[key]) > 0 {
 				reached[key] = true
 			}
@@ -196,9 +201,12 @@ func symmetricDifference[K comparable](a, b map[K]bool) map[K]bool {
 // classFacts are the facts of one class that the method calls of other
 // files depend on: whether a file declares it, its supertypes by module
 // key and name, and its methods. A method has a name and a visibility,
-// because a subclass does not have a private method as a value.
+// because a subclass does not have a private method as a value. possible
+// marks supers that hold each path of a glob name: the class has at most one
+// of these supertypes.
 type classFacts struct {
 	declared bool
+	possible bool
 	supers   map[unresolvedKey]bool
 	methods  map[ownerFact]bool
 }
@@ -236,7 +244,8 @@ func (x *storeIndex) classFacts(id string, inBatch map[string]bool) *classFacts 
 func (x *storeIndex) classKeys(id string) []unresolvedKey {
 	var keys []unresolvedKey
 	for _, p := range x.classFiles[id] {
-		keys = append(keys, unresolvedKey{x.modules[p], x.className[id]})
+		n := x.class[id]
+		keys = append(keys, unresolvedKey{symbols.ModuleKeyOf(x.modules[p], n), n.GetName()})
 	}
 	return keys
 }
@@ -263,7 +272,7 @@ func newClassTable(idx *storeIndex, results []goextract.FileResult) *classTable 
 		r := &results[i]
 		for _, en := range r.Nodes {
 			if n := en.Node; symbols.IsTypeKind(n.Kind) {
-				key := unresolvedKey{r.ImportPath, n.Name}
+				key := unresolvedKey{symbols.ModuleKeyOf(r.ImportPath, n), n.Name}
 				t.class(n.Id).declared = true
 				t.classes[key] = append(t.classes[key], n.Id)
 				t.keys[n.Id] = append(t.keys[n.Id], key)
@@ -298,14 +307,20 @@ func (t *classTable) addMembers(idx *storeIndex, r *goextract.FileResult) {
 		}
 	}
 	for _, ref := range r.Unresolved {
-		key := unresolvedKey{r.ImportPath, ref.Name}
-		if ref.PkgAlias != "" {
-			key.moduleKey = r.Imports[ref.PkgAlias]
-		}
 		switch ref.Kind {
 		case goextract.RefKindEmbeds:
-			t.class(ref.FromID).supers[key] = true
+			f := t.class(ref.FromID)
+			for _, key := range superKeys(r, ref) {
+				f.supers[key] = true
+			}
+			if _, glob := r.GlobNames[ref.PkgAlias]; glob {
+				f.possible = true
+			}
 		case goextract.RefKindContains:
+			key := unresolvedKey{r.ImportPath, ref.Name}
+			if ref.PkgAlias != "" {
+				key.moduleKey = r.Imports[ref.PkgAlias]
+			}
 			for _, ids := range [][]string{idx.classes[key], t.classes[key]} {
 				for _, id := range ids {
 					own(id, ref.FromID)
@@ -313,6 +328,41 @@ func (t *classTable) addMembers(idx *storeIndex, r *goextract.FileResult) {
 			}
 		}
 	}
+}
+
+// superKeys returns the keys that the supertype ref of the file r can have.
+// A name of a glob import has one for each path that can give it.
+func superKeys(r *goextract.FileResult, ref goextract.UnresolvedRef) []unresolvedKey {
+	if ref.PkgAlias == "" {
+		return []unresolvedKey{{r.ImportPath, ref.Name}}
+	}
+	glob, ok := r.GlobNames[ref.PkgAlias]
+	if !ok {
+		return []unresolvedKey{{ownModuleKey(r, r.Imports[ref.PkgAlias]), ref.Name}}
+	}
+	keys := []unresolvedKey{pathKey(r, glob.Else)}
+	for _, p := range glob.Paths {
+		keys = append(keys, pathKey(r, p.Path))
+	}
+	return keys
+}
+
+// pathKey returns the key of path, a path of pass 1 in r.
+func pathKey(r *goextract.FileResult, path string) unresolvedKey {
+	module, name, ok := strings.CutLast(path, "::")
+	if !ok {
+		return unresolvedKey{r.ImportPath, path}
+	}
+	return unresolvedKey{ownModuleKey(r, module), name}
+}
+
+// ownModuleKey returns the module key of module, which can be an inline
+// module of the file r (goextract.OwnModule).
+func ownModuleKey(r *goextract.FileResult, module string) string {
+	if own, ok := strings.CutPrefix(module, goextract.OwnModule); ok {
+		return r.ImportPath + "::" + own
+	}
+	return module
 }
 
 func (t *classTable) class(id string) *classFacts {

@@ -318,8 +318,9 @@ func narrowNodeMatches(matches []*schema.Node, fileHint string, lineHint *int) [
 // resolveNodeForDetail resolves symbol in file to a concrete node for
 // Node's symbol-detail mode (the CLI's `-f` disambiguation flag, matching
 // the golden `node "mergeStyle" -f internal/cli/finish.go` command). It
-// scans for nodes matching both name and file exactly, and picks the
-// lexicographically lowest Id among ties, so repeated calls agree.
+// scans for nodes matching both name and file exactly. Among ties it picks a
+// declaration outside every inline module, and then the lexicographically
+// lowest Id, so repeated calls agree.
 func (e *Engine) resolveNodeForDetail(symbol, file string) (*schema.Node, error) {
 	it, err := e.reader.IterateNodes()
 	if err != nil {
@@ -351,7 +352,13 @@ func (e *Engine) resolveNodeForDetail(symbol, file string) (*schema.Node, error)
 		return nil, notFoundf("query: symbol %q not found in file %q", symbol, file)
 	}
 
-	sort.Slice(candidates, func(i, j int) bool { return candidates[i].Id < candidates[j].Id })
+	sort.Slice(candidates, func(i, j int) bool {
+		a, b := candidates[i], candidates[j]
+		if (a.Module == "") != (b.Module == "") {
+			return a.Module == ""
+		}
+		return a.Id < b.Id
+	})
 	return candidates[0], nil
 }
 

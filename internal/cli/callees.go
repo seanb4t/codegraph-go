@@ -70,7 +70,7 @@ func newCalleesCmd() *cobra.Command {
 			fmt.Fprintf(out, "%s calls %d callee(s):\n", result.Symbol, len(result.Callees))
 			printDefinitionsLine(out, result.Symbol, result.Definitions)
 			for _, l := range result.Callees {
-				fmt.Fprintf(out, "  %s (%s) %s:%d%s\n", l.Name, l.Kind, l.FilePath, l.StartLine, query.RowSuffix(l))
+				fmt.Fprintf(out, "  %s%s\n", locationRow(l), query.RowSuffix(l))
 			}
 			return nil
 		},

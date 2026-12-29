@@ -68,6 +68,8 @@ A path starts at the root of the crate for `crate`, at the scope for `self`, and
 
 The extractor reads inline modules up to a depth of 64 and skips a deeper block. `Parent` of tree-sitter walks down from the root, and the shared code calls it for each ancestor of a declaration, so the time grows with about the third power of the depth. In the prototype, which has no limit, 200 modules take 0.7 s, 400 take 5 s, and 800 do not end in 30 s. Java, C# and TypeScript have the same growth today (#609).
 
+Other limits keep the time and the memory in proportion to the size of a file, because a repository can hold a file that somebody wrote to exhaust an indexer. The lookup of a path calls itself for each name, and Go ends the process when a stack is full. So a path has at most 128 names, one name follows at most 64 `use` declarations in a row, and the names inside more than 128 `use` lists are not read. A number of names does not limit the memory, because one name can be as long as the file, and each node and each reference repeats the path of its module. So all paths of one file together have a budget of 16 times the largest file. A module whose declarations need more than the rest of it is skipped like one below the depth limit, and a name that needs more gets no edge. The lookups of one file have a budget for the number of globs and one for the number of `use` leaves that they read. The result of a lookup inside another one that ended early, at a cycle or at a limit, is not kept. A kept result counts its `use` declarations again when another lookup reads it. So a name gives the same result whatever the code before it names. The constants are in `scope.go`.
+
 A name that an inline module does not know gets an alias that matches no declaration. So it never reaches a declaration of the file around the module. At the top level of a file, an unknown name stays a bare name, as today.
 
 A declaration of an inline module of the same file travels to pass 2 as `self::` and its module path. Pass 2 looks for it in the file only, by module and name. A module key would also match a file that has the same key, such as `src/main.rs` beside `src/lib.rs`.
@@ -83,7 +85,9 @@ Pass 2 asks for each path of such an entry. One declaration that several paths g
 
 A glob of another file asks for a public declaration. `pub(crate)`, `pub(super)` and `pub(self)` count as public. A glob of a module around the importing file does not ask, because a child module sees private names.
 
-The file waits on each path of the entry, also on one that gave a declaration (D7). This holds for the calls, for the types and for the trait of an `impl` block, which `internal/indexer/resolve/types.go` resolves. The marker has the form of `UnknownAlias`, and it never goes into a node, an edge or a wait. The prototype let it into the wait of a trait.
+The file waits on each path of the entry, also on one that gave a declaration (D7). This holds for the calls, for the types and for the trait of an `impl` block, which `internal/indexer/resolve/types.go` resolves. The marker has the form of `UnknownAlias`, and it never goes into a node, an edge or a wait. The prototype let it into the wait of a trait. So `bindGlobs` in `internal/indexer/resolve/globs.go` puts the chosen path in place of each marker before `Types` and `Calls` read a reference, and the rest of the resolver sees plain paths only.
+
+Only a name in code waits for pass 2. The first name of a longer path, and each name in a `use` declaration, can come from a glob of a module of the same file and else keeps its path as written. For such a first name, the lookup reads only globs whose own path needs no other glob. A lookup that read all of them would go from the path of one glob to that of the next.
 
 Alternatives:
 
@@ -92,7 +96,7 @@ Alternatives:
 
 ### D5: A type of an inline module
 
-The type of a receiver, a field, a parameter or an `impl` block goes through the same lookup, in the type namespace. The struct fields and the ids of the types are kept for each scope, so two structs with one name in two modules stay apart. An `impl` block in one module for a type of another module of the file gives its methods to that type. The method holds the module that its `impl` block is in.
+The type of a receiver, a field, a parameter or an `impl` block goes through the same lookup, in the type namespace. The struct fields and the ids of the types are kept for each scope, so two structs with one name in two modules stay apart. An `impl` block in one module for a type of another module of the file gives its methods to that type. The method holds the module that its `impl` block is in. A type parameter of a function, an `impl` block or a struct hides a type of its name.
 
 ### D6: A macro at the top level of an inline module
 
@@ -100,16 +104,17 @@ The type of a receiver, a field, a parameter or an `impl` block goes through the
 
 ### D7: The sync
 
-A sync parses a waiting file again when a name that it waits on can have another answer. Today that is a new declaration, or one that other files can now see. Four rules change for Rust:
+A sync parses a waiting file again when a name that it waits on can have another answer. Today that is a new declaration, or one that other files can now see. Three rules change for Rust:
 
 - The module key of a new declaration comes from D2.
 - A change of the visibility in either direction counts. A declaration that loses its `pub` can end a clash.
 - A declaration that goes away wakes each Rust file that waits on its name, in any module, private or not. It can end a clash too, and the file has no edge to it that shows the need.
-- A new method wakes each Rust file that waits on its name, in any module. The caller waits on the module of the type, or on no module when a glob gives the type. The method can be in an `impl` block of another module.
 
-The third and the fourth rule compare the name only and not the module. For the third rule, the key of a deleted file is not known in a sync, because discovery no longer finds the file. A file that is parsed again for nothing gives the same result, so the cost is time only.
+The third rule compares the name only and not the module. The key of a deleted file is not known in a sync, because discovery no longer finds the file. A file that is parsed again for nothing gives the same result, so the cost is time only.
 
-A prototype step test went through all 600 steps between 25 states of two glob modules, with callers outside and inside one of them. After each step it compared the store with a new index. With the rules, no step differs. Without the third rule, 12 differ. Two weaker forms failed: one compared the module too, and one ignored private declarations. The random sync test passes with and without the rule, so it does not prove the rule. The fourth rule came from the plan review: without it, the scenario "A method arrives in another module than its type" loses its call edge. With it, the 600 steps still give equal stores.
+A prototype step test went through all 600 steps between 25 states of two glob modules, with callers outside and inside one of them. After each step it compared the store with a new index. With the rules, no step differs. Without the third rule, 12 differ. Two weaker forms failed: one compared the module too, and one ignored private declarations. The random sync test passes with and without the rule, so it does not prove the rule.
+
+A new method can be in an `impl` block of another module than its type, and the caller waits on the module of the type. No rule of its own is needed. `methodDependents` finds the callers through the type, because the type and each `impl` block that gives it methods are in one file, and it uses the module keys of D2. A second step test took 660 steps between 30 states of a type and its `impl` blocks, with callers that reach the type through a glob, a named import, a path, a field and a return value. No step differs from a new index. Without `methodDependents`, 138 differ.
 
 ### D8: The order of the work in one lookup
 
@@ -119,7 +124,7 @@ Modules can glob each other in a circle. One lookup visits each module once, and
 
 A new function in `internal/query`, `KindLabel(kind, module)`, gives `function` or `function in tests`. Each place that prints the kind of a declaration in parentheses, or in the column Kind, calls it: the plain rows in `internal/cli`, the styled rows in `internal/cli/present`, the table in `render_results.go`, and the list of the other definitions in `render_markdown.go`. `Location` gets the field `Module` with the JSON key `module`, which is left out when it is empty. `nodeLocation` in `internal/query/traverse.go` sets it, and `search` calls `nodeLocation` instead of its own literal. The node JSON of `search --full --json` gets the same key.
 
-`node` prints `**Module:** tests` after the location line, in both forms of a definition. The styled form does the same.
+`node` prints `**Module:** tests` after the location line, in both forms of a definition. The styled form does the same. `node <name> --file` shows one definition. A definition outside every inline module comes first there, because a test function often has the name of the function that it tests. The module is the last key of the order of rows and definitions, so two modules on one line have a fixed order.
 
 The start of a row, the name, stays a name that the next command accepts. The brackets at the end of a row already hold the signature of an overload, so the module does not go there.
 
@@ -137,7 +142,7 @@ The Rust entry of `internal/indexer/capability/matrix.go` loses the limits that 
 - [A name with one declaration gets a second one in a test module, and `node` or `callers` then reports both] → 19 names in ripgrep. The rows name the module, and `--file` and `--line` select as today.
 - [A name from a macro, or from a crate outside the repository, hides a glob name] → The index cannot see it, and the edge can be wrong. The answer key showed no such edge in ripgrep or serde_json.
 - [A sync parses more files after a common name goes away] → Only Rust files that wait on that name are parsed again.
-- [The work on #590 changes `affected` and the note on tests at the same time] → This change touches only how `affected` prints a row, not which tests it lists.
+- [#611 changed which tests `affected` lists, at the same time] → This change touches only how `affected` prints a row. `TestKindLabelRows` runs both together.
 
 ## Migration Plan
 
@@ -187,21 +192,23 @@ The indexer revision is new, so the first sync rebuilds each store one time. The
 ## Invariants
 
 - I1: The module of each node is the chain of the inline `mod` blocks around it in the source, and no two nodes of a file have one id. Enforced: `internal/indexer/mainstream/rustextract/scope.go`. Test: `FuzzRustModules`.
-- I2: The extractor ends and does not fail on any bytes, also with `use` declarations and globs that lead back to themselves, and with modules nested past the limit. Enforced: `internal/indexer/mainstream/rustextract/scope.go`. Test: `FuzzRustModules`, `TestRustModuleDepth`.
+- I2: The extractor ends and does not fail on any bytes, also with `use` declarations and globs that lead back to themselves, and with modules nested past the limit. Enforced: `internal/indexer/mainstream/rustextract/scope.go`. Test: `FuzzRustModules`, `TestRustModuleDepth`, `TestRustPathNames`, `TestRustImportHops`, `TestRustPathText`, `TestRustNameLimits`.
 - I3: A sync leaves the same store as a new index after any declaration of a glob module appears, goes away or changes its visibility. Enforced: `internal/indexer/sync.go`. Test: `TestRustGlobSyncSteps`.
 - I4: A name of an inline module that the module does not know never resolves to a declaration around it, and a return type is read in the module of its function. Enforced: `internal/indexer/mainstream/rustextract/scope.go`, `internal/indexer/resolve/resolver.go`. Test: `TestRustInlineModuleNames`.
-- I5: The marker of a glob name is in no node, edge or wait of a store. Enforced: `internal/indexer/resolve/resolver.go`. Test: `TestRustGlobSyncSteps`.
+- I5: The marker of a glob name is in no node, edge or wait of a store. Enforced: `internal/indexer/resolve/globs.go`. Test: `TestRustGlobSyncSteps`.
 - I6: A row of a declaration with no module has the bytes of today. Enforced: `internal/query/render_results.go`. Test: `TestKindLabelRows`.
 
 ## Not covered
 
-- A declaration more than 64 inline modules deep. It gets no node.
+- A declaration more than 64 inline modules deep, or in a module that the budget of D3 does not hold. It gets no node.
+- A name that needs more than the limits of D3 allow. It gets no edge.
 - The `#[cfg]` copies of a module. A call reaches one copy (#604).
+- A module or type and a function of two other files that are imported with one local name. Only the first import counts, as today.
 - A function and a type with one name that two globs give. A call to the name gets no edge, although Rust keeps functions and types apart.
 - An import of a module beside the importing one in the same file. A glob takes it as if it were public. Rust refuses it when it is private, so code that compiles gets the name from another place. If that place is a second glob, the call gets no edge.
 - A glob of an enum, such as `use Color::*`. Variants have no node.
 - A path whose first module comes from a glob of another file. It gets no edge, or it reaches a crate of the repository that has this name, as today.
-- A glob of a module that re-exports (#513), a glob in a function body, and an item in a function body.
+- A path through a re-export of another file, and a glob of a module of another file that re-exports (#513), a glob in a function body, and an item in a function body.
 - A module that a `#[path]` attribute or a macro places, as today.
 - The method of an `impl` block in another file than its type. It has no owner, as today.
 - The result of a function whose return type is imported (#598), also through a glob.

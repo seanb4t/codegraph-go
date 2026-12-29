@@ -11,21 +11,22 @@ import (
 )
 
 // enclosingImplType returns the type an impl block implements, for a
-// function item inside it, or "". It is "" too for a type with a path to
-// another module, and for a type that a function body declares, because no
-// type of the file has the methods. An imported type of one name gives its
-// name, which no declaration of the file has.
+// function item inside it, or "". It is "" too for a type that the file
+// does not declare, and for a type that a function body declares, because
+// no type of the file has the methods.
 func (ex *extractor) enclosingImplType(decl *tree_sitter.Node) string {
 	for p := decl.Parent(); p != nil; p = p.Parent() {
 		if p.Kind() == "impl_item" {
-			if t := p.ChildByFieldName("type"); t != nil {
-				name, ok := rustTypeName(t, ex.src)
-				topLevel := p.Parent().Kind() == "source_file"
-				if ok && ex.implOfOwnType(t) && (topLevel || !ex.body.hasItem(name)) {
-					return name
-				}
+			t := p.ChildByFieldName("type")
+			if t == nil {
+				return ""
 			}
-			return ""
+			name, ok := rustTypeName(t, ex.src)
+			inModule := p.Parent().Id() == ex.scope.node.Id()
+			if !ok || !inModule && ex.body.hasItem(name) {
+				return ""
+			}
+			return ex.text(ex.implOwnType(t))
 		}
 		if p.Kind() == "function_item" {
 			return ""
@@ -42,6 +43,9 @@ func (ex *extractor) structFieldsOf(structItem *tree_sitter.Node) *goextract.Typ
 	if body == nil {
 		return env
 	}
+	ex.body = newBodyNames(nil)
+	defer func() { ex.body = nil }()
+	ex.body.addTypeParameters(structItem, ex.src)
 	if body.Kind() == "ordered_field_declaration_list" {
 		index := 0
 		goextract.ForEachChild(body, func(c *tree_sitter.Node, field string) {
@@ -215,14 +219,17 @@ func (ex *extractor) fieldType(env *goextract.TypeEnv, n *tree_sitter.Node) stri
 	typ := ex.exprType(env, n)
 	for _, field := range slices.Backward(fields) {
 		owner, _, _ := strings.Cut(typ, "<")
+		if before, alias, _, ok := goextract.CutGlobAlias(typ); ok && before == owner {
+			owner = ex.result.GlobNames[alias].Else
+		}
 		if owner == "Self" {
 			owner, _ = env.Lookup("self")
 		}
-		owner, own := ex.ownTypeName(owner)
-		if !own {
+		s, name := ex.ownType(owner)
+		if s == nil {
 			return ""
 		}
-		typ, _ = ex.fields[owner].Lookup(field)
+		typ, _ = s.fields[name].Lookup(field)
 	}
 	return typ
 }
@@ -245,9 +252,9 @@ func (ex *extractor) callArgs(env *goextract.TypeEnv, args *tree_sitter.Node) go
 
 // receiver classifies the value of a field call (D17, D18). A name with
 // no type in the environment is a value of an unknown type when the body
-// binds or declares it, or when it is a value of the file and no type of
+// binds or declares it, or when it is a value of the module and no type of
 // it, such as a constant. It is else read as a type through the names of
-// the file, as a unit struct is. The value is never a module, so it gets
+// the module, as a unit struct is. The value is never a module, so it gets
 // no module alias.
 func (ex *extractor) receiver(env *goextract.TypeEnv, value *tree_sitter.Node) (pkgAlias, receiverType string) {
 	if value == nil {
@@ -257,10 +264,9 @@ func (ex *extractor) receiver(env *goextract.TypeEnv, value *tree_sitter.Node) (
 	case "identifier":
 		name := value.Utf8Text(ex.src)
 		typ, declared := env.Lookup(name)
-		ownValue := ex.names.values[name] && !ex.names.types[name]
-		if !declared && !ownValue && !ex.body.hasValue(name) && !ex.body.hasItem(name) {
-			typ, _ = ex.names.full([]string{name}, true)
-			typ = itemPath(typ)
+		ownValue := ex.scope.values[name] && !ex.scope.types[name]
+		if !declared && !ownValue && !ex.body.hasValue(name) {
+			typ = ex.typeName([]string{name})
 		}
 		if typ == "" {
 			return goextract.LocalAlias(name), ""

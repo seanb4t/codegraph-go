@@ -60,7 +60,7 @@ func RenderNode(d query.NodeDetail, pal Palette, w io.Writer) error {
 
 // writeSingleDef mirrors internal/query/render_markdown.go's exported
 // RenderNode minus markdown syntax (D-07): name/kind, blank, Location,
-// Signature, the fixed Trail line, Calls →, Called by ← — always
+// Module when there is one, Signature, the fixed Trail line, Calls →, Called by ← — always
 // rendered, even when a list is empty (matching RenderNode's own
 // unconditional lines). A data kind adds Accessed by ← and
 // Initialized to →, also when empty.
@@ -73,12 +73,21 @@ func writeSingleDef(b *strings.Builder, pal Palette, d *query.DefinitionDetail) 
 	b.WriteString(pal.Label.Render("Location:") + " ")
 	b.WriteString(pal.Path.Render(sanitizeControl(n.FilePath) + ":" + strconv.Itoa(int(n.StartLine))))
 	b.WriteString("\n")
+	writeModule(b, pal, n)
 	b.WriteString(pal.Label.Render("Signature:") + " ")
 	b.WriteString(pal.Value.Render(sanitizeControl(n.Signature)))
 	b.WriteString("\n")
 	b.WriteString(pal.Header.Render(query.TrailHeader) + "\n")
 	for _, row := range query.TrailRows(d) {
 		b.WriteString(pal.Label.Render(row.Label) + " " + writeNodeRefs(pal, row.Nodes, row.Suffix) + "\n")
+	}
+}
+
+// writeModule writes the module line of n, and nothing when the file
+// declares no module around it.
+func writeModule(b *strings.Builder, pal Palette, n *schema.Node) {
+	if n.Module != "" {
+		b.WriteString(pal.Label.Render("Module:") + " " + pal.Value.Render(sanitizeControl(n.Module)) + "\n")
 	}
 }
 
@@ -106,7 +115,7 @@ func writeNodeRefs(pal Palette, nodes []*schema.Node, suffix func(i int) string)
 // renderNodeSection minus markdown syntax exactly, including its Trail
 // block being OMITTED ENTIRELY when both calls and calledBy are empty
 // (unlike writeSingleDef, which always renders it): name/kind, blank,
-// Location, Signature, blank, the numbered [StartLine,EndLine] range
+// Location, Module when there is one, Signature, blank, the numbered [StartLine,EndLine] range
 // (trailing newline trimmed, matching the plain "parts" join having no
 // trailing newline of its own). The data lines print only when their list
 // has an entry, and any non-empty list of the four prints the Trail line.
@@ -120,6 +129,7 @@ func writeNodeSection(pal Palette, d *query.DefinitionDetail) string {
 	b.WriteString(pal.Label.Render("Location:") + " ")
 	b.WriteString(pal.Path.Render(sanitizeControl(n.FilePath) + ":" + strconv.Itoa(int(n.StartLine))))
 	b.WriteString("\n")
+	writeModule(&b, pal, n)
 	b.WriteString(pal.Label.Render("Signature:") + " ")
 	b.WriteString(pal.Value.Render(sanitizeControl(n.Signature)))
 	b.WriteString("\n\n")
@@ -191,7 +201,7 @@ func writeMultiDef(b *strings.Builder, pal Palette, m *query.MultiDefDetail) err
 			b.WriteString("- ")
 			b.WriteString(pal.Value.Render(sanitizeControl(n.Name)))
 			b.WriteString(" (")
-			b.WriteString(pal.Label.Render(sanitizeControl(n.Kind)))
+			b.WriteString(pal.Label.Render(sanitizeControl(query.KindLabel(n.Kind, n.Module))))
 			b.WriteString(") — ")
 			b.WriteString(pal.Path.Render(sanitizeControl(n.FilePath) + ":" + strconv.Itoa(int(n.StartLine))))
 			b.WriteString("\n")

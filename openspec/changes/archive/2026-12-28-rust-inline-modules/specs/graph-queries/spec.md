@@ -50,7 +50,31 @@ Where a definition has a module, `codegraph node` and `codegraph_node` SHALL giv
 - **WHEN** `src/lib.rs` holds `fn make() {}` on line 1 and `mod a { fn make() {} }` on line 2, and a user runs `codegraph node make`
 - **THEN** the section of line 2 has the line `**Module:** a`, and the section of line 1 has no module line
 
+#### Scenario: One file with a name inside and outside a module
+
+- **WHEN** `src/lib.rs` holds `mod a { fn make() {} }` on line 1 and `fn make() {}` on line 2, and a user runs `codegraph node make --file src/lib.rs`
+- **THEN** the output is the definition of line 2
+
 ## MODIFIED Requirements
+
+### Requirement: The order of the results does not depend on node ids
+
+The results of `callers`, `callees` and `impact` SHALL be ordered by file, then name, then line. Results that are equal in all three SHALL be ordered by the name of their definition, then by their signature, then by their kind, then by their module. The list of definitions SHALL be ordered by file, then line, then kind, qualified name and module.
+
+#### Scenario: One caller of two definitions
+
+- **WHEN** `a.go:1` and `b.go:1` in two packages each declare `func Reset()`, `main` calls both, and a user runs `codegraph callers Reset`
+- **THEN** `main` is listed twice, first with the definition `a.go:1` and then with `b.go:1`
+
+#### Scenario: Tied results of one definition
+
+- **WHEN** one function `run` exists, a method `x` and a function `x` at the same line of `c.go` call it, and a user runs `codegraph callers run`
+- **THEN** the function `x` is listed before the method `x`
+
+#### Scenario: Tied results of two modules
+
+- **WHEN** one line of `src/lib.rs` holds `fn f() {} mod b { fn run() { super::f(); } } mod a { fn run() { super::f(); } }`, and a user runs `codegraph callers f`
+- **THEN** the `run` of `a` is listed before the `run` of `b`
 
 ### Requirement: A name with one definition keeps its output
 

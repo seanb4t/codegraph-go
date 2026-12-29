@@ -72,7 +72,7 @@ func newImpactCmd() *cobra.Command {
 				result.Symbol, result.Depth, result.NodeCount, result.EdgeCount)
 			printDefinitionsLine(out, result.Symbol, result.Definitions)
 			for _, l := range result.Affected {
-				fmt.Fprintf(out, "  %s (%s) %s:%d%s\n", l.Name, l.Kind, l.FilePath, l.StartLine, query.RowSuffix(l))
+				fmt.Fprintf(out, "  %s%s\n", locationRow(l), query.RowSuffix(l))
 			}
 			return nil
 		},

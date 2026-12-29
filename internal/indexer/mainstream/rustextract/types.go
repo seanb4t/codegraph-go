@@ -18,27 +18,28 @@
 //     separate symbols, mirroring the project's existing "reuse an existing
 //     Kind rather than mint a new one" discipline).
 //   - trait_item -> goextract.KindInterface.
-//   - A top-level (root-direct-child) function_item -> goextract.KindFunction.
-//     A function_item nested inside an impl_item's own declaration_list body
-//     -> goextract.KindMethod (QualifiedName "ImplType.fnname"). Only
-//     ROOT-LEVEL declarations are walked (mirrors goextract's/pyextract's own
-//     top-level-only scope) — items nested inside a `mod foo { ... }` inline
-//     module block are NOT descended into; a documented, accepted gap for
-//     this tier.
+//   - A function_item of a module -> goextract.KindFunction. A module is
+//     the file or an inline `mod foo { ... }` block, and each has a scope
+//     of its own (scope.go). A function_item nested inside an impl_item's
+//     own declaration_list body -> goextract.KindMethod (QualifiedName
+//     "ImplType.fnname"). A node in an inline block holds the path of the
+//     block in Node.Module. An item in a function body is not walked.
 //   - A struct's own fields give no node, as in every other extractor of
 //     this project. The extractor reads their types, for the type of a field
 //     expression.
-//   - use_declaration -> goextract.RefKindImports, one ref per leaf path
-//     (handling the plain/aliased/grouped-brace/wildcard shapes). The
-//     top-level use, extern crate and mod declarations also fill the name
-//     table of names.go. A path that starts with a name of the table, or
-//     with crate, self, super or the name of a crate, stands for its full
-//     module path. A call and the trait of an impl block get that path as
+//   - use_declaration of the file scope -> goextract.RefKindImports, one ref
+//     per leaf path (handling the plain/aliased/grouped-brace/wildcard
+//     shapes). One in an inline module gives no ref. The use,
+//     extern crate and mod declarations of a module also fill its scope.
+//     A path that starts with a name of the scope, or with crate, self,
+//     super or the name of a crate, stands for its full module path. A call and the trait of an impl block get that path as
 //     their alias, and FileResult.Imports maps it to itself. The type of a
 //     value gets it in its own text, with no alias. A declaration of the
-//     file comes before an import of its name. A glob import, a re-export and a use declaration in a
-//     function body are not followed. The module path of a file comes from
-//     its Cargo.toml (extract/rustmanifest.go). The gaps of the Rust entry
+//     module comes before an import of its name, and both come before a
+//     glob import. A glob name that a module of another file can give gets
+//     a GlobAlias, and FileResult.GlobNames holds the paths that pass 2
+//     tries. A re-export of another file and a use declaration in a
+//     function body are not followed. The module path of a file comes from its Cargo.toml (extract/rustmanifest.go). The gaps of the Rust entry
 //     in capability/matrix.go name each limit.
 //   - impl_item: the "type" field's struct/enum gets each of the impl
 //     block's own function_item children extracted as KindMethod nodes,
@@ -51,10 +52,14 @@
 //     2) — resolve.go promotes it to "implements" once the target resolves
 //     to an interface node, exactly like Java/C#/TS/Python's own extends/
 //     implements-shaped refs.
-//   - call_expression -> goextract.RefKindCalls. A bare identifier callee is
-//     an unqualified call (empty PkgAlias), unless the table of names.go
-//     holds it: its alias is then the module of the import and its name the
-//     last name of the path. A name that the function body binds or
+//   - call_expression -> goextract.RefKindCalls. A bare identifier callee
+//     that is a function of the file scope, or that the file scope does not
+//     know, is an unqualified call (empty PkgAlias). A function of an inline
+//     module has the path of the module after goextract.OwnModule as its
+//     alias. An imported name has the module of the import as its alias and
+//     the last name of the path as its name, and a glob name has a
+//     GlobAlias. A name that an inline module does not know has an
+//     UnknownAlias. A name that the function body binds or
 //     declares hides the import. A field_expression callee
 //     (`recv.method()`) classifies its receiver through receiver(), never
 //     by its case (D18): a name the body's TypeEnv declares gives its type,
@@ -71,7 +76,7 @@
 //     again as a Rust expression (macroargs.go), and records the calls there
 //     as it records each other call. Arguments that do not parse, and those
 //     of a macro that never runs them, give nothing. A name that the
-//     arguments declare is known in them alone. At the top level of a file,
+//     arguments declare is known in them alone. At the top level of a module,
 //     the file node is the caller.
 //
 // Explicitly out of scope for this mainstream tier (named for the D-11
@@ -88,6 +93,6 @@
 //     a default-bodied method, calling that method without overriding it) is
 //     not resolved — no conformance-retry pass exists for this tier
 //     (Pitfall 3's two-pass retry is a priority-4-only mechanism).
-//   - Items declared inside an inline `mod foo { ... }` block are not
-//     extracted (top-level-only scope, see above).
+//   - Items in a function body, and items past the limits of scope.go, are
+//     not extracted.
 package rustextract

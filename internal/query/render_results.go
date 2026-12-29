@@ -80,7 +80,7 @@ func renderLocationTableColumns(locs []Location, hasDefinition bool) string {
 	}
 	b.WriteString("\n")
 	for _, l := range locs {
-		fmt.Fprintf(&b, "| `%s` | %s | `%s:%d` |", l.Name, l.Kind, l.FilePath, l.StartLine)
+		fmt.Fprintf(&b, "| `%s` | %s | `%s:%d` |", l.Name, KindLabel(l.Kind, l.Module), l.FilePath, l.StartLine)
 		if hasDefinition {
 			if l.Definition != "" {
 				fmt.Fprintf(&b, " `%s` |", cell(l.Definition))
@@ -96,6 +96,16 @@ func renderLocationTableColumns(locs []Location, hasDefinition bool) string {
 		b.WriteString("\n")
 	}
 	return b.String()
+}
+
+// KindLabel is the text that shows the kind of a declaration in a row: the
+// kind, and "in" and the module when the file declares a module around it,
+// as in "function in tests".
+func KindLabel(kind, module string) string {
+	if module == "" {
+		return kind
+	}
+	return kind + " in " + module
 }
 
 // OverloadLabel is the text that marks a row of a query over overloads:

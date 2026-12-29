@@ -47,7 +47,7 @@ func writeLocationLineSuffix(b *strings.Builder, pal Palette, indent, name, kind
 // shared entry point RenderSearchFull uses for a node's line 1 (identical
 // to the plain default line).
 func writeNodeLine(b *strings.Builder, pal Palette, n *schema.Node) {
-	writeLocationLine(b, pal, "", n.Name, n.Kind, n.FilePath, n.StartLine)
+	writeLocationLine(b, pal, "", n.Name, query.KindLabel(n.Kind, n.Module), n.FilePath, n.StartLine)
 }
 
 // RenderSearch renders locs — the search default shape (D-01), one
@@ -56,7 +56,7 @@ func writeNodeLine(b *strings.Builder, pal Palette, n *schema.Node) {
 func RenderSearch(locs []query.Location, pal Palette, w io.Writer) error {
 	var b strings.Builder
 	for _, l := range locs {
-		writeLocationLine(&b, pal, "", l.Name, l.Kind, l.FilePath, l.StartLine)
+		writeLocationLine(&b, pal, "", l.Name, query.KindLabel(l.Kind, l.Module), l.FilePath, l.StartLine)
 	}
 	_, err := io.WriteString(w, b.String())
 	return err
@@ -102,7 +102,7 @@ func RenderCallers(r query.CallersResult, pal Palette, w io.Writer) error {
 	b.WriteString(" caller(s):\n")
 	writeDefinitionsLine(&b, pal, r.Symbol, r.Definitions)
 	for _, l := range r.Callers {
-		writeLocationLineSuffix(&b, pal, "  ", l.Name, l.Kind, l.FilePath, l.StartLine, query.RowSuffix(l))
+		writeLocationLineSuffix(&b, pal, "  ", l.Name, query.KindLabel(l.Kind, l.Module), l.FilePath, l.StartLine, query.RowSuffix(l))
 	}
 	_, err := io.WriteString(w, b.String())
 	return err
@@ -119,7 +119,7 @@ func RenderCallees(r query.CalleesResult, pal Palette, w io.Writer) error {
 	b.WriteString(" callee(s):\n")
 	writeDefinitionsLine(&b, pal, r.Symbol, r.Definitions)
 	for _, l := range r.Callees {
-		writeLocationLineSuffix(&b, pal, "  ", l.Name, l.Kind, l.FilePath, l.StartLine, query.RowSuffix(l))
+		writeLocationLineSuffix(&b, pal, "  ", l.Name, query.KindLabel(l.Kind, l.Module), l.FilePath, l.StartLine, query.RowSuffix(l))
 	}
 	_, err := io.WriteString(w, b.String())
 	return err
@@ -140,7 +140,7 @@ func RenderImpact(r query.ImpactResult, pal Palette, w io.Writer) error {
 	b.WriteString(" edge(s)\n")
 	writeDefinitionsLine(&b, pal, r.Symbol, r.Definitions)
 	for _, l := range r.Affected {
-		writeLocationLineSuffix(&b, pal, "  ", l.Name, l.Kind, l.FilePath, l.StartLine, query.RowSuffix(l))
+		writeLocationLineSuffix(&b, pal, "  ", l.Name, query.KindLabel(l.Kind, l.Module), l.FilePath, l.StartLine, query.RowSuffix(l))
 	}
 	_, err := io.WriteString(w, b.String())
 	return err
@@ -160,7 +160,7 @@ func RenderAffected(r query.AffectedResult, pal Palette, w io.Writer) error {
 		b.WriteString(" affected test(s):\n")
 	}
 	for _, l := range r.AffectedTests {
-		writeLocationLine(&b, pal, "  ", l.Name, l.Kind, l.FilePath, l.StartLine)
+		writeLocationLine(&b, pal, "  ", l.Name, query.KindLabel(l.Kind, l.Module), l.FilePath, l.StartLine)
 	}
 	for _, note := range r.Notes {
 		b.WriteString(pal.Label.Render(sanitizeControl("note: "+note)) + "\n")

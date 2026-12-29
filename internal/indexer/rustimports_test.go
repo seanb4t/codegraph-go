@@ -2,11 +2,13 @@ package indexer
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
 
 	"github.com/seanb4t/codegraph-go/internal/indexer/goextract"
+	"github.com/seanb4t/codegraph-go/internal/indexer/nodeid"
 )
 
 // rustCase is a tree of Rust files and each edge of one kind that its
@@ -34,7 +36,8 @@ func inLib(files map[string]string) map[string]string {
 }
 
 // edgesByName maps the qualified source of each edge of kind to its
-// targets, sorted, each as "file:name".
+// targets, sorted, each as "file:name", or as "file:module::name" for a
+// declaration in an inline module.
 func edgesByName(g *overloadGraph, kind string) map[string][]string {
 	byID := g.byID()
 	label := func(id string) string {
@@ -42,7 +45,7 @@ func edgesByName(g *overloadGraph, kind string) map[string][]string {
 		if n == nil {
 			return "no node " + id
 		}
-		return n.FilePath + ":" + n.QualifiedName
+		return n.FilePath + ":" + nodeid.ScopedName(n.Module, n.QualifiedName)
 	}
 	out := map[string][]string{}
 	for _, e := range g.edges {
@@ -293,7 +296,7 @@ func TestRustImportedTypes(t *testing.T) {
 		}), map[string][]string{"src/lib.rs:Fault": {"src/lib.rs:Report"}}},
 		{"an impl block for a type of an inline module", inLib(map[string]string{
 			"src/lib.rs": "mod b { pub struct Error; }\ntrait Report {}\npub struct Error;\npub struct Fault;\nimpl Report for b::Error {}\nimpl Report for Fault {}\n",
-		}), map[string][]string{"src/lib.rs:Fault": {"src/lib.rs:Report"}}},
+		}), map[string][]string{"src/lib.rs:Fault": {"src/lib.rs:Report"}, "src/lib.rs:b::Error": {"src/lib.rs:Report"}}},
 	})
 }
 
@@ -375,7 +378,8 @@ func TestRustManifestCrates(t *testing.T) {
 	})
 }
 
-// TestRustImportsNotFollowed checks the forms that give no edge. In each
+// TestRustImportsNotFollowed checks the forms that give no edge to the
+// declaration of another file. In each
 // case a second function shows that a form that the indexer follows does
 // give the edge.
 func TestRustImportsNotFollowed(t *testing.T) {
@@ -389,13 +393,11 @@ func TestRustImportsNotFollowed(t *testing.T) {
 			"crates/core/src/other.rs":  "fn other() { printer::trim(); }\n",
 		}
 	}
+	// deep is an import that is inside more lists than the extractor reads.
+	deep := "use " + strings.Repeat("{", 129) + "outside as printer" + strings.Repeat("}", 129) + ";"
 	coreOther := map[string][]string{"crates/core/src/other.rs:other": {"crates/printer/src/lib.rs:trim"}}
 	utilOther := map[string][]string{"src/lib.rs:other": {"src/util.rs:helper"}}
 	runRustCases(t, goextract.RefKindCalls, []rustCase{
-		{"a glob import", inLib(map[string]string{
-			"src/util.rs": utilHelper,
-			"src/lib.rs":  "use crate::util::*;\nfn run() { helper(); }\nfn other() { crate::util::helper(); }\n",
-		}), utilOther},
 		{"a path through a re-export", inLib(map[string]string{
 			"src/util.rs": utilHelper,
 			"src/lib.rs":  "pub use crate::util::helper;\n",
@@ -414,9 +416,18 @@ func TestRustImportsNotFollowed(t *testing.T) {
 			"src/lib.rs":  "fn helper() {}\nfn run() { use crate::util::helper; helper(); }\nfn other() { crate::util::helper(); }\nfn third() { helper(); }\n",
 		}), map[string][]string{"src/lib.rs:other": {"src/util.rs:helper"}, "src/lib.rs:third": {"src/lib.rs:helper"}}},
 		{"a body import with the name of a crate", core("fn run() { use crate::fake::printer; printer::trim(); }\n"), coreOther},
-		{"an inline module with the name of a crate", core("mod printer { pub fn trim() {} }\nfn run() { printer::trim(); }\n"), coreOther},
-		{"a module of an inline module with the name of a crate", core("mod inner { pub mod printer { pub fn trim() {} } }\nuse inner::printer;\nfn run() { printer::trim(); }\n"), coreOther},
+		{"an inline module with the name of a crate", core("mod printer { pub fn trim() {} }\nfn run() { printer::trim(); }\n"), map[string][]string{
+			"crates/core/src/main.rs:run":    {"crates/core/src/main.rs:printer::trim"},
+			"crates/core/src/other.rs:other": {"crates/printer/src/lib.rs:trim"},
+		}},
+		{"an inline module with the name of a crate, without the function", core("mod printer { pub fn other() {} }\nfn run() { printer::trim(); }\n"), coreOther},
+		{"a module of an inline module with the name of a crate", core("mod inner { pub mod printer { pub fn trim() {} } }\nuse inner::printer;\nfn run() { printer::trim(); }\n"), map[string][]string{
+			"crates/core/src/main.rs:run":    {"crates/core/src/main.rs:inner::printer::trim"},
+			"crates/core/src/other.rs:other": {"crates/printer/src/lib.rs:trim"},
+		}},
 		{"a crate of a function body with the name of a crate", core("fn run() { extern crate outside as printer; printer::trim(); }\n"), coreOther},
+		{"an import inside too many lists with the name of a crate", core(deep + "\nfn run() { printer::trim(); }\n"), coreOther},
+		{"a body import inside too many lists with the name of a crate", core("fn run() { " + deep + " printer::trim(); }\n"), coreOther},
 		{"a method of a type outside the repository", inLib(map[string]string{
 			"src/lib.rs": "pub struct Error;\nimpl Error { pub fn kind(&self) {} }\nfn kind() {}\ntrait Report { fn report(&self); }\nimpl Report for std::io::Error { fn report(&self) { self.kind(); } }\nfn other(e: &Error) { e.kind(); e.report(); }\n",
 		}), map[string][]string{"src/lib.rs:other": {"src/lib.rs:Error.kind"}}},

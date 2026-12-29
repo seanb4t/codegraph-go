@@ -129,14 +129,18 @@ func joinNodeRefs(nodes []*schema.Node, suffix func(i int) string) string {
 	return strings.Join(parts, ", ")
 }
 
-// fieldFacts returns the owner and language lines of a field's node
-// detail, and nothing for any other kind. The owner line names the
-// qualified name of the node that contains the field.
-func fieldFacts(d *DefinitionDetail) []string {
-	if d.Node.Kind != goextract.KindField {
-		return nil
-	}
+// nodeFacts returns the lines that follow the location of a definition:
+// its module, when it has one, and the owner and the language of a field.
+// The owner line names the qualified name of the node that contains the
+// field.
+func nodeFacts(d *DefinitionDetail) []string {
 	var lines []string
+	if d.Node.Module != "" {
+		lines = append(lines, "**Module:** "+d.Node.Module)
+	}
+	if d.Node.Kind != goextract.KindField {
+		return lines
+	}
 	if d.Owner != nil && d.Owner.QualifiedName != "" {
 		lines = append(lines, fmt.Sprintf("**Owner:** `%s`", d.Owner.QualifiedName))
 	}
@@ -147,15 +151,15 @@ func fieldFacts(d *DefinitionDetail) []string {
 // in its fixed regions (D-05b): "**name** (kind)", a blank line,
 // "**Location:**", "**Signature:**", the fixed Trail line, "**Calls →**"
 // (forward edges), and "**Called by ←**" (reverse edges) — each entry
-// list comma-joined via joinNodeRefs. A field adds its owner and language
-// after the location (fieldFacts). A data kind adds "**Accessed by ←**"
+// list comma-joined via joinNodeRefs. A module, and the owner and language
+// of a field, follow the location (nodeFacts). A data kind adds "**Accessed by ←**"
 // and "**Initialized to →**", also for an empty list.
 func RenderNode(d *DefinitionDetail) string {
 	n := d.Node
 	var b strings.Builder
 	fmt.Fprintf(&b, "**%s** (%s)\n\n", n.Name, n.Kind)
 	fmt.Fprintf(&b, "**Location:** %s:%d\n", n.FilePath, n.StartLine)
-	for _, line := range fieldFacts(d) {
+	for _, line := range nodeFacts(d) {
 		b.WriteString(line + "\n")
 	}
 	fmt.Fprintf(&b, "**Signature:** `%s`\n", n.Signature)
@@ -224,7 +228,7 @@ const (
 type nodeSectionFetch func(n *schema.Node) (*DefinitionDetail, error)
 
 // renderNodeSection renders one multi-def candidate's full detail
-// (name/kind, Location, Signature, verbatim source, and — only when
+// (name/kind, Location, Module when there is one, Signature, verbatim source, and — only when
 // non-empty — the Trail/Calls/CalledBy lines): the documented
 // renderNodeSection(cg, n, true) (RESEARCH §8). d.Source is the
 // definition's ENCLOSING FILE's full content — renderNodeSection slices
@@ -246,7 +250,7 @@ func renderNodeSection(d *DefinitionDetail) string {
 		"",
 		fmt.Sprintf("**Location:** %s:%d", n.FilePath, n.StartLine),
 	}
-	parts = append(parts, fieldFacts(d)...)
+	parts = append(parts, nodeFacts(d)...)
 	parts = append(parts,
 		fmt.Sprintf("**Signature:** `%s`", n.Signature),
 		"",
@@ -314,7 +318,7 @@ func RenderNodeMultiDef(symbol string, matches []*schema.Node, fetch nodeSection
 		b.WriteString("**Other definitions**\n")
 		capped, more := CapDefinitions(listed)
 		for _, n := range capped {
-			fmt.Fprintf(&b, "- `%s` (%s) — %s:%d\n", n.Name, n.Kind, n.FilePath, n.StartLine)
+			fmt.Fprintf(&b, "- `%s` (%s) — %s:%d\n", n.Name, KindLabel(n.Kind, n.Module), n.FilePath, n.StartLine)
 		}
 		if more > 0 {
 			fmt.Fprintf(&b, "- … +%d more\n", more)

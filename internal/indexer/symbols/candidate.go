@@ -56,11 +56,22 @@ func Reachable(n *schema.Node, fileExports bool) bool {
 	return true
 }
 
+// ModuleKeyOf returns the module key of the declaration n of a file with
+// the module key fileKey. A Rust declaration in an inline module has the
+// key that it has in a module file of that path. Every other declaration
+// has the key of its file.
+func ModuleKeyOf(fileKey string, n *schema.Node) string {
+	if n.GetLanguage() != "rust" || n.GetModule() == "" {
+		return fileKey
+	}
+	return fileKey + "::" + n.GetModule()
+}
+
 // Pick chooses the id that a name resolves to (WR-01, design D3), as a
 // pure function of the candidate set. First, in each group of
-// candidates with one kind, qualified name, file and signature key, the
-// copies of a repeated declaration, it keeps the copy whose id is the
-// DeclID of the group: the first copy in source order, when the
+// candidates with one kind, module, qualified name, file and signature
+// key, the copies of a repeated declaration, it keeps the copy whose id is
+// the DeclID of the group: the first copy in source order, when the
 // extractor keyed it by its parameters alone. A copy under a
 // conditional-compilation block has a key the group cannot see
 // (goextract.ConditionalBlockKey), so a group without such a candidate
@@ -71,11 +82,12 @@ func Pick(cands []Candidate) string {
 		return cands[0].ID
 	}
 	// groupKey names the copies of one declaration.
-	type groupKey struct{ kind, qualifiedName, filePath, key string }
+	type groupKey struct{ kind, name, filePath, key string }
 	best := make(map[groupKey]string, len(cands))
 	for _, c := range cands {
-		group := groupKey{c.Kind, c.QualifiedName, c.FilePath, c.Key}
-		first := nodeid.DeclID(c.Kind, c.QualifiedName, c.FilePath, c.Key)
+		name := nodeid.ScopedName(c.Node.GetModule(), c.QualifiedName)
+		group := groupKey{c.Kind, name, c.FilePath, c.Key}
+		first := nodeid.DeclID(c.Kind, name, c.FilePath, c.Key)
 		cur, ok := best[group]
 		switch {
 		case !ok:

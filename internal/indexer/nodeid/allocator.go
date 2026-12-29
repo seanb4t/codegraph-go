@@ -49,8 +49,18 @@ func SignatureKey(params []ParamKey) string {
 	return "(" + strings.Join(parts, ",") + ")"
 }
 
+// ScopedName returns the name part of the id of a declaration that the
+// file declares in module: the qualified name alone for the module "".
+func ScopedName(module, qualifiedName string) string {
+	if module == "" {
+		return qualifiedName
+	}
+	return module + "::" + qualifiedName
+}
+
 // DeclID is the id of a declaration with a signature key: the hash of
-// kind, qualified name, file path and key. A declaration without a
+// kind, name, file path and key. The name of a declaration in a module of
+// its file is its ScopedName, not its qualified name. A declaration without a
 // signature, such as a type or a constant, has an empty key and gets
 // NodeID, so its id is the same as before signature keys existed.
 func DeclID(kind, qualifiedName, filePath, signatureKey string) string {

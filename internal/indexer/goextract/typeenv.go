@@ -325,3 +325,31 @@ func ShadowAlias(env *TypeEnv, name string, pos uint32) string {
 func UnknownAlias(kind string) string {
 	return "<" + kind + ">"
 }
+
+// OwnModule starts the module path of a declaration in an inline module of
+// the file that a reference is in: the declaration f of the module a::b is
+// `self::a::b::f`. Pass 2 looks for it in that file only. A
+// return type keeps its path as written and can start with it too.
+const OwnModule = "self::"
+
+// globPrefix starts each alias of FileResult.GlobNames. A receiver type can
+// hold the type arguments as written, and "#" follows no name there but in
+// the arguments of a macro: `Wrap<glob::Pattern>` holds no alias.
+const globPrefix = "<glob#"
+
+// GlobAlias is the alias of entry n of FileResult.GlobNames. It stands for
+// the path of the name in the alias, the receiver type and the argument
+// types of a reference, and pass 2 puts a path in its place.
+func GlobAlias(n int) string {
+	return globPrefix + strconv.Itoa(n) + ">"
+}
+
+// CutGlobAlias returns the first GlobAlias in typ and the text around it.
+func CutGlobAlias(typ string) (before, alias, after string, ok bool) {
+	before, rest, ok := strings.Cut(typ, globPrefix)
+	if !ok {
+		return typ, "", "", false
+	}
+	_, after, ok = strings.Cut(rest, ">")
+	return before, typ[len(before) : len(typ)-len(after)], after, ok
+}

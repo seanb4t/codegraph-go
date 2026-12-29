@@ -9,16 +9,18 @@ import (
 	"github.com/seanb4t/codegraph-go/internal/schema"
 )
 
-// Location is the lightweight locations-only projection Search returns
-// (D-06) — name/kind/filePath/startLine only, no source body/signature.
-// It is exported so 03-04's callers/callees/impact commands can reuse the
-// same shape (callers.json/callees.json/impact.json all wrap this exact
-// field set, per RESEARCH's Code Examples).
+// Location is the row that search, callers, callees, impact and affected
+// return: a declaration and its place, with no source body.
 type Location struct {
 	Name      string `json:"name"`
 	Kind      string `json:"kind"`
 	FilePath  string `json:"filePath"`
 	StartLine int32  `json:"startLine"`
+
+	// Module is the path of the modules that the file declares around the
+	// symbol (schema.Node.module), or "" for none. KindLabel gives the
+	// text of a row.
+	Module string `json:"module,omitempty"`
 
 	// Signature and Ambiguous are set when the query spans an overload
 	// set or selects one overload, and are empty otherwise. In callers
@@ -193,14 +195,8 @@ func (e *Engine) Search(term, kind string, limit int) ([]Location, error) {
 		n = MaxLimit
 	}
 	locations := make([]Location, n)
-	for i := 0; i < n; i++ {
-		node := ranked[i].node
-		locations[i] = Location{
-			Name:      node.Name,
-			Kind:      node.Kind,
-			FilePath:  node.FilePath,
-			StartLine: node.StartLine,
-		}
+	for i := range locations {
+		locations[i] = nodeLocation(ranked[i].node)
 	}
 	return locations, nil
 }
@@ -216,6 +212,7 @@ type queryNodeJSON struct {
 	Kind          string  `json:"kind"`
 	Name          string  `json:"name"`
 	QualifiedName string  `json:"qualifiedName"`
+	Module        string  `json:"module,omitempty"`
 	FilePath      string  `json:"filePath"`
 	Language      string  `json:"language"`
 	StartLine     int32   `json:"startLine"`
@@ -253,6 +250,7 @@ func renderQueryNodeJSON(n *schema.Node) queryNodeJSON {
 		Kind:          n.Kind,
 		Name:          n.Name,
 		QualifiedName: n.QualifiedName,
+		Module:        n.Module,
 		FilePath:      n.FilePath,
 		Language:      n.Language,
 		StartLine:     n.StartLine,

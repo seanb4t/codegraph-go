@@ -6,6 +6,8 @@ import (
 	"strings"
 
 	tree_sitter "github.com/tree-sitter/go-tree-sitter"
+
+	"github.com/seanb4t/codegraph-go/internal/indexer/goextract"
 )
 
 // useLeaf is one name that a use declaration gives, or a glob.
@@ -20,34 +22,41 @@ type useLeaf struct {
 	// local is the name that the file gives to the path, "_" for `as _`,
 	// and "" for a glob.
 	local string
+	// glob marks a glob import. Its path is the module that it names.
+	glob bool
 	// self marks a `self` in a list, which gives a module or a type and
 	// never a function.
 	self      bool
 	line, col int32
 }
 
-// useLeaves returns the leaves of the use declarations at the top level
-// of root, in source order.
-func useLeaves(root *tree_sitter.Node, src []byte) []useLeaf {
-	var out []useLeaf
+// useLeaves returns the leaves of the use declarations among the children
+// of root, in source order. complete is false when a limit left one out
+// (leavesOf).
+func useLeaves(root *tree_sitter.Node, src []byte, fits func(size int) bool) (out []useLeaf, complete bool) {
+	complete = true
 	for i := uint(0); i < root.NamedChildCount(); i++ {
 		decl := root.NamedChild(i)
 		if decl.Kind() == "use_declaration" {
-			out = append(out, leavesOf(decl, src)...)
+			leaves, all := leavesOf(decl, src, fits)
+			out = append(out, leaves...)
+			complete = complete && all
 		}
 	}
-	return out
+	return out, complete
 }
 
 // leavesOf returns the leaves of one use declaration, which can hold
-// lists inside lists.
-func leavesOf(decl *tree_sitter.Node, src []byte) []useLeaf {
+// lists inside lists. It leaves out what is inside more than maxPathNames
+// lists, and each path whose size fits refuses: each path in a list repeats
+// the path before the list. complete is false when it left one out.
+func leavesOf(decl *tree_sitter.Node, src []byte, fits func(size int) bool) (out []useLeaf, complete bool) {
 	arg := decl.ChildByFieldName("argument")
 	if arg == nil {
-		return nil
+		return nil, true
 	}
+	complete = true
 	pos := decl.StartPosition()
-	var out []useLeaf
 	add := func(l useLeaf) {
 		if l.written == "" {
 			return
@@ -55,11 +64,21 @@ func leavesOf(decl *tree_sitter.Node, src []byte) []useLeaf {
 		l.line, l.col = int32(pos.Row)+1, int32(pos.Column)
 		out = append(out, l)
 	}
-	var walk func(written string, prefix []string, n *tree_sitter.Node)
-	walk = func(written string, prefix []string, n *tree_sitter.Node) {
-		// under returns the path of c below the lists around it.
+	// lists is the number of lists around n.
+	var walk func(written string, prefix []string, n *tree_sitter.Node, lists int)
+	walk = func(written string, prefix []string, n *tree_sitter.Node, lists int) {
+		if lists > maxPathNames {
+			complete = false
+			return
+		}
+		// under returns the path of c below the lists around it, or the zero
+		// leaf when the path does not fit.
 		under := func(c *tree_sitter.Node) useLeaf {
 			text := c.Utf8Text(src)
+			if !fits(len(written) + len(text)) {
+				complete = false
+				return useLeaf{}
+			}
 			l := useLeaf{written: joinRustPath(written, text)}
 			if c.Kind() == "self" && len(prefix) > 0 {
 				l.path, l.self = prefix, true
@@ -85,30 +104,34 @@ func leavesOf(decl *tree_sitter.Node, src []byte) []useLeaf {
 			}
 			add(l)
 		case "use_wildcard":
-			l := useLeaf{written: written}
+			l := useLeaf{written: written, path: prefix, glob: true}
 			for i := uint(0); i < n.NamedChildCount(); i++ {
-				l.written = joinRustPath(written, n.NamedChild(i).Utf8Text(src))
+				module := under(n.NamedChild(i))
+				l.written, l.path = module.written, module.path
 			}
 			add(l)
 		case "use_list":
 			for i := uint(0); i < n.NamedChildCount(); i++ {
-				walk(written, prefix, n.NamedChild(i))
+				walk(written, prefix, n.NamedChild(i), lists+1)
 			}
 		case "scoped_use_list":
 			if p := n.ChildByFieldName("path"); p != nil {
 				l := under(p)
+				if l.written == "" {
+					return
+				}
 				written, prefix = l.written, l.path
 			} else if len(prefix) == 0 {
 				// `use ::{a::b}`: each path of the list starts with a crate.
 				written, prefix = "::", []string{""}
 			}
 			if list := n.ChildByFieldName("list"); list != nil {
-				walk(written, prefix, list)
+				walk(written, prefix, list, lists)
 			}
 		}
 	}
-	walk("", nil, arg)
-	return out
+	walk("", nil, arg, 0)
+	return out, complete
 }
 
 // joinRustPath joins two parts of a path. The prefix "::" starts a path at
@@ -154,34 +177,8 @@ func pathNames(n *tree_sitter.Node, src []byte) []string {
 // directory.
 var TargetDirs = []string{"src/bin", "tests", "benches", "examples"}
 
-// nameTable holds the names that the declarations at the top level of a
-// file give, each with the full path that it stands for: a crate, and then
-// modules and an item, with "::" between them. Rust has one namespace for
-// modules and types and one for functions, so a name has two slots.
-type nameTable struct {
-	// key is the module key of the file.
-	key string
-	// crate is the path that `crate` names in the file, and base the path
-	// that the child modules of the file have below them. base is key,
-	// but for a root file with no key of its own (rootPaths).
-	crate, base string
-	// root marks a root file of a crate. There `crate` and `self` name the
-	// file, so a declaration of it comes first.
-	root bool
-	// modules holds the module slots. The path "" marks a name with no
-	// full path, such as the name of an inline module.
-	modules map[string]string
-	// leaves holds the leaf slots: a type, a function or a module.
-	leaves map[string]string
-	// types and values are the names of the types, and of the functions,
-	// tuple structs, constants and statics, that the file declares. Each
-	// hides an import of its name: the compiler takes both only when the
-	// import gives another kind of name, such as a macro.
-	types, values map[string]bool
-}
-
-// rootPaths returns the fields crate, base and root of the file relPath
-// with the module key key. The key of a root file is that of its crate. A
+// rootPaths returns the fields crate, base and root of the scope of the
+// file relPath with the module key key. The key of a root file is that of its crate. A
 // file of TargetDirs is the exception: `tests/a.rs` and `tests/a/main.rs`
 // are root files, but their keys do not say so, because another root file
 // can hold `tests/a.rs` as its module.
@@ -205,188 +202,25 @@ func rootPaths(key, relPath string) (crate, base string, root bool) {
 	return crate, key, false
 }
 
-// newNameTable returns the names of the file relPath with the module key
-// key. The first declaration that fills a slot keeps it. A use path can
-// start with a name that a mod or an extern crate declaration gives,
-// wherever that is in the file, so those go first. No glob and no `as _`
-// gives a name. A leaf whose path has no full form, as one through an
-// inline module, blocks its name, so that no crate of that name takes its
-// place.
-func newNameTable(key, relPath string, root *tree_sitter.Node, src []byte, leaves []useLeaf) nameTable {
-	t := nameTable{
-		key: key, modules: make(map[string]string), leaves: make(map[string]string),
-		types: make(map[string]bool), values: make(map[string]bool),
-	}
-	t.crate, t.base, t.root = rootPaths(key, relPath)
-	fill := func(slots map[string]string, name, path string) {
-		if _, filled := slots[name]; !filled {
-			slots[name] = path
-		}
-	}
-	for i := uint(0); i < root.NamedChildCount(); i++ {
-		decl := root.NamedChild(i)
-		name := decl.ChildByFieldName("name")
-		if name == nil {
-			continue
-		}
-		text := name.Utf8Text(src)
-		switch decl.Kind() {
-		case "mod_item":
-			path := ""
-			if decl.ChildByFieldName("body") == nil {
-				path = joinRustPath(t.base, text)
-			}
-			fill(t.modules, text, path)
-		case "function_item", "const_item", "static_item":
-			t.values[text] = true
-		case "struct_item":
-			t.types[text] = true
-			if body := decl.ChildByFieldName("body"); body != nil && body.Kind() == "ordered_field_declaration_list" {
-				t.values[text] = true
-			}
-		case "enum_item", "union_item", "trait_item", "type_item":
-			t.types[text] = true
-		case "extern_crate_declaration":
-			local := text
-			if alias := decl.ChildByFieldName("alias"); alias != nil {
-				local = alias.Utf8Text(src)
-			}
-			if text == "self" {
-				text = t.crate
-			}
-			if local != "_" {
-				fill(t.modules, local, text)
-			}
-		}
-	}
-	// imported holds the path of each leaf that a use path can start with.
-	// `use a` and `use a::a` are no such leaves: a path that starts with a
-	// means the module or the crate.
-	imported := make(map[string][]string)
-	for _, l := range leaves {
-		if _, ok := imported[l.local]; !ok && !l.self && l.local != "" && l.local != "_" && len(l.path) > 0 && l.path[0] != l.local {
-			imported[l.local] = l.path
-		}
-	}
-	// through returns the full path of the use path names. A first name
-	// that another leaf gives stands for the path of that leaf. A chain of
-	// such leaves has no full path.
-	through := func(names []string) (string, bool) {
-		if len(names) == 0 {
-			return "", false
-		}
-		first := names[0]
-		if _, isModule := t.modules[first]; !isModule && !t.types[first] && imported[first] != nil {
-			names = slices.Concat(imported[first], names[1:])
-			if first = names[0]; imported[first] != nil {
-				return "", false
-			}
-		}
-		return t.full(names, false)
-	}
-	for _, self := range []bool{true, false} {
-		for _, l := range leaves {
-			if l.self != self || l.local == "" || l.local == "_" {
-				continue
-			}
-			path, ok := through(l.path)
-			switch {
-			case !ok:
-				fill(t.modules, l.local, "")
-			case self:
-				fill(t.modules, l.local, path)
-			default:
-				fill(t.leaves, l.local, path)
-			}
-		}
-	}
-	return t
-}
-
-// full returns the full path that names stands for in the file, and false
-// when it has none. The first name is read as crate, self or super, then
-// in the module slots, then, with withLeaves, in the leaf slots, and is
-// else the name of a crate. A type of the file comes before both slots.
-// With withLeaves, its path has no module, also after `self`, or after
-// `crate` in a root file: two root files can have one module key.
-func (t nameTable) full(names []string, withLeaves bool) (string, bool) {
-	if len(names) == 0 {
-		return "", false
-	}
-	first, rest := names[0], names[1:]
-	if withLeaves && len(rest) > 0 && t.types[rest[0]] && t.namesFile(first) {
-		return strings.Join(rest, "::"), true
-	}
-	path := first
-	switch first {
-	case "crate":
-		path = t.crate
-		if t.root && len(rest) == 1 && (t.types[rest[0]] || t.values[rest[0]]) {
-			path = t.key
-		}
-	case "self":
-		path = t.key
-		if len(rest) > 0 && t.modules[rest[0]] == joinRustPath(t.base, rest[0]) {
-			path = t.base
-		}
-	case "super":
-		path, rest = t.key, names
-	case "Self":
-		return "", false
-	case "":
-		// A path that starts with "::" starts with a crate, whatever the
-		// file declares.
-		if len(rest) == 0 {
-			return "", false
-		}
-		path, rest = rest[0], rest[1:]
-	default:
-		if t.types[first] {
-			break
-		}
-		if module, ok := t.modules[first]; ok {
-			path = module
-		} else if leaf, ok := t.leaves[first]; ok && withLeaves {
-			path = leaf
-		}
-		if path == "" {
-			return "", false
-		}
-	}
-	for len(rest) > 0 && rest[0] == "super" {
-		parent, _, ok := strings.CutLast(path, "::")
-		if !ok {
-			return "", false
-		}
-		path, rest = parent, rest[1:]
-	}
-	if len(rest) > 0 {
-		path += "::" + strings.Join(rest, "::")
-	}
-	return path, true
-}
-
-// namesFile reports whether name, the first name of a path, names the
-// module of the file itself.
-func (t nameTable) namesFile(name string) bool {
-	return name == "self" || name == "crate" && t.root
-}
-
 // bodyNames are the names that a function body gives, or the arguments of
 // a macro. They hide the names of the file in the whole function, or in
 // all of the arguments, because the extractor does not follow blocks. A
 // nil bodyNames holds no name.
 type bodyNames struct {
 	// parent holds the names around the arguments of a macro. It is nil
-	// for a function body, and for a macro at the top level of a file.
+	// for a function body, and for a macro at the top level of a module.
 	parent *bodyNames
 	// values are the names that a pattern binds, and the names of nested
 	// functions. They hide an imported function, and no module. A function
-	// that the file declares stays the target of its name.
+	// that the module under extraction declares stays the target of its name.
 	values map[string]bool
-	// items are the names of the imports, the types and the modules of the
-	// body. They hide both slots.
+	// items are the names of the imports, the types, the modules and the type
+	// parameters of the body. They hide a name of the module in both
+	// namespaces.
 	items map[string]bool
+	// partial marks a body with an import that leavesOf left out. Each name
+	// can be the one of that import, so each name counts as an item.
+	partial bool
 }
 
 // newBodyNames returns an empty set of names whose lookups fall back to
@@ -405,22 +239,34 @@ func (b *bodyNames) hasValue(name string) bool {
 	return false
 }
 
-// hasItem reports whether name is one of the items of b or of a parent.
+// hasItem reports whether name is, or can be, one of the items of b or of a
+// parent.
 func (b *bodyNames) hasItem(name string) bool {
 	for ; b != nil; b = b.parent {
-		if b.items[name] {
+		if b.partial || b.items[name] {
 			return true
 		}
 	}
 	return false
 }
 
+// addTypeParameters adds the names of the type parameters of decl.
+func (b *bodyNames) addTypeParameters(decl *tree_sitter.Node, src []byte) {
+	if params := decl.ChildByFieldName("type_parameters"); params != nil {
+		b.add(params, src)
+	}
+}
+
 // add adds the names that the code at root and below it gives. The
 // parameters of a function count, and so do the names of nested functions
-// and closures. The name of a function item that is root itself does not.
+// and closures. The name of a function item that is root itself does not,
+// and neither do the type parameters of a declaration: they are names of
+// that declaration alone (addTypeParameters).
 func (b *bodyNames) add(root *tree_sitter.Node, src []byte) {
 	walkDescendants(root, func(n *tree_sitter.Node) bool {
 		switch n.Kind() {
+		case "type_parameters":
+			return n.Id() == root.Id()
 		case "parameter", "let_declaration", "let_condition", "for_expression":
 			bindPattern(n.ChildByFieldName("pattern"), src, b.values)
 		case "match_pattern":
@@ -438,7 +284,7 @@ func (b *bodyNames) add(root *tree_sitter.Node, src []byte) {
 			if name := n.ChildByFieldName("name"); name != nil && n.Id() != root.Id() {
 				b.values[name.Utf8Text(src)] = true
 			}
-		case "struct_item", "enum_item", "union_item", "trait_item", "type_item", "mod_item":
+		case "struct_item", "enum_item", "union_item", "trait_item", "type_item", "mod_item", "type_parameter", "const_parameter":
 			if name := n.ChildByFieldName("name"); name != nil {
 				b.items[name.Utf8Text(src)] = true
 			}
@@ -451,7 +297,10 @@ func (b *bodyNames) add(root *tree_sitter.Node, src []byte) {
 				b.items[local.Utf8Text(src)] = true
 			}
 		case "use_declaration":
-			for _, l := range leavesOf(n, src) {
+			left := maxPathText
+			leaves, complete := leavesOf(n, src, func(size int) bool { left -= size; return left >= 0 })
+			b.partial = b.partial || !complete
+			for _, l := range leaves {
 				if l.local != "" {
 					b.items[l.local] = true
 				}
@@ -487,20 +336,20 @@ func bindPattern(n *tree_sitter.Node, src []byte, names map[string]bool) {
 	})
 }
 
-// pathIn returns the full path that n names inside the function under
-// extraction, and false when it has none: a name of the body hides the
-// first name, or n is no plain path. onlyModule reports a path of crate,
-// self and super alone, which never names a type.
-func (ex *extractor) pathIn(n *tree_sitter.Node) (path string, onlyModule, ok bool) {
-	names := pathNames(n, ex.src)
+// typePath returns the type or the trait that n names inside the function
+// under extraction, as pass 2 reads it, and "" when it has no path: a name
+// of the body hides the first name, or n is no plain path. An inline
+// module that does not know a name has no type of that name.
+func (ex *extractor) typePath(n *tree_sitter.Node) string {
+	return ex.typeName(pathNames(n, ex.src))
+}
+
+// typeName is typePath for the names of a path.
+func (ex *extractor) typeName(names []string) string {
 	if len(names) == 0 || ex.body.hasItem(names[0]) {
-		return "", false, false
+		return ""
 	}
-	path, ok = ex.names.full(names, true)
-	onlyModule = !slices.ContainsFunc(names, func(name string) bool {
-		return name != "crate" && name != "self" && name != "super"
-	})
-	return itemPath(path), onlyModule, ok
+	return ex.text(ex.noCrate(ex.scope.find(names, typeNames, false)))
 }
 
 // modulePath returns path, the path of a module, with no `r#` before a
@@ -520,15 +369,22 @@ func itemPath(path string) string {
 	return modulePath(module) + "::" + item
 }
 
-// ownTypeName returns the name of the type that path, a full path or one
-// name, names in the file under extraction, and false when path names a
-// type of another module.
-func (ex *extractor) ownTypeName(path string) (string, bool) {
+// ownType returns the scope and the name of the type that path, a result
+// of typePath, names in the file under extraction. The scope is nil when
+// path names a type of another file.
+func (ex *extractor) ownType(path string) (*scope, string) {
 	module, name, ok := strings.CutLast(path, "::")
 	if !ok {
-		return path, true
+		return ex.scopes[0], path
 	}
-	return name, module == ex.names.key
+	module, own := strings.CutPrefix(module, goextract.OwnModule)
+	switch {
+	case !own:
+		return nil, name
+	case ex.scope.path == module:
+		return ex.scope, name
+	}
+	return ex.byPath[module], name
 }
 
 // moduleAlias makes module, a full path, an entry of the imports of the
@@ -543,9 +399,10 @@ func (ex *extractor) moduleAlias(module string) string {
 // typeText returns the text of the type n with the full path of its name
 // in place of the written one: `&L<u8>` gives `&mylib::text::Line<u8>`
 // after `use crate::text::Line as L`. It drops the lifetime of a
-// reference, because it is no part of the type. A type of one name that
-// the file does not import stays as written, and so does each form that is
-// no path, such as a tuple. The result is "" for a path with no full form.
+// reference, because it is no part of the type. In the file scope, a type
+// of one name that the file does not import stays as written, and so does
+// each form that is no path, such as a tuple. The result is "" for a name
+// or a path that typePath cannot read.
 func (ex *extractor) typeText(n *tree_sitter.Node) string {
 	if n == nil {
 		return ""
@@ -573,8 +430,7 @@ func (ex *extractor) typeText(n *tree_sitter.Node) string {
 		if text := n.Utf8Text(ex.src); text == "Self" {
 			return text
 		}
-		path, _, _ := ex.pathIn(n)
-		return path
+		return ex.typePath(n)
 	}
 	return n.Utf8Text(ex.src)
 }

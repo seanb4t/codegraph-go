@@ -10,7 +10,7 @@ import (
 )
 
 // maxMacroDepth is the number of macro invocations that the extractor
-// follows from a function body, or from the top level of a file, into the
+// follows from a function body, or from the top level of a module, into the
 // arguments of each other.
 const maxMacroDepth = 8
 
@@ -123,9 +123,9 @@ func (ex *extractor) readMacro(fromID string, inv *tree_sitter.Node) {
 	ex.body, ex.env = body, env
 }
 
-// collectRootMacros records the calls in the arguments of the macros at
-// the top level of the file. No function is around them, so the file is
-// the caller.
+// collectRootMacros records the calls in the arguments of the macros that
+// are items of a module. No function is around them, so the file is the
+// caller.
 // The expression of a statement is its first child, and a comment before
 // the semicolon is one more.
 func (ex *extractor) collectRootMacros(root *tree_sitter.Node) {

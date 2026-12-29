@@ -203,6 +203,32 @@ func TestRenderNodeStrippedEqualsMarkdownContract(t *testing.T) {
 	start := &schema.Node{Id: "s1", Name: "start", Kind: "function", FilePath: "main.go", StartLine: 3}
 	use := &schema.Node{Id: "u1", Name: "use", Kind: "function", FilePath: "main.go", StartLine: 9}
 
+	t.Run("a definition in a module", func(t *testing.T) {
+		n := &schema.Node{Id: "m1", Name: "f", Kind: "function", FilePath: "src/lib.rs", StartLine: 1, Module: "tests", Signature: "()"}
+		singleDef(t, &query.DefinitionDetail{Node: n})
+	})
+
+	t.Run("more definitions in modules than the view shows in full", func(t *testing.T) {
+		var matches []*schema.Node
+		for i := range 18 {
+			matches = append(matches, &schema.Node{Id: strconv.Itoa(i), Name: "f", Kind: "function", FilePath: "src/lib.rs", StartLine: int32(i + 1), EndLine: int32(i + 1), Module: "m" + strconv.Itoa(i), Signature: "()"})
+		}
+		fetch := func(n *schema.Node) (*query.DefinitionDetail, error) {
+			return &query.DefinitionDetail{Node: n, Source: []byte(strings.Repeat("fn f() {}\n", 18))}, nil
+		}
+		var buf bytes.Buffer
+		if err := RenderNode(query.NodeDetail{Mode: query.NodeDetailModeMultiDef, Multi: query.NewMultiDefDetail("f", matches, fetch)}, NewPalette(true), &buf); err != nil {
+			t.Fatalf("RenderNode: %v", err)
+		}
+		want, err := query.RenderNodeMultiDef("f", matches, fetch)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, want := stripANSI(buf.String()), markdownToPlainContract(want); got != want {
+			t.Errorf("stripped =\n%q\nwant\n%q", got, want)
+		}
+	})
+
 	t.Run("SingleDef variable", func(t *testing.T) {
 		n := &schema.Node{Id: "v1", Name: "run", Kind: "variable", FilePath: "main.go", StartLine: 7, Signature: "var run = start"}
 		singleDef(t, &query.DefinitionDetail{

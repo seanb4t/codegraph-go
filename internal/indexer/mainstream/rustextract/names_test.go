@@ -25,6 +25,10 @@ use {v, w::x};
 use y;
 `
 
+// TestRustNames checks the names that the scope of a file has: the modules
+// and crates that it declares or a `self` in a list gives, the leaves of
+// its use declarations, and the full path of each. The path "" is a name
+// with no path.
 func TestRustNames(t *testing.T) {
 	type slots = map[string]string
 	for _, tc := range []struct {
@@ -43,8 +47,8 @@ func TestRustNames(t *testing.T) {
 		{"extern crate", "k::m", "extern crate a;", slots{"a": "a"}, slots{}},
 		{"extern crate with as", "k::m", "extern crate a as b; use b::c;", slots{"b": "a"}, slots{"c": "a::c"}},
 		{"a child module", "k::m", "mod x;", slots{"x": "k::m::x"}, slots{}},
-		{"an inline module", "k::m", "mod x { pub fn f() {} } use x::f; use a::b;", slots{"x": "", "f": ""}, slots{"b": "a::b"}},
-		{"a module through an inline one", "k::m", "mod x { pub mod a { } } use x::a; use a::b;", slots{"x": "", "a": "", "b": ""}, slots{}},
+		{"an inline module", "k::m", "mod x { pub fn f() {} } use x::f; use a::b;", slots{"x": "k::m::x"}, slots{"f": "self::x::f", "b": "a::b"}},
+		{"a module through an inline one", "k::m", "mod x { pub mod a { } } use x::a; use a::b;", slots{"x": "k::m::x"}, slots{"a": "k::m::x::a", "b": "self::x::a::b"}},
 		{"a module and its function", "k::m", "use a::parse::{self, parse};", slots{"parse": "a::parse"}, slots{"parse": "a::parse::parse"}},
 		{"a child module and its function", "k", "mod walk; pub use walk::walk;", slots{"walk": "k::walk"}, slots{"walk": "k::walk::walk"}},
 		{"a child module after the use", "k", "use walk::go; mod walk;", slots{"walk": "k::walk"}, slots{"go": "k::walk::go"}},
@@ -61,7 +65,7 @@ func TestRustNames(t *testing.T) {
 		{"a module that as renames", "k", "mod a; use a as b; use b::c;", slots{"a": "k::a"}, slots{"b": "k::a", "c": "k::a::c"}},
 		{"a crate that as renames", "k::m", "use a as b; use b::c::d;", slots{}, slots{"b": "a", "d": "a::c::d"}},
 		{"a path with no name", "k::m", "use $x as y; use $a::b as c; use d::e;", slots{"y": "", "c": ""}, slots{"e": "d::e"}},
-		{"a chain of other uses", "k::m", "use c::d; use b::c; use a::b;", slots{"d": ""}, slots{"b": "a::b", "c": "a::b::c"}},
+		{"a chain of other uses", "k::m", "use c::d; use b::c; use a::b;", slots{}, slots{"b": "a::b", "c": "a::b::c", "d": "a::b::c::d"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			tree, err := newTestParser(t).Parse([]byte(tc.src), nil)
@@ -70,11 +74,34 @@ func TestRustNames(t *testing.T) {
 			}
 			defer tree.Close()
 			root := tree.Inner().(*tree_sitter.Tree).RootNode()
-			table := newNameTable(tc.key, "src/m.rs", root, []byte(tc.src), useLeaves(root, []byte(tc.src)))
-			if diff := cmp.Diff(tc.modules, table.modules); diff != "" {
+			s := newScopes(tc.key, "src/m.rs", root, []byte(tc.src))[0]
+			modules, leaves := slots{}, slots{}
+			for name, path := range s.modules {
+				modules[name] = path
+			}
+			for name, child := range s.children {
+				modules[name] = child.key
+			}
+			for name := range s.imported {
+				for _, i := range s.imported[name] {
+					p := s.leafPlace(i, typeNames)
+					path := p.text()
+					if p.kind == modulePlace {
+						path = p.scope.key
+					}
+					into := leaves
+					if s.leaves[i].self || path == "" {
+						into = modules
+					}
+					if _, ok := into[name]; !ok {
+						into[name] = path
+					}
+				}
+			}
+			if diff := cmp.Diff(tc.modules, modules); diff != "" {
 				t.Errorf("module slots (-want +got):\n%s", diff)
 			}
-			if diff := cmp.Diff(tc.leaves, table.leaves); diff != "" {
+			if diff := cmp.Diff(tc.leaves, leaves); diff != "" {
 				t.Errorf("leaf slots (-want +got):\n%s", diff)
 			}
 		})
@@ -109,7 +136,8 @@ func TestRustNames(t *testing.T) {
 
 // TestRustReferencePaths checks the reference that each form of a path
 // gives. Each source has one call of the name `target`, or an impl block
-// with the trait `target`. The file is the module k::m.
+// with the trait `target`. The file is the module k::m. The alias of a
+// module that the file declares inside itself starts with `self::`.
 func TestRustReferencePaths(t *testing.T) {
 	type ref struct{ Alias, Receiver, Name string }
 	local, unknown := goextract.LocalAlias, goextract.UnknownAlias
@@ -165,7 +193,7 @@ func TestRustReferencePaths(t *testing.T) {
 		{"a raw module in a path", "fn f() { crate::r#type::B::target(); }", ref{"k::type::B", "k::type::B", "target"}},
 		{"a raw type of a module", "use a::r#type; fn f() { r#type::target(); }", ref{"a::type", "a::r#type", "target"}},
 		{"a crate of the body", "fn f() { extern crate a as b; b::target(); }", ref{unknown("identifier"), "", "target"}},
-		{"a module through an inline one", "mod x { pub mod a { } } use x::a; fn f() { a::target(); }", ref{unknown("identifier"), "", "target"}},
+		{"a module through an inline one", "mod x { pub mod a { } } use x::a; fn f() { a::target(); }", ref{"self::x::a", "", "target"}},
 		{"another name for the crate of the file", "extern crate self as c; fn f() { c::b::target(); }", ref{"k::b", "k::b", "target"}},
 		{"a variable with the name of the module", "mod b; fn f() { let b = b::target(); }", ref{"k::m::b", "k::m::b", "target"}},
 		{"a module of a body import", "fn f() { use a::b; b::target(); }", ref{unknown("identifier"), "", "target"}},
@@ -175,8 +203,8 @@ func TestRustReferencePaths(t *testing.T) {
 		{"a trait of the body", "use a::B; fn f() { trait B {} B::target(); }", ref{unknown("identifier"), "", "target"}},
 		{"a type alias of the body", "use a::B; fn f() { type B = u8; B::target(); }", ref{unknown("identifier"), "", "target"}},
 		{"a module of the body", "use a::b; fn f() { mod b { } b::target(); }", ref{unknown("identifier"), "", "target"}},
-		{"an inline module", "mod b { } fn f() { b::target(); }", ref{unknown("identifier"), "", "target"}},
-		{"a module below an inline one", "mod b { } fn f() { b::c::target(); }", ref{unknown("scoped_identifier"), "", "target"}},
+		{"an inline module", "mod b { } fn f() { b::target(); }", ref{"self::b", "", "target"}},
+		{"a module below an inline one", "mod b { } fn f() { b::c::target(); }", ref{"self::b::c", "self::b::c", "target"}},
 		{"a type of the file", "struct B; fn f() { B::target(); }", ref{"B", "B", "target"}},
 		{"an enum of the file and a derive macro with its name", "use a::B; enum B { C } fn f() { B::target(); }", ref{"B", "B", "target"}},
 		{"Self", "struct B; impl B { fn f() { Self::target(); } }", ref{"", "B", "target"}},
@@ -190,7 +218,7 @@ func TestRustReferencePaths(t *testing.T) {
 		{"a parameter with a lifetime and mut", "use a::Line; fn f<'a>(l: &'a mut Line) { l.target(); }", ref{"", "a::Line", "target"}},
 		{"a parameter with a path", "use a::b; fn f(l: b::Line) { l.target(); }", ref{"", "a::b::Line", "target"}},
 		{"a parameter with type arguments", "use a::Line; fn f(l: Line<u8>) { l.target(); }", ref{"", "a::Line<u8>", "target"}},
-		{"a parameter through an inline module", "mod b { } fn f(l: b::Line) { l.target(); }", ref{local("l"), "", "target"}},
+		{"a parameter through an inline module", "mod b { } fn f(l: b::Line) { l.target(); }", ref{"", "self::b::Line", "target"}},
 		{"a parameter with angle brackets", "struct Out; fn f(l: <B as C>::Out) { l.target(); }", ref{local("l"), "", "target"}},
 		{"a parameter of a type of the file and a derive macro with its name", "use a::Line; struct Line; fn f(l: &Line) { l.target(); }", ref{"", "Line", "target"}},
 		{"a let", "use a::Line; fn f() { let l: Line = g(); l.target(); }", ref{"", "a::Line", "target"}},
@@ -207,7 +235,7 @@ func TestRustReferencePaths(t *testing.T) {
 		{"a field of a type with the path of the file", "use a::Line; struct P { l: Line } fn f(p: &self::P) { p.l.target(); }", ref{"", "a::Line", "target"}},
 		{"a field of a type of another module", "use a::Line; struct P { l: Line } fn f(p: &b::P) { p.l.target(); }", ref{unknown("field_expression"), "", "target"}},
 		{"self of a type of another module", "struct P; impl T for b::P { fn f(&self) { self.target(); } }", ref{local("self"), "", "target"}},
-		{"self of a type of an inline module", "mod b { } struct P; impl T for b::P { fn f(&self) { self.target(); } }", ref{local("self"), "", "target"}},
+		{"self of a type of an inline module", "mod b { } struct P; impl T for b::P { fn f(&self) { self.target(); } }", ref{"", "self::b::P", "target"}},
 		{"self of a type with the path of the file", "struct P; impl self::P { fn f(&self) { self.target(); } }", ref{"", "P", "target"}},
 		{"a field of a struct of the body", "use a::Line; struct P { l: Line } fn f() { struct P { l: u8 } let p = P { l: 1 }; p.l.target(); }", ref{unknown("field_expression"), "", "target"}},
 		{"a parameter of a nested function", "use a::Line; fn f(l: u8) { fn g(l: &Line) { l.target(); } }", ref{"", "a::Line", "target"}},
@@ -226,7 +254,7 @@ func TestRustReferencePaths(t *testing.T) {
 		{"a trait with a raw name", "use a::b::r#target as T; struct S; impl T for S {}", ref{"a::b", "", "r#target"}},
 		{"a trait with a path", "use a::b; struct S; impl b::target for S {}", ref{"a::b", "", "target"}},
 		{"a trait of the file", "struct S; impl target for S {}", ref{"", "", "target"}},
-		{"a trait of an inline module", "mod b { } struct S; impl b::target for S {}", ref{unknown("scoped_type_identifier"), "", "target"}},
+		{"a trait of an inline module", "mod b { } struct S; impl b::target for S {}", ref{"self::b", "", "target"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			result, err := Extract(newTestParser(t), "k::m", "src/m.rs", []byte(tc.src))

@@ -493,6 +493,7 @@ func nodeLocation(n *schema.Node) Location {
 		Kind:      n.Kind,
 		FilePath:  n.FilePath,
 		StartLine: n.StartLine,
+		Module:    n.Module,
 	}
 }
 
@@ -522,7 +523,7 @@ func sortLocations(locs []Location) {
 }
 
 // locationLess is the order of sortLocations: FilePath, Name, StartLine,
-// then the definition label, the signature and the kind.
+// then the definition label, the signature, the kind and the module.
 func locationLess(a, b Location) bool {
 	if a.FilePath != b.FilePath {
 		return a.FilePath < b.FilePath
@@ -541,7 +542,10 @@ func locationLess(a, b Location) bool {
 	if a.Signature != b.Signature {
 		return a.Signature < b.Signature
 	}
-	return a.Kind < b.Kind
+	if a.Kind != b.Kind {
+		return a.Kind < b.Kind
+	}
+	return a.Module < b.Module
 }
 
 // sortAndCap sorts locs and then cuts them to limit (0 means no limit)
