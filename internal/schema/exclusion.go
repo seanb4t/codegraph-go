@@ -21,9 +21,9 @@ func IsDirectoryExclusion(r ExclusionReason) bool {
 }
 
 // IsSourceExclusion reports whether r stands for a file of a supported
-// language that no ignore rule excludes. The walk checks the ignore rules
-// and the extension before the name and the size, so these reasons always
-// do. Only a store of an older codegraph holds the build tag.
+// language that no ignore rule excludes. The walk records the
+// name and the size only for a file with the extension of a language, after
+// the ignore rules, so these reasons always do. Only a store of an older codegraph holds the build tag.
 func IsSourceExclusion(r ExclusionReason) bool {
 	switch r {
 	case ExclusionReason_EXCLUSION_REASON_BUILD_TAG,

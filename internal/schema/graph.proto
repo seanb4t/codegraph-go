@@ -281,8 +281,8 @@ enum ExclusionReason {
 // record per pruned directory (D-02). path is the slash-normalized
 // repo-relative path exactly as File.path — a pruned directory's record
 // carries the directory path with no trailing slash. detail is bounded
-// free text (the extension, the byte size, the GOOS/GOARCH pair, or the
-// pruned directory name). size_bytes is the discovery-time stat size (0
+// free text (the extension, the byte size, the file name, or the pruned
+// directory name). size_bytes is the discovery-time stat size (0
 // for a directory record).
 message ExcludedFile {
   string path = 1;

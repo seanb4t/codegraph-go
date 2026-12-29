@@ -52,9 +52,11 @@ func newAffectedCmd() *cobra.Command {
 			"size, a note gives the number of such files, and codegraph status\n" +
 			"--skipped lists them. --quiet prints only paths, so it prints no note.\n" +
 			"--json has the notes.\n\n" +
-			"A build constraint in brackets after a Go test, such as [integration],\n" +
-			"means that a plain go test does not run it: run go test -tags=integration.\n" +
-			"A constraint such as [linux] means that the test runs only on that system.\n" +
+			"The text in brackets after a Go test is the build constraint of its file.\n" +
+			"A plain go test does not run a test with a tag of your own, such as\n" +
+			"[integration]: the tag must be in the -tags flag. A test with [linux] runs\n" +
+			"only on that system, and one with [cgo] runs when cgo is on. A constraint\n" +
+			"can be an expression, so do not copy it into a command.\n" +
 			"--json has the constraint in the field build, and --quiet leaves it out.\n\n" +
 			"In Go, a test in a function literal of a package variable, as Ginkgo has\n" +
 			"it, is not listed. A given file that the index does not hold gives no\n" +

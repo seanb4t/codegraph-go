@@ -85,7 +85,8 @@ type IndexHealth struct {
 	BuiltWithExtractionVersion uint32 `json:"builtWithExtractionVersion"`
 	CurrentExtractionVersion   uint32 `json:"currentExtractionVersion"`
 	ReindexRecommended         bool   `json:"reindexRecommended"`
-	// OtherSystem reports that a binary of another system wrote the index.
+	// OtherSystem reports that a binary of another system wrote the index, or
+	// that the index records no system, as one of an older codegraph.
 	// It chooses the text of the advisory, and no output shape holds it.
 	OtherSystem bool   `json:"-"`
 	State       string `json:"state"`

@@ -68,9 +68,11 @@ size, a note gives the number of such files, and codegraph status
 --skipped lists them. --quiet prints only paths, so it prints no note.
 --json has the notes.
 
-A build constraint in brackets after a Go test, such as [integration],
-means that a plain go test does not run it: run go test -tags=integration.
-A constraint such as [linux] means that the test runs only on that system.
+The text in brackets after a Go test is the build constraint of its file.
+A plain go test does not run a test with a tag of your own, such as
+[integration]: the tag must be in the -tags flag. A test with [linux] runs
+only on that system, and one with [cgo] runs when cgo is on. A constraint
+can be an expression, so do not copy it into a command.
 --json has the constraint in the field build, and --quiet leaves it out.
 
 In Go, a test in a function literal of a package variable, as Ginkgo has

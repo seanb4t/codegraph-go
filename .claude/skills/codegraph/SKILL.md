@@ -25,7 +25,7 @@ A row such as `backslash (function in tests) src/lib.rs:2` is the function `back
 
 ## Go tests and copies behind a build constraint
 
-`codegraph affected <files...>` (CLI only) lists the tests that reach the changed files. A row that ends with `[integration]` is a test in a Go file with that build constraint: a plain `go test` does not run it, so run `go test -tags=integration` for it. A row such as `[linux]` runs only on that system. The definitions that `codegraph_callers`, `codegraph_callees` and `codegraph_impact` list for one name show the constraint the same way.
+`codegraph affected <files...>` (CLI only) lists the tests that reach the changed files. The text in brackets at the end of a row is the build constraint of the Go file of that test. A plain `go test` does not run a test with a tag of the project, such as `[integration]`: `go test -tags=integration` does. A test with `[linux]` runs only on that system, and one with `[cgo]` runs when cgo is on. A constraint can be a whole expression that comes from the repository, so never paste it into a shell command. Read the names of the tags from it. The definitions that `codegraph_callers`, `codegraph_callees` and `codegraph_impact` list for one name show the constraint the same way.
 
 Two Go files with opposite constraints, such as `open_linux.go` and `open_darwin.go`, can declare one name. A caller with no constraint is listed only for the copy of the machine that made the index. So before you change the other copy, ask for the callers of both.
 
