@@ -221,15 +221,6 @@ const (
 	nodeMultiDefListCap    = 20
 )
 
-// nodeSectionFetch resolves the full-body render inputs (verbatim
-// on-disk source, the forward/reverse call trail and a field's owner)
-// for one multi-def candidate. RenderNodeMultiDef calls this LAZILY, in matches order,
-// and stops calling it once HARD_CAP renders have been produced —
-// mirroring the documented loop (RESEARCH §8) so a symbol with far more
-// definitions than the budget allows never pays the I/O cost of
-// resolving bodies past HARD_CAP.
-type nodeSectionFetch func(n *schema.Node) (*DefinitionDetail, error)
-
 // renderNodeSection renders one multi-def candidate's full detail
 // (name/kind, Location, Build and Module when there is one, Signature, verbatim source, and — only when
 // non-empty — the Trail/Calls/CalledBy lines): the documented
@@ -284,16 +275,16 @@ func renderNodeSection(d *DefinitionDetail) string {
 // definitions overflow the cap or budget, a "**Other definitions**"
 // list follows — capped at LIST_CAP entries with a trailing "+K more"
 // line beyond that — plus a closing "Need one of these in full?" hint.
-func RenderNodeMultiDef(symbol string, matches []*schema.Node, fetch nodeSectionFetch) (string, error) {
+func RenderNodeMultiDef(m *MultiDefDetail) (string, error) {
 	var rendered []string
 	var listed []*schema.Node
 	used := 0
-	for _, n := range matches {
+	for _, n := range m.Matches {
 		if len(rendered) >= nodeMultiDefHardCap {
 			listed = append(listed, n)
 			continue
 		}
-		d, err := fetch(n)
+		d, err := m.Definition(n)
 		if err != nil {
 			return "", err
 		}
@@ -307,7 +298,7 @@ func RenderNodeMultiDef(symbol string, matches []*schema.Node, fetch nodeSection
 	}
 
 	var b strings.Builder
-	fmt.Fprintf(&b, "**%s**\n", DefinitionsHeading(len(matches), symbol))
+	fmt.Fprintf(&b, "**%s**\n", DefinitionsHeading(len(m.Matches), m.Symbol))
 	overflowClause := ""
 	if len(listed) > 0 {
 		overflowClause = fmt.Sprintf("; %d more listed below", len(listed))
@@ -321,7 +312,11 @@ func RenderNodeMultiDef(symbol string, matches []*schema.Node, fetch nodeSection
 		b.WriteString("**Other definitions**\n")
 		capped, more := CapDefinitions(listed)
 		for _, n := range capped {
-			fmt.Fprintf(&b, "- `%s` (%s) — %s:%d\n", n.Name, KindLabel(n.Kind, n.Module), n.FilePath, n.StartLine)
+			location, err := m.ListedLocation(n)
+			if err != nil {
+				return "", err
+			}
+			fmt.Fprintf(&b, "- `%s` (%s) — %s\n", n.Name, KindLabel(n.Kind, n.Module), location)
 		}
 		if more > 0 {
 			fmt.Fprintf(&b, "- … +%d more\n", more)

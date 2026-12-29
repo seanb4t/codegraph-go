@@ -202,12 +202,16 @@ func writeMultiDef(b *strings.Builder, pal Palette, m *query.MultiDefDetail) err
 		b.WriteString("\n")
 		capped, more := query.CapDefinitions(listed)
 		for _, n := range capped {
+			location, err := m.ListedLocation(n)
+			if err != nil {
+				return err
+			}
 			b.WriteString("- ")
 			b.WriteString(pal.Value.Render(sanitizeControl(n.Name)))
 			b.WriteString(" (")
 			b.WriteString(pal.Label.Render(sanitizeControl(query.KindLabel(n.Kind, n.Module))))
 			b.WriteString(") — ")
-			b.WriteString(pal.Path.Render(sanitizeControl(n.FilePath) + ":" + strconv.Itoa(int(n.StartLine))))
+			b.WriteString(pal.Path.Render(sanitizeControl(location)))
 			b.WriteString("\n")
 		}
 		if more > 0 {

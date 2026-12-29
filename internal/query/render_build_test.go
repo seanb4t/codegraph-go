@@ -14,6 +14,10 @@ func TestRenderNodeBuild(t *testing.T) {
 		"a_test.go":     "//go:build integration\n\npackage a\n\nfunc TestLogin() { Login() }\n",
 		"open_cgo.go":   "//go:build cgo\npackage a\nfunc Open() {}\n",
 		"open_nocgo.go": "//go:build !cgo\npackage a\nfunc Open() {}\n",
+		// The first definition of Read takes the whole budget of node.
+		"sub/read.go":    "package sub\n\nfunc Read() {\n" + strings.Repeat("\tprintln()\n", nodeMultiDefBodyBudget/len("\tprintln()\n")) + "}\n",
+		"read_darwin.go": "package a\n\nfunc Read() {}\n",
+		"read_linux.go":  "package a\n\nfunc Read() {}\n",
 	})
 	node := func(t *testing.T, symbol string) string {
 		t.Helper()
@@ -48,6 +52,13 @@ func TestRenderNodeBuild(t *testing.T) {
 			if !strings.Contains(got, want) {
 				t.Errorf("got\n%s\nwant it to hold\n%s", got, want)
 			}
+		}
+	})
+
+	t.Run("definitions in the list of the others", func(t *testing.T) {
+		const want = "\n\n**Other definitions**\n- `Read` (function) — read_darwin.go:3 [darwin]\n- `Read` (function) — read_linux.go:3 [linux]\n\n"
+		if got := node(t, "Read"); !strings.Contains(got, want) {
+			t.Errorf("got\n%s\nwant it to hold\n%s", got, want)
 		}
 	})
 }

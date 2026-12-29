@@ -612,11 +612,16 @@ func TestGoImplementsCommonBuild(t *testing.T) {
 		"seed_test.go": "//go:build integration\n\npackage m\n\ntype Seeder interface{ Seed() }\n",
 		"real.go":      "//go:build !integration\n\npackage m\n\ntype Real struct{}\n\nfunc (Real) Seed() {}\n",
 		"fake.go":      "//go:build integration && linux\n\npackage m\n\ntype Fake struct{}\n\nfunc (Fake) Seed() {}\n",
+		// No build has never.go. A struct there implements only the
+		// interface that it embeds, which is a reference.
+		"i.go":     "package m\n\ntype Opener interface{ Open() }\n",
+		"never.go": "//go:build linux && windows\n\npackage m\n\ntype Wrap struct{ Opener }\n\ntype Plain struct{}\n\nfunc (Plain) Open() {}\n",
 	}, "darwin")
 	want := []string{
 		"implements c.go:Sock -> a_linux.go:Closer",
 		"implements d_linux.go:Pipe -> a_linux.go:Closer",
 		"implements fake.go:Fake -> seed_test.go:Seeder",
+		"implements never.go:Wrap -> i.go:Opener",
 	}
 	if diff := gocmp.Diff(want, edgeLines(g, goextract.EdgeKindImplements)); diff != "" {
 		t.Errorf("implements edges (-want +got):\n%s", diff)
@@ -633,8 +638,13 @@ func TestGoOverridesInBuild(t *testing.T) {
 				"close_linux.go":  "package m\n\nfunc (Conn) Close() {}\n",
 				"close_darwin.go": "package m\n\nfunc (Conn) Close() {}\n",
 				"v_windows.go":    "package m\n\ntype V struct{ Conn }\n\nfunc (V) Close() {}\n",
+				// No build has never.go, but its methods see each other.
+				"never.go": "//go:build linux && windows\n\npackage m\n\ntype N struct{}\n\nfunc (N) Stop() {}\n\ntype O struct{ N }\n\nfunc (O) Stop() {}\n",
 			}, system)
-			want := []string{"overrides c.go:W.Close -> close_" + system + ".go:Conn.Close"}
+			want := []string{
+				"overrides c.go:W.Close -> close_" + system + ".go:Conn.Close",
+				"overrides never.go:O.Stop -> never.go:N.Stop",
+			}
 			if diff := gocmp.Diff(want, edgeLines(g, goextract.EdgeKindOverrides)); diff != "" {
 				t.Errorf("overrides edges (-want +got):\n%s", diff)
 			}

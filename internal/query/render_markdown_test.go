@@ -285,7 +285,7 @@ func TestRenderNodeMultiDef(t *testing.T) {
 			return &DefinitionDetail{Node: n, Source: []byte("func X() error {\n\treturn nil\n}\n")}, nil
 		}
 
-		got, err := RenderNodeMultiDef("X", matches, fetch)
+		got, err := RenderNodeMultiDef(NewMultiDefDetail("X", matches, fetch))
 		if err != nil {
 			t.Fatalf("RenderNodeMultiDef: unexpected error: %v", err)
 		}
@@ -314,7 +314,7 @@ func TestRenderNodeMultiDef(t *testing.T) {
 			return &DefinitionDetail{Node: n, Source: []byte("func X() {}\n")}, nil
 		}
 
-		got, err := RenderNodeMultiDef("X", matches, fetch)
+		got, err := RenderNodeMultiDef(NewMultiDefDetail("X", matches, fetch))
 		if err != nil {
 			t.Fatalf("RenderNodeMultiDef: unexpected error: %v", err)
 		}
@@ -350,7 +350,7 @@ func TestRenderNodeMultiDef(t *testing.T) {
 			return &DefinitionDetail{Node: n, Source: []byte(big + "\n")}, nil
 		}
 
-		got, err := RenderNodeMultiDef("X", matches, fetch)
+		got, err := RenderNodeMultiDef(NewMultiDefDetail("X", matches, fetch))
 		if err != nil {
 			t.Fatalf("RenderNodeMultiDef: unexpected error: %v", err)
 		}
@@ -365,7 +365,7 @@ func TestRenderNodeMultiDef(t *testing.T) {
 			return &DefinitionDetail{Node: n, Source: []byte("func X() error {\n\treturn nil\n}\n")}, nil
 		}
 
-		got, err := RenderNodeMultiDef("X", matches, fetch)
+		got, err := RenderNodeMultiDef(NewMultiDefDetail("X", matches, fetch))
 		if err != nil {
 			t.Fatalf("RenderNodeMultiDef: unexpected error: %v", err)
 		}
@@ -731,12 +731,12 @@ func TestRenderNodeDataLines(t *testing.T) {
 		}
 		matches := []*schema.Node{data.Node, fn}
 		render := func(d *DefinitionDetail) string {
-			out, err := RenderNodeMultiDef("size", matches, func(n *schema.Node) (*DefinitionDetail, error) {
+			out, err := RenderNodeMultiDef(NewMultiDefDetail("size", matches, func(n *schema.Node) (*DefinitionDetail, error) {
 				if n == fn {
 					return fnDetail(pad), nil
 				}
 				return d, nil
-			})
+			}))
 			if err != nil {
 				t.Fatal(err)
 			}

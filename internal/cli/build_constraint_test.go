@@ -1,6 +1,9 @@
 package cli
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 // twoOpens is a module with one copy of Open for a build with cgo and one
 // for a build without it. Each copy has one caller in its own build.
@@ -130,5 +133,24 @@ func TestBuildConstraintRows(t *testing.T) {
 				t.Errorf("styled %v:\n%q\nwant with colors:\n%q", tc.args, styled, tc.want)
 			}
 		})
+	}
+}
+
+// TestNodeListShowsTheBuild checks that node shows the build constraint of a
+// definition that it only lists, in the plain and in the styled form.
+func TestNodeListShowsTheBuild(t *testing.T) {
+	dir := initTree(t, map[string]string{
+		"go.mod":         "module example.com/a\n\ngo 1.24\n",
+		"read_darwin.go": "package a\n\nfunc Read() {\n" + strings.Repeat("\tprintln()\n", 2000) + "}\n",
+		"read_linux.go":  "package a\n\nfunc Read() {}\n",
+	})
+	for _, color := range []string{"never", "always"} {
+		out, _, err := execCmd("node", "Read", "-p", dir, "--color="+color)
+		if err != nil {
+			t.Fatalf("node --color=%s: %v", color, err)
+		}
+		if want := " (function) — read_linux.go:3 [linux]\n"; !strings.Contains(stripInstallSGR(out), want) {
+			t.Errorf("node --color=%s ends with\n%s\nwant it to hold %q", color, out[max(0, len(out)-400):], want)
+		}
 	}
 }
