@@ -24,7 +24,7 @@ WHERE the output of `callers`, `callees` or `impact` lists the definitions of a 
 
 ### Requirement: Node shows the build constraint of a file
 
-`node` SHALL print the build constraint of the file of a definition in a line `Build` below its location, and SHALL print no such line for a file with no constraint. `codegraph_node` SHALL give the same.
+`node` SHALL print the build constraint of the file of a definition in a line `Build` below its location, and SHALL print no such line for a file with no constraint. An entry in the list of the other definitions SHALL have the constraint in brackets after its location instead. `codegraph_node` SHALL give the same.
 
 #### Scenario: A definition in a tagged file
 
@@ -35,6 +35,11 @@ WHERE the output of `callers`, `callees` or `impact` lists the definitions of a 
 
 - **WHEN** `Login` is in a file with no constraint, and a user runs `codegraph node Login`
 - **THEN** the output has no line `**Build:**`
+
+#### Scenario: A definition in the list of the others
+
+- **WHEN** `read_darwin.go` and `read_linux.go` each declare `Read`, the first one is so long that `node` prints only that one in full, and a user runs `codegraph node Read`
+- **THEN** the entry under `**Other definitions**` ends with `read_linux.go:3 [linux]`
 
 ### Requirement: Affected shows the build constraint of a test
 

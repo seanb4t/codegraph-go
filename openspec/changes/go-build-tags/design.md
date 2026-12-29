@@ -89,6 +89,8 @@ Alternatives:
 
 `synthesizeGoImplements` compares all structs with all interfaces and looks up no name. It keeps an edge only when some build satisfies the constraints of both files. It asks for the conjunction of the two constraints with the search of D2. The results are kept by pair of constraints, so the number of searches does not grow with the number of files. Two files that are both in the default build always have a common build, also with many custom tags. For other files, there is no edge when the two constraints together have more than 10 custom tags.
 
+This check is only for a pair that `synthesizeGoImplements` finds by the names of the methods. A struct that embeds an interface names it, so its edge comes from the reference and follows D3. The two rules differ only for a file that no build has.
+
 The search over all pairs has a fixed limit of work, which only a repository with thousands of different long constraints reaches. After the limit, a new pair gives an edge only when both files are in the default build. The pairs come in one order, so a sync and a new index stop at the same pair.
 
 `synthesizeOverrides` pairs a method with a method of a supertype. It takes only a method that the file of the overriding method sees, and it does not pass through a struct that this file does not see.
@@ -122,7 +124,7 @@ A rebuild for the first sync comes from the higher indexer revision, as for each
 
 ### D7: The output
 
-One function gives the text in brackets, a space and `[<constraint>]`, or nothing. It stands after the location in the list of the definitions of a name and in the rows of `affected`, in the plain, styled and markdown forms. `node` prints a line `**Build:**` after `**Location:**`. The styled forms clean the text with `sanitizeControl`, because it comes from a source file.
+One function gives the text in brackets, a space and `[<constraint>]`, or nothing. It stands after the location in the list of the definitions of a name and in the rows of `affected`, in the plain, styled and markdown forms. `node` prints a line `**Build:**` after `**Location:**`, and the constraint in brackets after the location in the list of the definitions that it does not print in full. The styled forms clean the text with `sanitizeControl`, because it comes from a source file.
 
 `Location` gets the field `build`, which is left out when empty. Only the definitions and `affected` set it. The rows of `callers`, `callees`, `impact` and `search` stay as they are: the operator chose the three places where a reader picks a definition or runs a test.
 
