@@ -1,3 +1,0 @@
-kind: Performance
-body: '`explore` reads the graph once per call instead of many times, so it answers more than twice as fast on a large repository.'
-time: 2026-12-28T11:26:31.080455-05:00

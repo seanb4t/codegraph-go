@@ -1,3 +1,0 @@
-kind: Features
-body: Rust declarations inside inline modules, such as unit tests in mod tests, are now in the index, names from glob imports such as use super::* resolve, and a row shows the module after the kind, as in (function in tests).
-time: 2026-12-28T13:41:55.017866-05:00
