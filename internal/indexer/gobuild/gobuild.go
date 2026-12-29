@@ -326,25 +326,80 @@ func (b *Builds) fewestChanges(x constraint.Expr) (Build, bool) {
 		for _, arch := range arches {
 			for _, compiler := range comps {
 				candidate := Build{Platform: Platform{OS: os, Arch: arch}, Compiler: compiler}
+				satisfying := evalSets(x, candidate, tags)
 				for set := range uint(1) << len(tags) {
 					cost := b.cost(candidate, bits.OnesCount(set))
-					if cost >= lowest {
+					if cost >= lowest || satisfying[set/64]>>(set%64)&1 == 0 {
 						continue
 					}
-					candidate.Switched = nil
+					best, lowest = candidate, cost
 					for i, tag := range tags {
 						if set>>i&1 == 1 {
-							candidate.Switched = append(candidate.Switched, tag)
+							best.Switched = append(best.Switched, tag)
 						}
-					}
-					if x.Eval(candidate.Has) {
-						best, lowest = candidate, cost
 					}
 				}
 			}
 		}
 	}
 	return best, lowest < math.MaxInt
+}
+
+// tagSets has one bit for each set of at most maxCustomTags switched tags.
+// Bit i of the number of a set says whether the set switches tag i.
+type tagSets [(1 << maxCustomTags) / 64]uint64
+
+// evalSets returns the sets of switched tags with which candidate satisfies
+// x. It evaluates x once for all of them, so the longest constraint that
+// go/build/constraint parses costs milliseconds. An index of a repository
+// that nobody trusts needs that bound.
+func evalSets(x constraint.Expr, candidate Build, tags []string) tagSets {
+	var out tagSets
+	switch x := x.(type) {
+	case *constraint.TagExpr:
+		tag, custom := slices.BinarySearch(tags, x.Tag)
+		on := candidate.Has(x.Tag)
+		for i := range out {
+			if custom {
+				out[i] = switchedIn(tag, i)
+			}
+			if on {
+				out[i] = ^out[i]
+			}
+		}
+	case *constraint.NotExpr:
+		out = evalSets(x.X, candidate, tags)
+		for i := range out {
+			out[i] = ^out[i]
+		}
+	case *constraint.AndExpr:
+		left, right := evalSets(x.X, candidate, tags), evalSets(x.Y, candidate, tags)
+		for i := range out {
+			out[i] = left[i] & right[i]
+		}
+	case *constraint.OrExpr:
+		left, right := evalSets(x.X, candidate, tags), evalSets(x.Y, candidate, tags)
+		for i := range out {
+			out[i] = left[i] | right[i]
+		}
+	}
+	return out
+}
+
+// switchedIn returns word i of the tagSets that switch the tag number tag.
+func switchedIn(tag, i int) uint64 {
+	// The numbers of the 64 sets of a word differ in their low 6 bits.
+	low := [6]uint64{
+		0xAAAAAAAAAAAAAAAA, 0xCCCCCCCCCCCCCCCC, 0xF0F0F0F0F0F0F0F0,
+		0xFF00FF00FF00FF00, 0xFFFF0000FFFF0000, 0xFFFFFFFF00000000,
+	}
+	switch {
+	case tag < len(low):
+		return low[tag]
+	case i>>(tag-len(low))&1 == 1:
+		return math.MaxUint64
+	}
+	return 0
 }
 
 // cost orders the candidates of fewestChanges: by the number of changes,

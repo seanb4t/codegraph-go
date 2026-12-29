@@ -184,6 +184,7 @@ func FuzzBuildOfConstraint(f *testing.F) {
 		{"gccgo && unix", 1 << 24},
 		{"linux && windows", 0},
 		{"slow && !slow", 1},
+		{"\r0&&01&&9&&00&&10&&A&&1&&7&&2&&8&&0", 1},
 	}
 	platform := gobuild.Platform{OS: "darwin", Arch: "arm64"}
 	moved, unsatisfied := 0, 0
@@ -209,10 +210,13 @@ func FuzzBuildOfConstraint(f *testing.F) {
 		if err != nil {
 			t.Skip("no constraint")
 		}
-		// A custom tag is one whose value the tag itself switches.
-		custom := strings.FieldsFunc(text, func(r rune) bool { return strings.ContainsRune("()&|! \t", r) })
-		custom = slices.DeleteFunc(custom, func(tag string) bool {
-			return gobuild.Build{}.Has(tag) == gobuild.Build{Switched: []string{tag}}.Has(tag)
+		// Eval asks for each tag. A custom tag is one that a build can switch.
+		var custom []string
+		x.Eval(func(tag string) bool {
+			if (gobuild.Build{}).Has(tag) != (gobuild.Build{Switched: []string{tag}}).Has(tag) {
+				custom = append(custom, tag)
+			}
+			return false
 		})
 		slices.Sort(custom)
 		custom = slices.Compact(custom)
