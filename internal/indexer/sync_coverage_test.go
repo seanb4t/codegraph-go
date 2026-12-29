@@ -71,10 +71,8 @@ func TestSyncRecordsANewNameExclusionWithoutAnyIndexedFileChange(t *testing.T) {
 	}
 }
 
-// TestSyncPrunesAnExclusionThatBecameIndexable proves the per-path prune
-// side of the diff: a file that gets below the size limit stops being
-// excluded and its stale c/ record is removed in the same Sync that indexes
-// it.
+// TestSyncPrunesAnExclusionThatBecameIndexable checks that the sync that
+// indexes a file below the size limit removes the c/ record of the file.
 func TestSyncPrunesAnExclusionThatBecameIndexable(t *testing.T) {
 	repoRoot := writeFixture(t, map[string]string{
 		"main.go": "package main\n\nfunc main() {}\n",

@@ -28,8 +28,9 @@ const (
 // DirFilter is the path rule of a walk under one repository root. It skips
 // the directories that ShouldSkipDir names, every part of the root's
 // index that indexdir.Filter names, whatever its name, and every path that
-// the git ignore rules of the root's work tree exclude. A zero DirFilter
-// skips directories by name only.
+// the git ignore rules of the root's work tree exclude. It also skips a Go
+// file whose name the go command ignores. A zero DirFilter skips by name
+// only.
 //
 // A DirFilter is safe for concurrent use, and its copies share one cache
 // of ignore rules.

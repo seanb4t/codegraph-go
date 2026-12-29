@@ -235,11 +235,7 @@ func serveWatchStart(
 		}
 
 		if pending != nil {
-			why := pending.Reason
-			if pending.Total > 0 {
-				why = fmt.Sprintf("%s: %d of %d files", why, pending.Changed, pending.Total)
-			}
-			fmt.Fprintf(stderr, "codegraph serve: building an index for the worktree %s in the background (%s)\n", pending.WorktreeRoot(), why)
+			fmt.Fprintf(stderr, "codegraph serve: building an index for the worktree %s in the background (%s)\n", pending.WorktreeRoot(), pending.Cause())
 			if err := pending.Finish(watchCtx); err != nil {
 				if !errors.Is(err, context.Canceled) {
 					warnWorktreeFailure(stderr, pending.WorktreeRoot(), repoPath, err, pending.Warnings.SweepErr)

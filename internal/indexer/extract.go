@@ -173,9 +173,9 @@ func extractOne(parsers *parserCache, f discover.DiscoveredFile) (goextract.File
 	r.MtimeUnixNs = f.MtimeUnixNs
 	r.SizeBytes = f.SizeBytes
 	if f.Language == "go" {
-		// No file can give the import of C another name.
-		_, importsC := r.Imports["C"]
-		r.BuildConstraint = gobuild.Constraint(path.Base(f.RelPath), src, importsC)
+		// No file can give the import of C another name, but another import
+		// can have the name C.
+		r.BuildConstraint = gobuild.Constraint(path.Base(f.RelPath), src, r.Imports["C"] == "C")
 	}
 	return r, nil
 }

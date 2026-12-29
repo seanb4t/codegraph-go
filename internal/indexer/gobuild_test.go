@@ -177,6 +177,8 @@ func TestGoBuildVisibility(t *testing.T) {
 				"both.go":            "//go:build integration\n// +build linux\n\npackage m\n",
 				"c.go":               "package m\n\nimport \"C\"\n",
 				"clist.go":           "package m\n\nimport ( \"C\" )\n",
+				"alias.go":           "package m\n\nimport C \"example.com/m/dep\"\n",
+				"package.go":         "package m\n\nimport \"example.com/m/C\"\n",
 				"below.go":           "package m\n\n//go:build linux\n\nfunc a() { b() }\n\nfunc b() {}\n",
 				"block.go":           "/*\n//go:build linux\n*/\n\npackage m\n",
 				"linux.go":           "package m\n",
@@ -336,6 +338,65 @@ func TestGoBuildVisibility(t *testing.T) {
 			},
 		},
 		{
+			name: "a system with one architecture",
+			files: map[string]string{
+				"clock.go":    "//go:build js\n\npackage m\n\nfunc clock() { now() }\n",
+				"now_wasm.go": "package m\n\nfunc now() {}\n", "now_amd64.go": "package m\n\nfunc now() {}\n",
+			},
+			builds: map[string]string{"clock.go": "js", "now_wasm.go": "wasm", "now_amd64.go": "amd64"},
+			want:   []string{"calls clock.go:clock -> now_wasm.go:now"},
+		},
+		{
+			name: "a syntax error in a file of another system",
+			files: map[string]string{
+				"hook.go":        "package m\n\nvar Hook = Open\n\nvar Late func()\n\nfunc Open() {}\n",
+				"set/set.go":     "package set\n\nimport \"example.com/m\"\n\nfunc init() { m.Late = m.Open }\n",
+				"main.go":        "package m\n\nfunc run() {\n\tHook()\n\tLate()\n}\n",
+				"bad_windows.go": "package m\n\nfunc bad() { x := ][ }\n", "set/bad_windows.go": "package set\n\nfunc bad() { x := ][ }\n",
+			},
+			builds: map[string]string{"bad_windows.go": "windows", "set/bad_windows.go": "windows"},
+			want: []string{
+				"calls main.go:run -> hook.go:Open",
+				"references hook.go:Hook -> hook.go:Open", "references main.go:run -> hook.go:Hook", "references main.go:run -> hook.go:Late",
+				"references set/set.go:init -> hook.go:Late", "references set/set.go:init -> hook.go:Open",
+			},
+		},
+		{
+			name: "a variable with the name of a type of another build",
+			files: map[string]string{
+				"conf.go":   "package m\n\ntype conf struct{ size int }\n\nvar state conf\n\nfunc set() { state.size = 1 }\n",
+				"tool/t.go": "//go:build ignore\n\npackage main\n\ntype state struct{}\n",
+			},
+			builds: map[string]string{"tool/t.go": "ignore"},
+			want: []string{
+				"contains conf.go:conf -> conf.go:conf.size", "references conf.go:set -> conf.go:conf.size",
+				"type_of conf.go:state -> conf.go:conf",
+			},
+		},
+		{
+			name: "a write through a receiver of unknown type",
+			files: map[string]string{
+				"opts_linux.go":  "package m\n\ntype Opts struct{ Size int }\n",
+				"opts_darwin.go": "package m\n\ntype Opts struct{ Size int }\n",
+				"main.go":        "package m\n\nimport \"example.com/ext\"\n\nfunc run() {\n\tx := ext.Lookup()\n\tx.Size = 1\n}\n",
+			},
+			builds: map[string]string{"opts_linux.go": "linux", "opts_darwin.go": "darwin"},
+			want: []string{
+				"contains opts_darwin.go:Opts -> opts_darwin.go:Opts.Size", "contains opts_linux.go:Opts -> opts_linux.go:Opts.Size",
+				"references main.go:run -> opts_OS.go:Opts.Size",
+			},
+		},
+		{
+			name: "two handlers of a route in the build",
+			files: map[string]string{
+				"a/h.go":  "//go:build cgo\n\npackage a\n\nfunc Handle() {}\n",
+				"b/h.go":  "package b\n\nfunc Handle() {}\n",
+				"main.go": "package m\n\nfunc setup() *gin.Engine { return gin.Default() }\n\nfunc main() {\n\tr := setup()\n\tr.GET(\"/a\", Handle)\n}\n",
+			},
+			builds: map[string]string{"a/h.go": "cgo"},
+			want:   []string{"calls main.go:main -> main.go:setup", "calls main.go:route:GET /a -> a/h.go:Handle"},
+		},
+		{
 			name: "copies of a method with different parameters",
 			files: map[string]string{
 				"conn.go":       "package m\n\ntype Conn struct{}\n",
@@ -376,6 +437,21 @@ func TestGoBuildVisibility(t *testing.T) {
 		"contains base_darwin.go:Base -> base_darwin.go:Base.Inc", "contains base_linux.go:Base -> base_linux.go:Base.Inc",
 		"extends db.go:DB -> base_OS.go:Base", "references main.go:run -> base_OS.go:Base",
 	}
+	promoted := goBuildCase{
+		name: "a promoted method behind a struct of another system",
+		files: map[string]string{
+			"db.go":          "package m\n\ntype DB struct{ Base }\n",
+			"base_linux.go":  "package m\n\ntype Base struct{ L }\n",
+			"base_darwin.go": "package m\n\ntype Base struct{ D }\n",
+			"ld.go":          "package m\n\ntype L struct{}\n\nfunc (L) Inc() {}\n\ntype D struct{}\n\nfunc (D) Inc() {}\n",
+			"use_linux.go":   "package m\n\nfunc run(d DB) { d.Inc() }\n",
+		},
+		builds: map[string]string{"base_linux.go": "linux", "base_darwin.go": "darwin", "use_linux.go": "linux"},
+	}
+	promotedWant := []string{
+		"contains ld.go:D -> ld.go:D.Inc", "contains ld.go:L -> ld.go:L.Inc",
+		"extends base_darwin.go:Base -> ld.go:D", "extends base_linux.go:Base -> ld.go:L", "extends db.go:DB -> base_OS.go:Base",
+	}
 	onLinux := []string{"calls use_linux.go:use -> base_linux.go:Base.Inc", "references use_linux.go:use -> base_linux.go:Base"}
 	hookWant := []string{"references hook_darwin.go:init -> hook.go:Hook", "references hook_linux.go:init -> hook.go:Hook", "references main.go:run -> hook.go:Hook"}
 	known := goBuildCase{
@@ -393,6 +469,8 @@ func TestGoBuildVisibility(t *testing.T) {
 	}{
 		{embedded, "linux", slices.Concat(embeddedWant, onLinux)},
 		{embedded, "darwin", embeddedWant},
+		{promoted, "linux", append(slices.Clone(promotedWant), "calls use_linux.go:run -> ld.go:L.Inc")},
+		{promoted, "darwin", promotedWant},
 		{known, "linux", append(slices.Clone(hookWant), readsDarwin, readsLinux, "calls main.go:run -> hook_linux.go:openLinux")},
 		{known, "darwin", append(slices.Clone(hookWant), readsDarwin, readsLinux, "calls main.go:run -> hook_darwin.go:openDarwin")},
 		{unknown, "linux", append(slices.Clone(hookWant), readsDarwin, picks)},
@@ -557,6 +635,29 @@ func TestGoOverridesInBuild(t *testing.T) {
 				"v_windows.go":    "package m\n\ntype V struct{ Conn }\n\nfunc (V) Close() {}\n",
 			}, system)
 			want := []string{"overrides c.go:W.Close -> close_" + system + ".go:Conn.Close"}
+			if diff := gocmp.Diff(want, edgeLines(g, goextract.EdgeKindOverrides)); diff != "" {
+				t.Errorf("overrides edges (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+// TestGoOverridesThroughHiddenStruct checks that a method overrides no
+// method that it reaches only through a struct of another build.
+func TestGoOverridesThroughHiddenStruct(t *testing.T) {
+	files := map[string]string{
+		"w.go":           "package m\n\ntype W struct{ Conn }\n",
+		"conn_linux.go":  "package m\n\ntype Conn struct{ L }\n",
+		"conn_darwin.go": "package m\n\ntype Conn struct{ D }\n",
+		"ld.go":          "package m\n\ntype L struct{}\n\nfunc (L) Flush() {}\n\ntype D struct{}\n\nfunc (D) Flush() {}\n",
+		"flush_linux.go": "package m\n\nfunc (W) Flush() {}\n",
+	}
+	for system, want := range map[string][]string{
+		"linux":  {"overrides flush_linux.go:W.Flush -> ld.go:L.Flush"},
+		"darwin": {},
+	} {
+		t.Run(system, func(t *testing.T) {
+			g, _ := indexGoTree(t, files, system)
 			if diff := gocmp.Diff(want, edgeLines(g, goextract.EdgeKindOverrides)); diff != "" {
 				t.Errorf("overrides edges (-want +got):\n%s", diff)
 			}

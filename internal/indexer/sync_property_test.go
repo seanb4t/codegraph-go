@@ -697,13 +697,13 @@ var propRecvOps = []func(t *rapid.T, m *propModel) string{
 	},
 }
 
-// propOverloadOps are the operations on the type Multi and its overloads.
+// propOverloadOps are the operations on the type Multi and its methods M.
 var propOverloadOps = []func(t *rapid.T, m *propModel) string{
-	func(t *rapid.T, m *propModel) string { // add or remove the type of the overloads, whose methods stay
+	func(t *rapid.T, m *propModel) string { // add or remove the type of the methods M, which stay
 		m.recv.Multi = !m.recv.Multi
 		return fmt.Sprintf("set the type Multi to %v", m.recv.Multi)
 	},
-	func(t *rapid.T, m *propModel) string { // add or remove an overload in one of two files
+	func(t *rapid.T, m *propModel) string { // add or remove a method M in one of two files
 		i := rapid.IntRange(0, len(m.recv.Over)-1).Draw(t, "overFile")
 		p := rapid.SampledFrom(propOverTypes).Draw(t, "overType")
 		over := &m.recv.Over[i]
@@ -788,6 +788,15 @@ var propBuildOps = []func(t *rapid.T, m *propModel) string{
 		m.builds.More = !m.builds.More
 		return fmt.Sprintf("set more calls in %suse.go to %v", propBuildsDir, m.builds.More)
 	},
+}
+
+// propHideCopy takes the copies of one.go out of the default build, so the
+// edges of their users change. It is an edit for the first step of a run,
+// where the constraint of that file is cgo.
+func propHideCopy(t *rapid.T, m *propModel) string {
+	x := rapid.SampledFrom([]string{"!cgo", "slow", "slow && !windows"}).Draw(t, "hiding constraint")
+	m.constraint[propBuildsDir+"one.go"] = x
+	return fmt.Sprintf("set the constraint of %sone.go to %q", propBuildsDir, x)
 }
 
 // goPaths returns the model's Go files.
@@ -998,8 +1007,9 @@ func callsAcrossRustFiles(t *rapid.T, r graphstore.Reader) bool {
 // TestSyncEqualsFreshIndex runs Sync after each step of a generated
 // sequence of file and declaration edits, checks the invariants after each
 // sync, and then checks that the store equals a fresh index of the final
-// tree. Three quarters of the runs draw only the operations of one part:
-// the receiver part, the Rust files or the build constraints. At least one
+// tree. Most runs draw only the operations of one part: the receiver part,
+// the Rust files or the build constraints. Half of the runs start with an
+// edit of a constraint that changes edges (propHideCopy). At least one
 // run must edit a declaration of the receiver part and end with a call edge
 // through a field, and at least one must edit the Rust files and end with a
 // call edge between two of them, so the property reaches the receivers that
@@ -1056,19 +1066,29 @@ func TestSyncEqualsFreshIndex(t *testing.T) {
 		firstRustOp := firstRecvOp + len(propRecvOps)
 		firstBuildOp := firstRustOp + len(propRustOps)
 		firstOp, lastOp := 0, len(ops)-1
-		switch rapid.SampledFrom([]string{"all", "receiver", "rust", "builds"}).Draw(t, "edits") {
+		switch rapid.SampledFrom([]string{"all", "receiver", "rust"}).Draw(t, "edits") {
 		case "receiver":
 			firstOp, lastOp = len(propOps), firstRustOp-1
 		case "rust":
 			firstOp, lastOp = firstRustOp, firstBuildOp-1
-		case "builds":
-			firstOp = firstBuildOp
+		default:
+			if rapid.Bool().Draw(t, "onlyBuilds") {
+				firstOp = firstBuildOp
+			}
 		}
+		hideFirst := rapid.Bool().Draw(t, "hideFirst")
 		recvEdited, rustEdited, moved, kept := false, false, false, false
 		steps := rapid.IntRange(1, 8).Draw(t, "steps")
+		if hideFirst {
+			steps++
+		}
 		for i := 0; i < steps; i++ {
-			op := rapid.IntRange(firstOp, lastOp).Draw(t, "op")
-			desc := ops[op](t, m)
+			op, change := firstBuildOp, propHideCopy
+			if i > 0 || !hideFirst {
+				op = rapid.IntRange(firstOp, lastOp).Draw(t, "op")
+				change = ops[op]
+			}
+			desc := change(t, m)
 			if desc == "" {
 				continue
 			}

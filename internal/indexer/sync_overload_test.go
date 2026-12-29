@@ -22,8 +22,8 @@ func TestSyncOverloadSetFollowsItsMembers(t *testing.T) {
 		csBool  = "namespace P;\n\npublic partial class T\n{\n    public void M(bool a) { }\n}\n"
 		csEmpty = "namespace P;\n\npublic partial class T\n{\n}\n"
 	)
-	// Only the parts of a C# type declare members of one owner in several
-	// files, so no other language has a set that spans files.
+	// The parts of a C# type declare members of one owner in several files.
+	// The methods of a Go type do too, but Go has no overload set.
 	tree := func(a, b string) map[string]string { return map[string]string{"A.cs": a, "B.cs": b} }
 
 	for _, tc := range []struct {

@@ -799,10 +799,11 @@ func (rs *resolver) membersOf(lang, ownerID, name string) []symbols.Candidate {
 }
 
 // inSupertypes returns the members named name of the nearest supertype of
-// ownerID that has one that keep accepts, breadth first.
+// ownerID that has one that keep accepts, breadth first. It passes through
+// no supertype that the build of the file does not have.
 func (rs *resolver) inSupertypes(ownerID, name string, keep func([]symbols.Candidate) []symbols.Candidate) []symbols.Candidate {
 	var found []symbols.Candidate
-	rs.h.WalkSupertypes(ownerID, func(sup string) bool {
+	rs.view.WalkSupertypes(ownerID, rs.h.Supertypes, func(sup string) bool {
 		found = keep(rs.view.Members(sup, name))
 		return len(found) > 0
 	})

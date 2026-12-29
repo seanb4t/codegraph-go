@@ -5,9 +5,8 @@
 package gobuild
 
 import (
-	"go/ast"
 	"go/build/constraint"
-	"go/parser"
+	"go/scanner"
 	"go/token"
 	"math"
 	"math/bits"
@@ -39,6 +38,29 @@ var (
 		"linux", "netbsd", "openbsd", "solaris",
 	}
 
+	// supported holds the architectures of each system of `go tool dist
+	// list`, from Go 1.27.
+	supported = map[string][]string{
+		"aix":       {"ppc64"},
+		"android":   {"386", "amd64", "arm", "arm64"},
+		"darwin":    {"amd64", "arm64"},
+		"dragonfly": {"amd64"},
+		"freebsd":   {"386", "amd64", "arm", "arm64"},
+		"illumos":   {"amd64"},
+		"ios":       {"amd64", "arm64"},
+		"js":        {"wasm"},
+		"linux": {
+			"386", "amd64", "arm", "arm64", "loong64", "mips", "mips64", "mips64le", "mipsle",
+			"ppc64", "ppc64le", "riscv64", "s390x",
+		},
+		"netbsd":  {"386", "amd64", "arm", "arm64"},
+		"openbsd": {"386", "amd64", "arm", "arm64", "ppc64", "riscv64"},
+		"plan9":   {"386", "amd64", "arm"},
+		"solaris": {"amd64"},
+		"wasip1":  {"wasm"},
+		"windows": {"386", "amd64", "arm64"},
+	}
+
 	// parentSystem gives the second system tag that the go command turns on
 	// for a system.
 	parentSystem = map[string]string{"android": "linux", "illumos": "solaris", "ios": "darwin"}
@@ -52,9 +74,8 @@ const maxCustomTags = 10
 // maxCommonWork bounds the time of all searches of Common, whose number can
 // grow with the square of the number of constraints. The unit is one byte of
 // the two constraints for one candidate, and the bound is about one second
-// of work: some 10,000 pairs that name systems and architectures. The indexer
-// asks for the pairs in one order, so an index and a sync of one tree get the
-// same answers.
+// of work. The indexer asks for the pairs in one order, so an index and a
+// sync of one tree get the same answers.
 const maxCommonWork = 1 << 27
 
 // maxPlusBuildLines is above the most // +build lines that one expression
@@ -123,33 +144,37 @@ func requires(x constraint.Expr, tag string) bool {
 
 // constraintLines returns the expressions of the constraint lines above the
 // package clause of src: the one //go:build line, or else each // +build
-// line that parses. As in the go command, a // +build line counts only in
-// the // comments at the top of the file, with a blank line after it.
+// line that parses. As in the go command, the first token that is no comment
+// ends the search, also in a file that does not parse, and a // +build line
+// counts only in the // comments at the top of the file, with a blank line
+// after it.
 func constraintLines(src []byte) []constraint.Expr {
-	fset := token.NewFileSet()
-	// The parser reports an error for a file whose head is broken. Such a
-	// file has the constraints that the parser read before the error.
-	file, _ := parser.ParseFile(fset, "", src, parser.PackageClauseOnly|parser.ParseComments|parser.SkipObjectResolution)
-	if file == nil {
-		return nil
-	}
+	file := token.NewFileSet().AddFile("", -1, len(src))
+	var head scanner.Scanner
+	head.Init(file, src, nil, scanner.ScanComments)
+
 	var goBuild []string
-	var plusBuild []constraint.Expr
-	atTop := true
-	for _, group := range file.Comments {
-		if group.Pos() > file.Package {
+	// open holds the // +build lines with no blank line after them yet.
+	var plusBuild, open []constraint.Expr
+	atTop, last := true, 0
+	for {
+		pos, tok, text := head.Scan()
+		// A //line directive does not change the line of PositionFor.
+		line := file.PositionFor(pos, false).Line
+		if atTop && line > last+1 {
+			plusBuild, open = append(plusBuild, open...), nil
+		}
+		last = line
+		if tok != token.COMMENT {
 			break
 		}
-		atTop = atTop && !slices.ContainsFunc(group.List, func(c *ast.Comment) bool { return strings.HasPrefix(c.Text, "/*") })
-		blankAfter := fset.Position(file.Package).Line > fset.Position(group.End()).Line+1
-		for _, c := range group.List {
-			switch {
-			case constraint.IsGoBuild(c.Text):
-				goBuild = append(goBuild, c.Text)
-			case atTop && blankAfter && constraint.IsPlusBuild(c.Text):
-				if x, err := constraint.Parse(c.Text); err == nil {
-					plusBuild = append(plusBuild, x)
-				}
+		atTop = atTop && strings.HasPrefix(text, "//")
+		switch {
+		case constraint.IsGoBuild(text):
+			goBuild = append(goBuild, text)
+		case atTop && constraint.IsPlusBuild(text):
+			if x, err := constraint.Parse(text); err == nil {
+				open = append(open, x)
 			}
 		}
 	}
@@ -242,46 +267,91 @@ func defaultOn(tag string) bool {
 // number of distinct constraints. Several goroutines can use it at once.
 type Builds struct {
 	standard Build
-	files    sync.Map // from a constraint to its parsed
-	common   sync.Map // from the two constraints of Common to its answer
+	// platforms holds the platforms that a search tries, by whether the
+	// constraint names a system and whether it names an architecture.
+	platforms [2][2]platformSet
+	files     sync.Map // from a constraint to its parsed
+	common    sync.Map // from the two constraints of Common to its answer
 	// commonWork grows with each step of the searches of Common.
 	commonWork atomic.Int64
 }
+
+// platformSet holds platforms in the order of a search: the ones that Go
+// supports, and the others, for a constraint that no supported one satisfies.
+type platformSet struct{ supported, others []Platform }
 
 // parsed is a constraint and the build of a file with it. A nil expr is the
 // constraint of a file with none.
 type parsed struct {
 	expr  constraint.Expr
 	build Build
+	// inDefault reports whether the default build has the file.
+	inDefault bool
 }
 
 // NewBuilds returns the Builds whose default build is on platform, with the
 // compiler gc, cgo and each release tag.
 func NewBuilds(platform Platform) *Builds {
-	return &Builds{standard: Build{Platform: platform, Compiler: "gc"}}
+	b := &Builds{standard: Build{Platform: platform, Compiler: "gc"}}
+	for i := range b.platforms {
+		for j := range b.platforms[i] {
+			b.platforms[i][j] = platformsFrom(platform, i == 1, j == 1)
+		}
+	}
+	return b
+}
+
+// platformsFrom returns the platforms for the search from standard, itself
+// first. One architecture stands for all of a system when the constraint
+// names none, and one system for all of an architecture. The one with fewer
+// changes comes first, so it is the one that stays.
+func platformsFrom(standard Platform, namesOS, namesArch bool) platformSet {
+	var set platformSet
+	oses, arches := map[string]bool{}, map[string]bool{}
+	for _, os := range startingWith(standard.OS, systems) {
+		for _, arch := range startingWith(standard.Arch, architectures) {
+			p := Platform{OS: os, Arch: arch}
+			switch {
+			case !namesArch && oses[os], !namesOS && arches[arch], !namesOS && !namesArch && p != standard:
+			case p == standard || slices.Contains(supported[os], arch):
+				set.supported = append(set.supported, p)
+				oses[os], arches[arch] = true, true
+			default:
+				set.others = append(set.others, p)
+			}
+		}
+	}
+	set.others = slices.DeleteFunc(set.others, func(p Platform) bool {
+		return !namesArch && (oses[p.OS] || p.Arch != standard.Arch) || !namesOS && (arches[p.Arch] || p.OS != standard.OS)
+	})
+	return set
 }
 
 // Of returns the build of a file with the constraint text: the build that
 // satisfies it with the fewest changes from the default one. A change is
 // another system, another architecture, another compiler or one switched
-// tag. Of the builds with the same number of changes, one on the default
-// platform wins, and then the first in the order of the systems, the
-// architectures and the tags. When no build satisfies text, and when it has
-// more than maxCustomTags custom tags, the file has the default build.
+// tag. The build has a system and an architecture that Go supports together,
+// unless no such build satisfies text. Of the builds with the same number of
+// changes, one on the default platform wins, and then the first in the order
+// of the systems, the architectures and the tags. When no build satisfies
+// text, and when it has more than maxCustomTags custom tags, the file has the
+// default build.
 func (b *Builds) Of(text string) Build { return b.parse(text).build }
 
 func (b *Builds) parse(text string) parsed {
 	if text == "" {
-		return parsed{build: b.standard}
+		return parsed{build: b.standard, inDefault: true}
 	}
 	if p, ok := b.files.Load(text); ok {
 		return p.(parsed)
 	}
-	p := parsed{build: b.standard}
+	p := parsed{build: b.standard, inDefault: true}
 	if x, err := parse(text); err == nil {
-		p.expr = x
-		if found, ok := b.fewestChanges(x); ok {
-			p.build = found
+		p.expr, p.inDefault = x, x.Eval(b.standard.Has)
+		if !p.inDefault {
+			if found, ok := b.fewestChanges(x); ok {
+				p.build = found
+			}
 		}
 	}
 	b.files.Store(text, p)
@@ -318,11 +388,13 @@ func (f *FileBuild) Sees(decl string) bool {
 }
 
 // Common reports whether some build has both a file with the constraint x
-// and a file with the constraint y. It finds none when the two together
-// have more than maxCustomTags custom tags. After maxCommonWork, it says
-// that each new pair has one.
+// and a file with the constraint y. When the default build does not have
+// both, it finds none for two constraints that together have more than
+// maxCustomTags custom tags, and none for a new pair after maxCommonWork. So
+// one goroutine must ask for the pairs, in an order that depends only on them.
 func (b *Builds) Common(x, y string) bool {
-	if x == "" && y == "" {
+	px, py := b.parse(x), b.parse(y)
+	if px.inDefault && py.inDefault {
 		return true
 	}
 	pair := [2]string{x, y}
@@ -330,40 +402,39 @@ func (b *Builds) Common(x, y string) bool {
 		return known.(bool)
 	}
 	if b.commonWork.Load() > maxCommonWork {
-		return true
+		return false
 	}
-	both, other := b.parse(x).expr, b.parse(y).expr
+	both := px.expr
 	switch {
 	case both == nil:
-		both = other
-	case other != nil:
-		both = &constraint.AndExpr{X: both, Y: other}
+		both = py.expr
+	case py.expr != nil:
+		both = &constraint.AndExpr{X: both, Y: py.expr}
 	}
-	found := both == nil
-	if !found {
-		candidates, tags, ok := b.candidates(both)
-		b.commonWork.Add(int64(len(x) + len(y)))
-		found = ok && slices.ContainsFunc(candidates, func(c Build) bool {
-			b.commonWork.Add(int64(len(x) + len(y)))
-			return evalSets(both, c, tags) != tagSets{}
-		})
+	work := int64(len(x) + len(y))
+	b.commonWork.Add(work)
+	supported, others, tags, ok := b.candidates(both)
+	satisfies := func(c Build) bool {
+		b.commonWork.Add(work)
+		return evalSets(both, c, tags) != tagSets{}
 	}
+	found := ok && (slices.ContainsFunc(supported, satisfies) || slices.ContainsFunc(others, satisfies))
 	b.common.Store(pair, found)
 	return found
 }
 
 // candidates returns the builds without switched tags that can differ in the
-// value of x, the default one first, and the custom tags of x. It returns
-// false when x has more than maxCustomTags of them.
-func (b *Builds) candidates(x constraint.Expr) ([]Build, []string, bool) {
-	oses, arches, comps := []string{b.standard.OS}, []string{b.standard.Arch}, []string{b.standard.Compiler}
-	var tags []string
+// value of x, the default one first, and the custom tags of x. The first
+// list has the platforms that Go supports, and the second the others. It
+// returns false when x has more than maxCustomTags custom tags.
+func (b *Builds) candidates(x constraint.Expr) (supported, others []Build, tags []string, ok bool) {
+	namesOS, namesArch, comps := 0, 0, []string{b.standard.Compiler}
 	for _, tag := range tagsOf(x) {
 		switch {
 		case tag == "unix" || slices.Contains(systems, tag):
-			oses = startingWith(b.standard.OS, systems)
+			namesOS = 1
 		case slices.Contains(architectures, tag):
-			arches = startingWith(b.standard.Arch, architectures)
+			namesArch = 1
 		case slices.Contains(compilers, tag):
 			comps = startingWith(b.standard.Compiler, compilers)
 		default:
@@ -371,26 +442,37 @@ func (b *Builds) candidates(x constraint.Expr) ([]Build, []string, bool) {
 		}
 	}
 	if len(tags) > maxCustomTags {
-		return nil, nil, false
+		return nil, nil, nil, false
 	}
-	out := make([]Build, 0, len(oses)*len(arches)*len(comps))
-	for _, os := range oses {
-		for _, arch := range arches {
+	on := func(platforms []Platform) []Build {
+		out := make([]Build, 0, len(platforms)*len(comps))
+		for _, p := range platforms {
 			for _, compiler := range comps {
-				out = append(out, Build{Platform: Platform{OS: os, Arch: arch}, Compiler: compiler})
+				out = append(out, Build{Platform: p, Compiler: compiler})
 			}
 		}
+		return out
 	}
-	return out, tags, true
+	set := b.platforms[namesOS][namesArch]
+	return on(set.supported), on(set.others), tags, true
 }
 
 // fewestChanges returns the build of Of for x, and false when the search
 // finds none.
 func (b *Builds) fewestChanges(x constraint.Expr) (Build, bool) {
-	candidates, tags, ok := b.candidates(x)
+	supported, others, tags, ok := b.candidates(x)
 	if !ok {
 		return Build{}, false
 	}
+	if best, ok := b.fewestOf(x, supported, tags); ok {
+		return best, true
+	}
+	return b.fewestOf(x, others, tags)
+}
+
+// fewestOf returns the build with the fewest changes that satisfies x, of
+// candidates and each set of switched tags, and false for none.
+func (b *Builds) fewestOf(x constraint.Expr, candidates []Build, tags []string) (Build, bool) {
 	var best Build
 	lowest := math.MaxInt
 	for _, candidate := range candidates {

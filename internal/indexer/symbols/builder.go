@@ -63,10 +63,9 @@ type data struct {
 	// a syntax error.
 	syntaxErrorFiles map[string]bool
 
-	// typeNames are the names of the type nodes, for the known-type rule
-	// of the type filter, and typesByName the ids of the type nodes under
-	// each name, for the subtype walk. Freeze fills both.
-	typeNames   map[string]bool
+	// typesByName holds the ids of the type nodes under each name, for the
+	// known-type rule of the type filter and the subtype walk. Freeze fills
+	// it.
 	typesByName map[string][]string
 	// goFieldsByName holds the ids of the Go field nodes under each
 	// name, for a write through a receiver of unknown type. Freeze fills
@@ -325,7 +324,6 @@ func (b *Builder) Collisions() int { return b.d.collisions }
 func (b *Builder) Freeze() View {
 	d := b.write()
 	b.frozen = true
-	d.typeNames = make(map[string]bool)
 	d.typesByName = make(map[string][]string)
 	d.goFieldsByName = make(map[string][]string)
 	d.cDefinitionsByName = make(map[string][]string)
@@ -338,7 +336,6 @@ func (b *Builder) Freeze() View {
 			d.interfaceMethods[id] = specs
 		}
 		if IsTypeKind(n.Kind) {
-			d.typeNames[n.Name] = true
 			d.typesByName[n.Name] = append(d.typesByName[n.Name], id)
 		}
 		if n.Kind == goextract.KindField && n.Language == "go" {

@@ -625,7 +625,7 @@ func synthesizeOverrides(view symbols.View, t tables, supertypes map[string][]st
 				seen := view.In(view.Node(methodID).GetFilePath())
 
 				var superMethodID string
-				symbols.WalkSupertypes(typeID, supertypes, func(cur string) bool {
+				seen.WalkSupertypes(typeID, func(id string) []string { return supertypes[id] }, func(cur string) bool {
 					var byArity []string
 					for _, candidateID := range typeMethods[cur][name] {
 						if !seen.SeesNode(candidateID) {

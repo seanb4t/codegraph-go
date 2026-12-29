@@ -115,13 +115,13 @@ func sizeLimitDetail(sizeBytes int64) string {
 // the next check. A directory or a file that a git ignore rule of the
 // root's work tree excludes gets one record, DIR_GITIGNORED for a
 // directory and GITIGNORED for a file, and the walk does not visit the
-// contents of the directory. (2) a file
+// contents of the directory. (2) A file
 // whose extension is not registered in the extension->language registry
-// (languages.go) gets an UNSUPPORTED_EXTENSION record (D-03). (3) a Go
+// (languages.go) gets an UNSUPPORTED_EXTENSION record (D-03). (3) A Go
 // file whose name starts with an underscore or a dot, which the go command
 // ignores, gets an IGNORED_NAME record. The walk does not read the build
 // constraint of a Go file: pass 1 does, and each such file is in the index.
-// (4) a file whose stat size is strictly greater than
+// (4) A file whose stat size is strictly greater than
 // parser.MaxSourceBytes gets a SIZE_LIMIT record (D-04); its bytes are
 // never read at discovery time — parser.ErrSourceTooLarge remains the
 // backstop for a file that grows between this stat and Extract's later

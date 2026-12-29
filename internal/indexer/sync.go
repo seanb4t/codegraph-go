@@ -85,6 +85,8 @@ func needsRebuild(meta *schema.Meta, platform gobuild.Platform) bool {
 // current on-disk state of repoRoot (INDX-03): only content-hash-changed
 // files, plus their direct call-graph dependents and the files waiting on
 // a symbol this sync adds, are reparsed;
+// a changed build constraint of a Go file, and a store of another platform,
+// reparse every file;
 // changed/deleted files' subgraphs are pruned via the x/ file-owned
 // secondary index (D-02); and the whole prune+write lands in exactly ONE
 // atomic Writer commit (D-01b — never per-symbol). One routine, three
@@ -519,7 +521,7 @@ func syncIncremental(repoRoot, storeDir string, opts Options, start time.Time) (
 		case err != nil:
 			return Stats{}, err
 		case opts.MaxChanged > 0 && len(files) > opts.MaxChanged:
-			return Stats{}, &ErrTooManyChanges{Changed: len(files), Total: len(files)}
+			return Stats{}, &ErrTooManyChanges{Changed: len(files), Total: len(files), Constraint: true}
 		}
 		return Stats{}, errStoreNeedsRebuild
 	}

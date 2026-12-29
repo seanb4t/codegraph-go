@@ -12,6 +12,7 @@ package wtindex
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 
@@ -40,6 +41,7 @@ var DefaultLimits = Limits{Foreground: 50, SeededFraction: 0.15}
 // The reasons a Build is pending.
 const (
 	ReasonTooManyChanges = "too many files differ from the main checkout's index"
+	ReasonConstraint     = "the build constraint of a Go file differs from the main checkout's index"
 	ReasonMainLocked     = "another codegraph process holds the main checkout's index"
 	ReasonMainOutdated   = "the main checkout's index needs a full rebuild"
 	ReasonOtherDevice    = "the main checkout's index is on another filesystem"
@@ -53,7 +55,8 @@ type Build struct {
 	Reason string
 	// Changed and Total count the files that differ from the copied index
 	// and the worktree's files. Prepare sets them only when it stopped its
-	// sync because more than Limits.Foreground files changed.
+	// sync because more than Limits.Foreground files changed. A changed
+	// build constraint counts as a change of every file.
 	Changed, Total int
 	// Warnings holds the warning errors of the build: of the full index of
 	// Finish, and of each sync, which can fall back to a full index. Only
@@ -127,6 +130,9 @@ func Prepare(ctx context.Context, worktreeRoot, mainRoot string, lim Limits) (*B
 	switch {
 	case errors.As(err, &tooMany):
 		b.Reason = ReasonTooManyChanges
+		if tooMany.Constraint {
+			b.Reason = ReasonConstraint
+		}
 		b.Changed, b.Total = tooMany.Changed, tooMany.Total
 		return b, nil
 	case err != nil:
@@ -136,6 +142,15 @@ func Prepare(ctx context.Context, worktreeRoot, mainRoot string, lim Limits) (*B
 		return fail(err)
 	}
 	return b, nil
+}
+
+// Cause returns the reason of a pending build for a message, with the number
+// of changed files when that number is the reason.
+func (b *Build) Cause() string {
+	if b.Reason != ReasonTooManyChanges {
+		return b.Reason
+	}
+	return fmt.Sprintf("%s: %d of %d files", b.Reason, b.Changed, b.Total)
 }
 
 // WorktreeRoot is the root of the worktree the index is for.

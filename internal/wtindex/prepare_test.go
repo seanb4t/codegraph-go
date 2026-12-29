@@ -206,6 +206,25 @@ func TestPrepareTooManyChanges(t *testing.T) {
 	}
 }
 
+func TestPrepareChangedConstraint(t *testing.T) {
+	mainRoot, wt := worktreeFixture(t, map[string]string{
+		"base.go": "package wt\n\nfunc Base() {}\n", "more.go": "package wt\n\nfunc More() {}\n",
+	})
+	writeFiles(t, wt, map[string]string{"base.go": "//go:build slow\n\npackage wt\n\nfunc Base() {}\n"})
+
+	b, err := Prepare(context.Background(), wt, mainRoot, Limits{Foreground: 1, SeededFraction: 0.5})
+	if err != nil {
+		t.Fatalf("Prepare: %v", err)
+	}
+	defer discard(t, b)
+	if b.Ready || b.Reason != ReasonConstraint || b.Changed != 2 || b.Total != 2 {
+		t.Errorf("Prepare = Ready %v, Reason %q, Changed %d, Total %d; want pending, %q, 2, 2", b.Ready, b.Reason, b.Changed, b.Total, ReasonConstraint)
+	}
+	if got := b.Cause(); got != ReasonConstraint {
+		t.Errorf("Cause = %q; want %q with no count, because only one file changed", got, ReasonConstraint)
+	}
+}
+
 func TestPrepareMainStoreLocked(t *testing.T) {
 	mainRoot, wt := worktreeFixture(t, map[string]string{"base.go": "package wt\n\nfunc Base() {}\n"})
 	writeFiles(t, wt, map[string]string{"only.go": "package wt\n\nfunc OnlyHere() {}\n"})

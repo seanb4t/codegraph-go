@@ -25,7 +25,8 @@ type Options struct {
 
 	// MaxChanged makes Sync return *ErrTooManyChanges, before it writes
 	// anything, when more files were added, modified or deleted than it
-	// allows. Zero means no limit. Run ignores it, and so does a Sync that
+	// allows. A changed build constraint of a Go file counts as a change of
+	// every file. Zero means no limit. Run ignores it, and so does a Sync that
 	// rebuilds a store without the file index.
 	MaxChanged int
 
@@ -49,10 +50,14 @@ func (o Options) defaultPlatform() gobuild.Platform {
 // Options.MaxChanged allows. The store is unchanged. Match it with
 // errors.As.
 type ErrTooManyChanges struct {
-	// Changed counts the added, modified and deleted files.
+	// Changed counts the added, modified and deleted files, or every file
+	// when Constraint is true.
 	Changed int
 	// Total counts the files discovered in the repository.
 	Total int
+	// Constraint is true when a changed build constraint of a Go file made
+	// the sync count every file as changed. Changed is Total then.
+	Constraint bool
 }
 
 func (e *ErrTooManyChanges) Error() string {

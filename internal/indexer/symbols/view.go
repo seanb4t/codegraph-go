@@ -6,6 +6,7 @@ import (
 	"slices"
 	"sort"
 
+	"github.com/seanb4t/codegraph-go/internal/bfs"
 	"github.com/seanb4t/codegraph-go/internal/indexer/gobuild"
 	"github.com/seanb4t/codegraph-go/internal/indexer/goextract"
 	"github.com/seanb4t/codegraph-go/internal/schema"
@@ -15,10 +16,11 @@ import (
 // Builder.Freeze. It has no method that writes. The slices it returns
 // belong to the View, and callers must not change them.
 //
-// The whole view holds each declaration. In gives the view of one file,
-// whose lookups by name leave out the Go declarations that the build of
-// that file does not have. One goroutine at a time can use the view of a
-// file.
+// The whole view holds each declaration. In gives the view of one file.
+// There, CandidatesIn, TypeIn, Members, IsTypeName and GoFieldsNamed leave
+// out the Go declarations that the build of that file does not have. The
+// other lookups answer for each declaration. One goroutine at a time can use
+// the view of a file.
 type View struct {
 	d *data
 	// file is the file that the view is of, and build its build. The whole
@@ -125,8 +127,10 @@ func (v View) InterfaceMethods() map[string][]goextract.MethodSpec {
 // ModuleOf returns the module key of file, or "".
 func (v View) ModuleOf(file string) string { return v.d.moduleOf[file] }
 
-// IsTypeName reports whether a type node is named name.
-func (v View) IsTypeName(name string) bool { return v.d.typeNames[name] }
+// IsTypeName reports whether v sees a type node named name.
+func (v View) IsTypeName(name string) bool {
+	return slices.ContainsFunc(v.d.typesByName[name], v.SeesNode)
+}
 
 // TypesNamed returns the ids of the type nodes named name, in id order.
 func (v View) TypesNamed(name string) []string { return v.d.typesByName[name] }
@@ -135,6 +139,14 @@ func (v View) TypesNamed(name string) []string { return v.d.typesByName[name] }
 // sees, in id order.
 func (v View) GoFieldsNamed(name string) []string {
 	return narrow(v.d.goFieldsByName[name], v.SeesNode)
+}
+
+// WalkSupertypes is the function WalkSupertypes for a file: it takes the
+// supertypes of a type from supertypes, and passes through none that v does
+// not see.
+func (v View) WalkSupertypes(typeID string, supertypes func(id string) []string, visit func(supertypeID string) bool) bool {
+	seen := func(id string) []string { return narrow(supertypes(id), v.SeesNode) }
+	return bfs.Levels(typeID, seen, func(level []string) bool { return slices.ContainsFunc(level, visit) })
 }
 
 // CDefinitionsNamed returns the ids of the C and C++ free function
@@ -158,12 +170,12 @@ func (v View) StoredSetIDs() []string {
 // and binding edges of the files a sync does not reparse.
 func (v View) StoredEdges() []*schema.Edge { return slices.Clip(v.d.storedEdges) }
 
-// SyntaxErrorModules returns the module keys of the files in which the
-// parser recovered from a syntax error.
-func (v View) SyntaxErrorModules() map[string]bool {
-	out := make(map[string]bool, len(v.d.syntaxErrorFiles))
+// SyntaxErrorFiles returns, by module key, the files in which the parser
+// recovered from a syntax error.
+func (v View) SyntaxErrorFiles() map[string][]string {
+	out := make(map[string][]string, len(v.d.syntaxErrorFiles))
 	for f := range v.d.syntaxErrorFiles {
-		out[v.d.moduleOf[f]] = true
+		out[v.d.moduleOf[f]] = append(out[v.d.moduleOf[f]], f)
 	}
 	return out
 }

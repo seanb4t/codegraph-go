@@ -63,12 +63,12 @@ type bindings struct {
 	view   symbols.View
 	h      symbols.Hierarchy
 	writes map[string][]bindingWrite
-	// damaged holds the module keys of the files with syntax errors.
-	damaged map[string]bool
+	// damaged holds the files with syntax errors by module key.
+	damaged map[string][]string
 }
 
 func newBindings(view symbols.View, h symbols.Hierarchy, lists ...[]*schema.Edge) bindings {
-	b := bindings{view: view, h: h, writes: make(map[string][]bindingWrite), damaged: view.SyntaxErrorModules()}
+	b := bindings{view: view, h: h, writes: make(map[string][]bindingWrite), damaged: view.SyntaxErrorFiles()}
 	for _, list := range lists {
 		for _, e := range list {
 			if !IsBindingEdge(e) {
@@ -84,9 +84,7 @@ func newBindings(view symbols.View, h symbols.Hierarchy, lists ...[]*schema.Edge
 			// read_write edge that merged a read with a write keeps the
 			// write's values.
 			binds := e.Metadata[goextract.MetaBinds]
-			// A file with a syntax error can hold writes that the
-			// parser did not see, so its write establishes no value.
-			if binds == "" || (src != nil && b.damaged[view.ModuleOf(file)]) {
+			if binds == "" {
 				binds = goextract.BindsUnknown
 			}
 			for _, v := range strings.Split(binds, ",") {
@@ -97,6 +95,12 @@ func newBindings(view symbols.View, h symbols.Hierarchy, lists ...[]*schema.Edge
 	return b
 }
 
+// isDamaged reports whether view sees a file with a syntax error in the
+// module of file. Such a file can hold writes that the parser did not see.
+func (b bindings) isDamaged(view symbols.View, file string) bool {
+	return file != "" && slices.ContainsFunc(b.damaged[view.ModuleOf(file)], view.Sees)
+}
+
 // target returns the function that the data symbol id holds for a call in
 // the file from in the context, and the binding path to it. A write in a
 // file that from does not see does not count, whatever its value is, and a
@@ -104,8 +108,8 @@ func newBindings(view symbols.View, h symbols.Hierarchy, lists ...[]*schema.Edge
 // every write the context counts assigns the same value, and that value
 // is a function or a data symbol that holds one. A write of an unknown
 // value, two values, no value, a cycle, a path longer than
-// maxBindingChain, a data symbol in a package with a syntax error, a
-// write from such a package, or an open field establish no target.
+// maxBindingChain, a data symbol in a package with a syntax error that from
+// sees, a write from such a package, or an open field establish no target.
 func (b bindings) target(from, id string, test bool) (string, []string, bool) {
 	view := b.view.In(from)
 	var via []string
@@ -113,7 +117,7 @@ func (b bindings) target(from, id string, test bool) (string, []string, bool) {
 		if slices.Contains(via, id) {
 			return "", nil, false
 		}
-		if n := b.view.Node(id); n == nil || b.damaged[b.view.ModuleOf(n.FilePath)] || b.open(n) {
+		if n := b.view.Node(id); n == nil || b.isDamaged(view, n.FilePath) || b.open(n) {
 			return "", nil, false
 		}
 		via = append(via, id)
@@ -122,7 +126,7 @@ func (b bindings) target(from, id string, test bool) (string, []string, bool) {
 			switch {
 			case w.test && !test, !view.Sees(w.file):
 				continue
-			case w.value == goextract.BindsUnknown:
+			case w.value == goextract.BindsUnknown, b.isDamaged(view, w.file):
 				return "", nil, false
 			case value == "":
 				value = w.value
@@ -197,7 +201,7 @@ func (b bindings) throughBindings(list []*schema.Edge) ([]*schema.Edge, int) {
 // id itself. A callable with no write holds only itself.
 func (b bindings) holdsOnlyItself(id string) bool {
 	for _, w := range b.writes[id] {
-		if w.value != id {
+		if w.value != id || b.isDamaged(b.view, w.file) {
 			return false
 		}
 	}
