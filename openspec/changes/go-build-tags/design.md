@@ -101,7 +101,7 @@ The rule is one function in `internal/indexer/discover`. The walk calls it, and 
 
 ### D6: The sync
 
-The view over the store takes the constraint of an unchanged file from its `File` record. An added or a deleted file follows the rules of today, because its declarations are new or gone. Two more rules make a sync equal to a new index:
+The view over the store takes the constraint of an unchanged file from its `File` record. An added or a deleted file follows the rules of today, because its declarations are new or gone. The random test showed that the rule for a deleted file missed the edges `returns`, `type_of` and `instantiates` to a type of that file, also with no constraint in the tree. This change adds them (#631). Two more rules make a sync equal to a new index:
 
 1. When pass 1 gives a file another constraint than its stored one, the sync writes nothing and builds the index from scratch. This is the path that `errStoreNeedsRebuild` takes today. When `Options.MaxChanged` is set, the change counts as a change of all files, so a new worktree gets `ErrTooManyChanges` and not a long wait.
 2. `Meta` stores the system and the architecture in `string platform = 19`. A store with another value is rebuilt in the same way. `status` recommends a new index for it, and a new worktree does not copy it. One function in `internal/schema/meta.go` answers this for all three. The full index and both commits of `syncIncremental` write the value, because each one starts from an empty `Meta`.

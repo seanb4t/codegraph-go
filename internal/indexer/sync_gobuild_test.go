@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	gocmp "github.com/google/go-cmp/cmp"
@@ -131,6 +132,36 @@ func TestGoBuildSyncEquivalence(t *testing.T) {
 		if after := storetest.ExportNormalized(t, storeDir, false); !bytes.Equal(before, after) {
 			reportFirstDiff(t, after, before)
 		}
+	})
+}
+
+// TestSyncDropsEdgesToADeletedType checks the edges from the signature and
+// the body of a function to a type whose file goes away or gets another name.
+func TestSyncDropsEdgesToADeletedType(t *testing.T) {
+	const conn = "package m\n\ntype Conn struct{}\n"
+	kinds := []string{goextract.RefKindReturns, goextract.RefKindTypeOf, goextract.RefKindInstantiates}
+	tree := func() map[string]string {
+		return map[string]string{
+			"go.mod": goMod, "conn.go": conn,
+			"mk.go": "package m\n\nvar shared Conn\n\nfunc mk() Conn { return Conn{} }\n",
+		}
+	}
+	runSyncCases(t, []syncCase{
+		{
+			name:  "The file is deleted",
+			files: tree(),
+			steps: []syncStep{drop("conn.go")},
+			check: edges(kinds),
+		},
+		{
+			name:  "The file gets the name of a system",
+			files: tree(),
+			steps: []syncStep{drop("conn.go"), edit("conn_"+runtime.GOOS+".go", conn)},
+			check: edges(kinds,
+				"instantiates mk.go:mk -> conn_"+runtime.GOOS+".go:Conn",
+				"returns mk.go:mk -> conn_"+runtime.GOOS+".go:Conn",
+				"type_of mk.go:shared -> conn_"+runtime.GOOS+".go:Conn"),
+		},
 	})
 }
 
