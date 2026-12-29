@@ -19,6 +19,10 @@ description: Use when asked where X is defined, how Y works, what calls X, or wh
 
 A row such as `backslash (function in tests) src/lib.rs:2` is the function `backslash` in the module `tests` that its file declares, for example `mod tests { ... }` in Rust. The module is no part of the name: query `backslash`, not `tests::backslash`.
 
+## Files that the index skipped
+
+`codegraph_status` prints a line `**Files skipped:**` when the index left out source files, for a build constraint such as `//go:build integration` or for their size. No answer can hold a symbol, a caller or a test of these files. `codegraph status --skipped` lists them. Search them as text before you say that a symbol has no caller or no test.
+
 ## When not to reach for codegraph
 
 With no `.codegraph/` directory at the repository root, skip codegraph entirely — use grep, find, and ordinary file reads instead. Indexing is the user's decision, not something to prompt for.

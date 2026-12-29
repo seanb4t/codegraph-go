@@ -44,6 +44,7 @@ import (
 //	dbSizeBytes                      | filepath.WalkDir byte sum over .codegraph/store/ | D-07 — Pebble has no single-file page-count analog to SQLite; a recursive byte sum over the store dir (SSTables+WAL+MANIFEST) is the honest Go-truthful reading. Best-effort: an Engine with no repoRoot (New, not OpenAt) or an unreadable/missing store dir degrades to 0 rather than failing Status(). Reverses the golden-corpus strip on the Go side only — see D-08 and testdata/golden/README.md's volatile-fields table
 //	filesByLanguage                  | map[string]int64, now emitted (key unsuppressed) | D-05 originally suppressed this key from --json to avoid a Go-vs-TS shape divergence — TS's own --json derives `languages` from this map and discards the counts. That Compatibility constraint was formally retired 2026-08-13 (engram record gw79qy2a9z): TS parity is no longer owed on --json shape, so v0.11.0 Phase 1 (FIXT-01) un-suppresses this key in the same diff as the new edge tally below. Still computed in the existing IterateFiles() scan by reading fileIt.File().Language — no new scan needed
 //	edgesByKind                       | map[string]int64, new field, emitted        | v0.11.0 Phase 1 (FIXT-01) — a read-time-derived, per-edge-kind tally from one full edge scan, mirroring nodesByKind/buildExpandAdjacency's established full-scan shape (internal/query/expand.go). Unfiltered by RankEdges, so a kind outside the 9-kind ranked set (e.g. "contains") is still tallied rather than silently discarded. Sparse: a kind with zero observed edges is absent from the map, never present with value 0. Deliberately NOT stored in Meta — see Status()'s doc comment
+//	skipped                           | *SkippedSources, or no key                  | The number of source files that the index left out, and the number for each reason. Status drops the rows, and only `codegraph status --skipped` fills them. No key for a store that does not record its skipped paths, so 0 always means that none was skipped
 //	(no lastIndexed / *_at keys)      | omitted entirely                           | Volatile fields per testdata/golden/README.md's stripping rules — never rendered (dbSizeBytes above is the one documented exception, D-08)
 type StatusResult struct {
 	Initialized      bool              `json:"initialized"`
@@ -63,6 +64,7 @@ type StatusResult struct {
 	WorktreeMismatch *gitmeta.Mismatch `json:"worktreeMismatch"`
 	Stale            bool              `json:"stale"`
 	Index            IndexHealth       `json:"index"`
+	Skipped          *SkippedSources   `json:"skipped,omitempty"`
 }
 
 // PendingChanges mirrors the golden's pendingChanges shape — a Phase-4
@@ -221,7 +223,8 @@ func dbSizeBytes(storeDir string) (int64, error) {
 // the 9-kind ranked set is still tallied. edgeCount itself still comes
 // from GetMeta's indexer-stamped Meta.EdgeCount aggregate
 // (internal/indexer/resolve.go) — a separate read from edgesByKind, not a
-// sum of it.
+// sum of it. skipped holds the counts of SkippedSources, which scans the
+// records of the skipped paths.
 //
 // A full edge scan is now UNCONDITIONAL on every status call — previously
 // this method read only Meta.EdgeCount and never scanned edges at all.
@@ -236,8 +239,8 @@ func dbSizeBytes(storeDir string) (int64, error) {
 // correct and only reasonable approach given the current key layout.
 //
 // Every scan-derived count in the returned StatusResult (fileCount,
-// nodeCount, nodesByKind, filesByLanguage, edgesByKind) comes from the
-// SAME e.reader snapshot, so they are mutually consistent with each
+// nodeCount, nodesByKind, filesByLanguage, edgesByKind, skipped) comes
+// from the SAME e.reader snapshot, so they are mutually consistent with each
 // other. Meta.EdgeCount, by contrast, is a separately-stamped aggregate
 // the indexer writes at index time — while a background re-index is in
 // flight, it may legitimately disagree with the sum of edgesByKind. That
@@ -259,7 +262,7 @@ func (e *Engine) Status(ctx context.Context) (StatusResult, error) {
 	// Each iterator below is closed explicitly right after its own Err()
 	// check — on BOTH the success and error path, before any return — so
 	// no iterator is ever retained deferred to method exit and no early
-	// return can leak one. Three scans run one at a time rather than all
+	// return can leak one. The scans run one at a time rather than all
 	// held open simultaneously.
 	fileIt, err := e.reader.IterateFiles()
 	if err != nil {
@@ -356,6 +359,14 @@ func (e *Engine) Status(ctx context.Context) (StatusResult, error) {
 		}
 	}
 
+	skipped, err := e.SkippedSources()
+	if err != nil {
+		return StatusResult{}, err
+	}
+	if skipped != nil {
+		skipped.Files, skipped.OtherPaths = nil, nil
+	}
+
 	return StatusResult{
 		Initialized:      true,
 		Version:          version,
@@ -378,6 +389,7 @@ func (e *Engine) Status(ctx context.Context) (StatusResult, error) {
 			State:                      state,
 			PendingRefs:                0,
 		},
+		Skipped: skipped,
 	}, nil
 }
 

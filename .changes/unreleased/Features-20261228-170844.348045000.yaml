@@ -1,0 +1,3 @@
+kind: Features
+body: codegraph status says how many source files the index skipped and why, codegraph status --skipped lists them, and affected prints a note when a skipped file is a test.
+time: 2026-12-28T17:08:44.348045-05:00
