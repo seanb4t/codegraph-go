@@ -116,7 +116,7 @@ func requireVisibleTargets(t *testing.T, g *overloadGraph, builds map[string]str
 			from, to = to, from
 		}
 		checked++
-		if from.FilePath != to.FilePath && !all.Sees(builds[from.FilePath], builds[to.FilePath]) {
+		if from.FilePath != to.FilePath && !all.In(builds[from.FilePath]).Sees(builds[to.FilePath]) {
 			t.Errorf("%s edge from %s [%s] to %s [%s], which is in no build of the first file",
 				e.Kind, from.FilePath, builds[from.FilePath], to.FilePath, builds[to.FilePath])
 		}

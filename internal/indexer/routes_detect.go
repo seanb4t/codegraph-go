@@ -1,9 +1,11 @@
 package indexer
 
 import (
+	"cmp"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	tree_sitter "github.com/tree-sitter/go-tree-sitter"
@@ -118,6 +120,7 @@ func routeResultFrom(nodes []*schema.Node, edges []*schema.Edge) goextract.FileR
 // module.
 type fileHandlerIndex struct {
 	res    *goextract.FileResult
+	build  *gobuild.FileBuild
 	byLine map[int32]string
 	byName map[string]string
 	global *globalHandlers
@@ -126,6 +129,7 @@ type fileHandlerIndex struct {
 func newFileHandlerIndex(res *goextract.FileResult, global *globalHandlers) *fileHandlerIndex {
 	idx := &fileHandlerIndex{
 		res:    res,
+		build:  global.builds.In(res.BuildConstraint),
 		byLine: make(map[int32]string),
 		byName: make(map[string]string),
 		global: global,
@@ -146,7 +150,7 @@ func (h *fileHandlerIndex) ResolveByName(name string) (string, bool) {
 	if id, ok := h.byName[name]; ok {
 		return id, true
 	}
-	return h.global.find(h.res, name)
+	return h.global.find(h.res.Language, name, h.build)
 }
 
 func (h *fileHandlerIndex) ResolveByLine(line int32) (string, bool) {
@@ -156,8 +160,9 @@ func (h *fileHandlerIndex) ResolveByLine(line int32) (string, bool) {
 
 // globalHandlers is the cross-file fallback of
 // fileHandlerIndex.ResolveByName: the functions and methods that the
-// results of the languages with routes declare, by language and name. It
-// does not change after newGlobalHandlers.
+// results of the languages with routes declare, by language and name, with
+// the lowest id of each build constraint. It does not change after
+// newGlobalHandlers.
 type globalHandlers struct {
 	byName map[string]map[string][]globalHandler
 	builds *gobuild.Builds
@@ -184,15 +189,23 @@ func newGlobalHandlers(decls []symbols.Declarations, active map[string][]routes.
 			}
 		}
 	}
+	for _, names := range g.byName {
+		for name, handlers := range names {
+			slices.SortFunc(handlers, func(a, b globalHandler) int {
+				return cmp.Or(cmp.Compare(a.constraint, b.constraint), cmp.Compare(a.id, b.id))
+			})
+			names[name] = slices.CompactFunc(handlers, func(a, b globalHandler) bool { return a.constraint == b.constraint })
+		}
+	}
 	return g
 }
 
-// find returns the handler name for a route in the file of res: of the
-// handlers in the build of that file, the one with the lowest id. So the
+// find returns the handler name for a route in a file of language with
+// build: of the handlers in the build, the one with the lowest id. So the
 // answer does not depend on the order of the files, as with symbols.Pick.
-func (g *globalHandlers) find(res *goextract.FileResult, name string) (id string, ok bool) {
-	for _, h := range g.byName[res.Language][name] {
-		if (!ok || h.id < id) && g.builds.Sees(res.BuildConstraint, h.constraint) {
+func (g *globalHandlers) find(language, name string, build *gobuild.FileBuild) (id string, ok bool) {
+	for _, h := range g.byName[language][name] {
+		if (!ok || h.id < id) && build.Sees(h.constraint) {
 			id, ok = h.id, true
 		}
 	}

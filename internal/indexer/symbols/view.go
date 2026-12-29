@@ -6,6 +6,7 @@ import (
 	"slices"
 	"sort"
 
+	"github.com/seanb4t/codegraph-go/internal/indexer/gobuild"
 	"github.com/seanb4t/codegraph-go/internal/indexer/goextract"
 	"github.com/seanb4t/codegraph-go/internal/schema"
 )
@@ -16,24 +17,26 @@ import (
 //
 // The whole view holds each declaration. In gives the view of one file,
 // whose lookups by name leave out the Go declarations that the build of
-// that file does not have.
+// that file does not have. One goroutine at a time can use the view of a
+// file.
 type View struct {
 	d *data
-	// file is the file that the view is of, or "" for the whole view.
-	file string
+	// file is the file that the view is of, and build its build. The whole
+	// view has "" and nil.
+	file  string
+	build *gobuild.FileBuild
 }
 
 // In returns the view of file.
-func (v View) In(file string) View { return View{d: v.d, file: file} }
+func (v View) In(file string) View {
+	return View{d: v.d, file: file, build: v.d.builds.In(v.d.constraintOf[file])}
+}
 
 // Sees reports whether the build of the file of v has file. A file always
 // sees itself, also when no build satisfies its constraint. The whole view
 // sees each file.
 func (v View) Sees(file string) bool {
-	if v.file == "" || v.file == file {
-		return true
-	}
-	return v.d.builds.Sees(v.d.constraintOf[v.file], v.d.constraintOf[file])
+	return v.build == nil || v.file == file || v.build.Sees(v.d.constraintOf[file])
 }
 
 // SeesNode reports whether v sees the file of the node id. It is true for

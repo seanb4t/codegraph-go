@@ -1,6 +1,7 @@
 package gobuild_test
 
 import (
+	"fmt"
 	"go/build/constraint"
 	"reflect"
 	"slices"
@@ -147,7 +148,7 @@ func TestBuildsOfTwoFiles(t *testing.T) {
 		b := gobuild.NewBuilds(gobuild.Platform{OS: "linux", Arch: "amd64"})
 		// The second call takes the kept answer.
 		for range 2 {
-			if got := b.Sees(tc.from, tc.decl); got != tc.sees {
+			if got := b.In(tc.from).Sees(tc.decl); got != tc.sees {
 				t.Errorf("Sees(%q, %q) = %v, want %v", tc.from, tc.decl, got, tc.sees)
 			}
 			if got := b.Common(tc.from, tc.decl); got != tc.common {
@@ -247,4 +248,26 @@ func FuzzBuildOfConstraint(f *testing.F) {
 			t.Errorf("the build %+v satisfies %q with fewer changes than %+v", other, text, got)
 		}
 	})
+}
+
+// TestCommonOfLongConstraintsIsBounded checks that the pairs of many long
+// constraints do not multiply the time of the search. A pair that the
+// search does not reach has a common build.
+func TestCommonOfLongConstraintsIsBounded(t *testing.T) {
+	long := func(prefix string, i int) string {
+		never := "(linux && windows && amd64 && arm64 && gc && gccgo && " + customTags(prefix, 4) + ")"
+		return never + strings.Repeat(" || "+never, 7) + fmt.Sprintf(" || (linux && windows && x%d)", i)
+	}
+	b := gobuild.NewBuilds(gobuild.Platform{OS: "linux", Arch: "amd64"})
+	if b.Common(long("a", 0), long("b", 0)) {
+		t.Error("Common of two constraints that no build satisfies = true")
+	}
+	for i := range 60 {
+		for j := range 60 {
+			if b.Common(long("a", i), long("b", j)) {
+				return
+			}
+		}
+	}
+	t.Error("the search went through each pair")
 }

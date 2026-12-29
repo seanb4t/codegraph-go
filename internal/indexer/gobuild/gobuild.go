@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 )
 
 // systems and architectures are the names that count in the name of a file
@@ -47,6 +48,14 @@ var (
 // compiler that the search for a build switches. The search tries each set
 // of them.
 const maxCustomTags = 10
+
+// maxCommonWork bounds the time of all searches of Common, whose number can
+// grow with the square of the number of constraints. The unit is one byte of
+// the two constraints for one candidate, and the bound is about one second
+// of work: some 10,000 pairs that name systems and architectures. The indexer
+// asks for the pairs in one order, so an index and a sync of one tree get the
+// same answers.
+const maxCommonWork = 1 << 27
 
 // maxPlusBuildLines is above the most // +build lines that one expression
 // can hold: go/build/constraint parses no expression of more than 1,000
@@ -235,6 +244,8 @@ type Builds struct {
 	standard Build
 	files    sync.Map // from a constraint to its parsed
 	common   sync.Map // from the two constraints of Common to its answer
+	// commonWork grows with each step of the searches of Common.
+	commonWork atomic.Int64
 }
 
 // parsed is a constraint and the build of a file with it. A nil expr is the
@@ -277,19 +288,39 @@ func (b *Builds) parse(text string) parsed {
 	return p
 }
 
+// In returns the FileBuild of a file with the constraint from.
+func (b *Builds) In(from string) *FileBuild {
+	return &FileBuild{builds: b, build: b.Of(from), holds: make(map[string]bool)}
+}
+
+// FileBuild answers which declarations are in the build of one file. It
+// keeps each answer, so a constraint costs one evaluation for each file that
+// asks. One goroutine at a time can use it.
+type FileBuild struct {
+	builds *Builds
+	build  Build
+	holds  map[string]bool // by constraint
+}
+
 // Sees reports whether a declaration in a file with the constraint decl is
-// in the build of a file with the constraint from.
-func (b *Builds) Sees(from, decl string) bool {
+// in the build of the file.
+func (f *FileBuild) Sees(decl string) bool {
 	if decl == "" {
 		return true
 	}
-	x := b.parse(decl).expr
-	return x == nil || x.Eval(b.Of(from).Has)
+	holds, known := f.holds[decl]
+	if !known {
+		x := f.builds.parse(decl).expr
+		holds = x == nil || x.Eval(f.build.Has)
+		f.holds[decl] = holds
+	}
+	return holds
 }
 
 // Common reports whether some build has both a file with the constraint x
 // and a file with the constraint y. It finds none when the two together
-// have more than maxCustomTags custom tags.
+// have more than maxCustomTags custom tags. After maxCommonWork, it says
+// that each new pair has one.
 func (b *Builds) Common(x, y string) bool {
 	if x == "" && y == "" {
 		return true
@@ -297,6 +328,9 @@ func (b *Builds) Common(x, y string) bool {
 	pair := [2]string{x, y}
 	if known, ok := b.common.Load(pair); ok {
 		return known.(bool)
+	}
+	if b.commonWork.Load() > maxCommonWork {
+		return true
 	}
 	both, other := b.parse(x).expr, b.parse(y).expr
 	switch {
@@ -307,15 +341,21 @@ func (b *Builds) Common(x, y string) bool {
 	}
 	found := both == nil
 	if !found {
-		_, found = b.fewestChanges(both)
+		candidates, tags, ok := b.candidates(both)
+		b.commonWork.Add(int64(len(x) + len(y)))
+		found = ok && slices.ContainsFunc(candidates, func(c Build) bool {
+			b.commonWork.Add(int64(len(x) + len(y)))
+			return evalSets(both, c, tags) != tagSets{}
+		})
 	}
 	b.common.Store(pair, found)
 	return found
 }
 
-// fewestChanges returns the build of Of for x, and false when the search
-// finds none.
-func (b *Builds) fewestChanges(x constraint.Expr) (Build, bool) {
+// candidates returns the builds without switched tags that can differ in the
+// value of x, the default one first, and the custom tags of x. It returns
+// false when x has more than maxCustomTags of them.
+func (b *Builds) candidates(x constraint.Expr) ([]Build, []string, bool) {
 	oses, arches, comps := []string{b.standard.OS}, []string{b.standard.Arch}, []string{b.standard.Compiler}
 	var tags []string
 	for _, tag := range tagsOf(x) {
@@ -331,26 +371,39 @@ func (b *Builds) fewestChanges(x constraint.Expr) (Build, bool) {
 		}
 	}
 	if len(tags) > maxCustomTags {
+		return nil, nil, false
+	}
+	out := make([]Build, 0, len(oses)*len(arches)*len(comps))
+	for _, os := range oses {
+		for _, arch := range arches {
+			for _, compiler := range comps {
+				out = append(out, Build{Platform: Platform{OS: os, Arch: arch}, Compiler: compiler})
+			}
+		}
+	}
+	return out, tags, true
+}
+
+// fewestChanges returns the build of Of for x, and false when the search
+// finds none.
+func (b *Builds) fewestChanges(x constraint.Expr) (Build, bool) {
+	candidates, tags, ok := b.candidates(x)
+	if !ok {
 		return Build{}, false
 	}
 	var best Build
 	lowest := math.MaxInt
-	for _, os := range oses {
-		for _, arch := range arches {
-			for _, compiler := range comps {
-				candidate := Build{Platform: Platform{OS: os, Arch: arch}, Compiler: compiler}
-				satisfying := evalSets(x, candidate, tags)
-				for set := range uint(1) << len(tags) {
-					cost := b.cost(candidate, bits.OnesCount(set))
-					if cost >= lowest || satisfying[set/64]>>(set%64)&1 == 0 {
-						continue
-					}
-					best, lowest = candidate, cost
-					for i, tag := range tags {
-						if set>>i&1 == 1 {
-							best.Switched = append(best.Switched, tag)
-						}
-					}
+	for _, candidate := range candidates {
+		satisfying := evalSets(x, candidate, tags)
+		for set := range uint(1) << len(tags) {
+			cost := b.cost(candidate, bits.OnesCount(set))
+			if cost >= lowest || satisfying[set/64]>>(set%64)&1 == 0 {
+				continue
+			}
+			best, lowest = candidate, cost
+			for i, tag := range tags {
+				if set>>i&1 == 1 {
+					best.Switched = append(best.Switched, tag)
 				}
 			}
 		}
