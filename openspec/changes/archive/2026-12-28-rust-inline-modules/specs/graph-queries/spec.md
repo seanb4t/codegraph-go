@@ -73,7 +73,7 @@ The results of `callers`, `callees` and `impact` SHALL be ordered by file, then 
 
 #### Scenario: Tied results of two modules
 
-- **WHEN** one line of `src/lib.rs` holds `mod b { fn run() { super::f(); } } mod a { fn run() { super::f(); } }`, and a user runs `codegraph callers f`
+- **WHEN** one line of `src/lib.rs` holds `fn f() {} mod b { fn run() { super::f(); } } mod a { fn run() { super::f(); } }`, and a user runs `codegraph callers f`
 - **THEN** the `run` of `a` is listed before the `run` of `b`
 
 ### Requirement: A name with one definition keeps its output

@@ -208,7 +208,7 @@ The indexer revision is new, so the first sync rebuilds each store one time. The
 - An import of a module beside the importing one in the same file. A glob takes it as if it were public. Rust refuses it when it is private, so code that compiles gets the name from another place. If that place is a second glob, the call gets no edge.
 - A glob of an enum, such as `use Color::*`. Variants have no node.
 - A path whose first module comes from a glob of another file. It gets no edge, or it reaches a crate of the repository that has this name, as today.
-- A path through a re-export of another file, and a glob of a module that re-exports (#513), a glob in a function body, and an item in a function body.
+- A path through a re-export of another file, and a glob of a module of another file that re-exports (#513), a glob in a function body, and an item in a function body.
 - A module that a `#[path]` attribute or a macro places, as today.
 - The method of an `impl` block in another file than its type. It has no owner, as today.
 - The result of a function whose return type is imported (#598), also through a glob.
