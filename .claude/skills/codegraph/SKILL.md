@@ -15,6 +15,10 @@ description: Use when asked where X is defined, how Y works, what calls X, or wh
 | Which files are involved? | `codegraph_files` |
 | Is the index current? | `codegraph_status` |
 
+## Files that the index skipped
+
+`codegraph_status` prints a line `**Files skipped:**` when the index left out source files, for a build constraint such as `//go:build integration` or for their size. No answer can hold a symbol, a caller or a test of these files. `codegraph status --skipped` lists them. Search them as text before you say that a symbol has no caller or no test.
+
 ## When not to reach for codegraph
 
 With no `.codegraph/` directory at the repository root, skip codegraph entirely — use grep, find, and ordinary file reads instead. Indexing is the user's decision, not something to prompt for.

@@ -39,8 +39,9 @@ func (f *traverseFakeReader) GetFile(string) (*schema.File, error) {
 	return nil, errors.New("traverseFakeReader: GetFile not implemented")
 }
 
+// GetMeta answers as a store with no Meta record does.
 func (f *traverseFakeReader) GetMeta() (*schema.Meta, error) {
-	return nil, errors.New("traverseFakeReader: GetMeta not implemented")
+	return nil, graphstore.ErrNotFound
 }
 
 func (f *traverseFakeReader) IterateEdges(prefix string) (graphstore.EdgeIterator, error) {

@@ -47,11 +47,14 @@ func newAffectedCmd() *cobra.Command {
 			"at a Go test file, so a test behind a helper in that file is not listed.\n" +
 			"In the other languages it goes on. The names of each language are in\n" +
 			"https://github.com/seanb4t/codegraph-go/blob/main/docs/LANGUAGE-CAPABILITY-MATRIX.md\n\n" +
-			"In every language but Go, a note in the output says why a test can be\n" +
-			"missing. --quiet prints only paths, so it prints no note. --json has the\n" +
-			"notes. In Go, a test in a function literal of a package variable, as\n" +
-			"Ginkgo has it, is not listed. A given file that the index does not hold\n" +
-			"gives no test, and a chain longer than --depth gives none.\n\n" +
+			"In every language but Go, a note in the output names a limit of the\n" +
+			"language that can hide a test. When the index skipped a test file for its\n" +
+			"build constraint or its size, a note gives the number of such files, and\n" +
+			"codegraph status --skipped lists them. --quiet prints only paths, so it\n" +
+			"prints no note. --json has the notes.\n\n" +
+			"In Go, a test in a function literal of a package variable, as Ginkgo has\n" +
+			"it, is not listed. A given file that the index does not hold gives no\n" +
+			"test, and a chain longer than --depth gives none.\n\n" +
 			"A call through a value of an interface type is no call of a type that\n" +
 			"implements the interface. So a test that reaches a changed file only\n" +
 			"through an interface value is not listed.",

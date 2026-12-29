@@ -1,5 +1,7 @@
 package schema
 
+import "strings"
+
 // IsDirectoryExclusion reports whether r represents a directory-level
 // exclusion record (D-02) — a pruned subtree represented by ONE record,
 // never phantom per-file rows — as opposed to a file-level exclusion
@@ -16,4 +18,32 @@ func IsDirectoryExclusion(r ExclusionReason) bool {
 	default:
 		return false
 	}
+}
+
+// IsSourceExclusion reports whether r stands for a file of a supported
+// language that no ignore rule excludes. The walk checks the ignore rules
+// and the extension before the build constraint and the size, so these two
+// reasons always do.
+func IsSourceExclusion(r ExclusionReason) bool {
+	switch r {
+	case ExclusionReason_EXCLUSION_REASON_BUILD_TAG,
+		ExclusionReason_EXCLUSION_REASON_SIZE_LIMIT:
+		return true
+	case ExclusionReason_EXCLUSION_REASON_UNSPECIFIED,
+		ExclusionReason_EXCLUSION_REASON_DIR_VENDOR,
+		ExclusionReason_EXCLUSION_REASON_DIR_DOTPREFIX,
+		ExclusionReason_EXCLUSION_REASON_DIR_GITIGNORED,
+		ExclusionReason_EXCLUSION_REASON_UNSUPPORTED_EXTENSION,
+		ExclusionReason_EXCLUSION_REASON_GITIGNORED:
+		return false
+	default: // a reason that only a newer codegraph records
+		return false
+	}
+}
+
+// ExclusionName gives the name of r in the output of a command, such as
+// build-tag.
+func ExclusionName(r ExclusionReason) string {
+	name := strings.TrimPrefix(r.String(), "EXCLUSION_REASON_")
+	return strings.ReplaceAll(strings.ToLower(name), "_", "-")
 }

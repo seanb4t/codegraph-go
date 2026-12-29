@@ -254,7 +254,7 @@ type uiService struct {
 //
 // Every other StatusResult field (ProjectPath, IndexPath, DbSizeBytes,
 // Backend, NodesByKind, EdgesByKind, FilesByLanguage, Languages,
-// PendingChanges, WorktreeMismatch, Index) is out of this tracer's
+// PendingChanges, WorktreeMismatch, Index, Skipped) is out of this tracer's
 // bounded GetStatusResponse scope and is not projected.
 func statusToProto(result query.StatusResult, commitSHA string) *uiv1.GetStatusResponse {
 	return &uiv1.GetStatusResponse{
@@ -944,7 +944,8 @@ func (s *uiService) Explore(ctx context.Context, req *uiv1.ExploreRequest) (*uiv
 // applies — never re-derived here (Task 1 checkpoint sub-decision 2).
 // coverage (Phase 10, plan 10-01) is likewise supplied by the caller,
 // computed via eng.CoverageSummary() inside the SAME withEngine closure
-// as eng.Status(ctx) — see GetHealth's own doc comment.
+// as eng.Status(ctx) — see GetHealth's own doc comment. Its counts cover
+// every skipped path, so StatusResult.Skipped is not projected.
 func healthToProto(result query.StatusResult, commitSHA string, coverage query.CoverageSummary) *uiv1.GetHealthResponse {
 	return &uiv1.GetHealthResponse{
 		Initialized:     result.Initialized,

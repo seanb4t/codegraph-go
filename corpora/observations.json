@@ -113,6 +113,12 @@
           "modified": 0,
           "removed": 0
         },
+        "skipped": {
+          "byReason": {
+            "build-tag": 17
+          },
+          "sourceFiles": 17
+        },
         "version": "1"
       }
     },
@@ -169,6 +175,10 @@
           "added": 0,
           "modified": 0,
           "removed": 0
+        },
+        "skipped": {
+          "byReason": {},
+          "sourceFiles": 0
         },
         "version": "1"
       }
@@ -281,6 +291,10 @@
           "modified": 0,
           "removed": 0
         },
+        "skipped": {
+          "byReason": {},
+          "sourceFiles": 0
+        },
         "version": "1"
       }
     },
@@ -388,6 +402,10 @@
           "added": 0,
           "modified": 0,
           "removed": 0
+        },
+        "skipped": {
+          "byReason": {},
+          "sourceFiles": 0
         },
         "version": "1"
       }
