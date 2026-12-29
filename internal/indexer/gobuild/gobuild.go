@@ -1,0 +1,398 @@
+// Package gobuild reads the build constraint of a Go file, and decides
+// which build the file is in and which other files that build has. It is a
+// leaf package: the resolver, the sync and the route detection use it, and
+// it imports none of them.
+package gobuild
+
+import (
+	"go/ast"
+	"go/build/constraint"
+	"go/parser"
+	"go/token"
+	"math"
+	"math/bits"
+	"runtime"
+	"slices"
+	"strings"
+	"sync"
+)
+
+// systems and architectures are the names that count in the name of a file
+// and as a tag, from internal/syslist of the Go toolchain, which exports
+// neither. The search for the build of a file tries them in this order.
+var (
+	systems = []string{
+		"linux", "darwin", "windows", "freebsd", "openbsd", "netbsd", "dragonfly", "solaris", "illumos",
+		"aix", "android", "ios", "js", "wasip1", "plan9", "hurd", "nacl", "zos",
+	}
+	architectures = []string{
+		"amd64", "arm64", "386", "arm", "riscv64", "ppc64le", "ppc64", "s390x", "loong64",
+		"mips", "mipsle", "mips64", "mips64le", "wasm", "amd64p32", "armbe", "arm64be",
+		"mips64p32", "mips64p32le", "ppc", "riscv", "s390", "sparc", "sparc64",
+	}
+	compilers = []string{"gc", "gccgo"}
+
+	// unixSystems are the systems that the tag unix stands for.
+	unixSystems = []string{
+		"aix", "android", "darwin", "dragonfly", "freebsd", "hurd", "illumos", "ios",
+		"linux", "netbsd", "openbsd", "solaris",
+	}
+
+	// parentSystem gives the second system tag that the go command turns on
+	// for a system.
+	parentSystem = map[string]string{"android": "linux", "illumos": "solaris", "ios": "darwin"}
+)
+
+// maxCustomTags is the most tags that are no system, architecture or
+// compiler that the search for a build switches. The search tries each set
+// of them.
+const maxCustomTags = 10
+
+// Constraint returns the whole build constraint of the Go file name with
+// the bytes src, as one expression, or "" for a file with none. It joins
+// the //go:build line, or else the // +build lines, with cgo for a file
+// that imports C, and with the system and the architecture of the name. A
+// part that the line already requires is not written twice.
+//
+// A //go:build line that does not parse, and a second one, make the file
+// one without any constraint line.
+func Constraint(name string, src []byte, cgo bool) string {
+	parts := constraintLines(src)
+	if cgo {
+		parts = append(parts, &constraint.TagExpr{Tag: "cgo"})
+	}
+	for _, tag := range nameTags(name) {
+		parts = append(parts, &constraint.TagExpr{Tag: tag})
+	}
+	var whole constraint.Expr
+	for _, x := range parts {
+		switch tag, ok := x.(*constraint.TagExpr); {
+		case whole == nil:
+			whole = x
+		case ok && requires(whole, tag.Tag):
+		default:
+			whole = &constraint.AndExpr{X: whole, Y: x}
+		}
+	}
+	if whole == nil {
+		return ""
+	}
+	return whole.String()
+}
+
+// requires reports whether tag is one of the parts that x joins with &&.
+func requires(x constraint.Expr, tag string) bool {
+	switch x := x.(type) {
+	case *constraint.TagExpr:
+		return x.Tag == tag
+	case *constraint.AndExpr:
+		return requires(x.X, tag) || requires(x.Y, tag)
+	}
+	return false
+}
+
+// constraintLines returns the expressions of the constraint lines above the
+// package clause of src: the one //go:build line, or else each // +build
+// line that parses. As in the go command, a // +build line counts only in
+// the // comments at the top of the file, with a blank line after it.
+func constraintLines(src []byte) []constraint.Expr {
+	fset := token.NewFileSet()
+	// The parser reports an error for a file whose head is broken. Such a
+	// file has the constraints that the parser read before the error.
+	file, _ := parser.ParseFile(fset, "", src, parser.PackageClauseOnly|parser.ParseComments|parser.SkipObjectResolution)
+	if file == nil {
+		return nil
+	}
+	var goBuild []string
+	var plusBuild []constraint.Expr
+	atTop := true
+	for _, group := range file.Comments {
+		if group.Pos() > file.Package {
+			break
+		}
+		atTop = atTop && !slices.ContainsFunc(group.List, func(c *ast.Comment) bool { return strings.HasPrefix(c.Text, "/*") })
+		blankAfter := fset.Position(file.Package).Line > fset.Position(group.End()).Line+1
+		for _, c := range group.List {
+			switch {
+			case constraint.IsGoBuild(c.Text):
+				goBuild = append(goBuild, c.Text)
+			case atTop && blankAfter && constraint.IsPlusBuild(c.Text):
+				if x, err := constraint.Parse(c.Text); err == nil {
+					plusBuild = append(plusBuild, x)
+				}
+			}
+		}
+	}
+	if len(goBuild) == 0 {
+		return plusBuild
+	}
+	x, err := constraint.Parse(goBuild[0])
+	if len(goBuild) > 1 || err != nil {
+		return nil
+	}
+	return []constraint.Expr{x}
+}
+
+// nameTags returns the system and the architecture that the name of a Go
+// file requires, by the rule of the go command: the last parts after an
+// underscore, without the ending _test. A name that is only a system, such
+// as linux.go, requires none.
+func nameTags(name string) []string {
+	name, _, _ = strings.Cut(name, ".")
+	_, name, ok := strings.Cut(name, "_")
+	if !ok {
+		return nil
+	}
+	parts := strings.Split(name, "_")
+	if parts[len(parts)-1] == "test" {
+		parts = parts[:len(parts)-1]
+	}
+	n := len(parts)
+	switch {
+	case n >= 2 && slices.Contains(systems, parts[n-2]) && slices.Contains(architectures, parts[n-1]):
+		return parts[n-2:]
+	case n >= 1 && (slices.Contains(systems, parts[n-1]) || slices.Contains(architectures, parts[n-1])):
+		return parts[n-1:]
+	}
+	return nil
+}
+
+// Platform is a system and an architecture, with the names of GOOS and
+// GOARCH.
+type Platform struct{ OS, Arch string }
+
+// Host returns the platform of the running binary. It does not read the
+// environment, so GOOS=linux changes nothing.
+func Host() Platform { return Platform{OS: runtime.GOOS, Arch: runtime.GOARCH} }
+
+// String returns the platform as the go command writes it, such as
+// darwin/arm64.
+func (p Platform) String() string { return p.OS + "/" + p.Arch }
+
+// Build is one build of a module: a platform, a compiler and a set of tags.
+type Build struct {
+	Platform
+	Compiler string
+	// Switched holds the tags whose value is not the default one, in order:
+	// a custom tag that is on, and cgo or a release tag that is off.
+	Switched []string
+}
+
+// Has reports whether tag is true in b.
+func (b Build) Has(tag string) bool {
+	switch {
+	case slices.Contains(systems, tag):
+		return b.OS == tag || parentSystem[b.OS] == tag
+	case tag == "unix":
+		return slices.Contains(unixSystems, b.OS)
+	case slices.Contains(architectures, tag):
+		return b.Arch == tag
+	case slices.Contains(compilers, tag):
+		return b.Compiler == tag
+	}
+	return defaultOn(tag) != slices.Contains(b.Switched, tag)
+}
+
+// defaultOn reports whether the custom tag tag is on in the default build:
+// cgo and each release tag. The experiments of a Go release are off,
+// because their defaults change with the toolchain.
+func defaultOn(tag string) bool {
+	if tag == "cgo" {
+		return true
+	}
+	release, ok := strings.CutPrefix(tag, "go1.")
+	return ok && release != "" && strings.Trim(release, "0123456789") == ""
+}
+
+// Builds answers which build a file is in, for one default platform. It
+// keeps each answer, so the cost follows the number of distinct
+// constraints. Several goroutines can use it at once.
+type Builds struct {
+	standard Build
+	files    sync.Map // from a constraint to its parsed
+	sees     sync.Map // from the two constraints of Sees to its answer
+	common   sync.Map // from the two constraints of Common to its answer
+}
+
+// parsed is a constraint and the build of a file with it. A nil expr is the
+// constraint of a file with none.
+type parsed struct {
+	expr  constraint.Expr
+	build Build
+}
+
+// NewBuilds returns the Builds whose default build is on platform, with the
+// compiler gc, cgo and each release tag.
+func NewBuilds(platform Platform) *Builds {
+	return &Builds{standard: Build{Platform: platform, Compiler: "gc"}}
+}
+
+// Of returns the build of a file with the constraint text: the build that
+// satisfies it with the fewest changes from the default one. A change is
+// another system, another architecture, another compiler or one switched
+// tag. Of the builds with the same number of changes, one on the default
+// platform wins, and then the first in the order of the systems, the
+// architectures and the tags. When no build satisfies text, and when it has
+// more than maxCustomTags custom tags, the file has the default build.
+func (b *Builds) Of(text string) Build { return b.parse(text).build }
+
+func (b *Builds) parse(text string) parsed {
+	if text == "" {
+		return parsed{build: b.standard}
+	}
+	if p, ok := b.files.Load(text); ok {
+		return p.(parsed)
+	}
+	p := parsed{build: b.standard}
+	if x, err := constraint.Parse("//go:build " + text); err == nil {
+		p.expr = x
+		if found, ok := b.fewestChanges(x); ok {
+			p.build = found
+		}
+	}
+	b.files.Store(text, p)
+	return p
+}
+
+// Sees reports whether a declaration in a file with the constraint decl is
+// in the build of a file with the constraint from.
+func (b *Builds) Sees(from, decl string) bool {
+	if decl == "" {
+		return true
+	}
+	return remember(&b.sees, from, decl, func() bool {
+		x := b.parse(decl).expr
+		return x == nil || x.Eval(b.Of(from).Has)
+	})
+}
+
+// Common reports whether some build has both a file with the constraint x
+// and a file with the constraint y. It finds none when the two together
+// have more than maxCustomTags custom tags.
+func (b *Builds) Common(x, y string) bool {
+	if x == "" && y == "" {
+		return true
+	}
+	return remember(&b.common, x, y, func() bool {
+		both, other := b.parse(x).expr, b.parse(y).expr
+		switch {
+		case both == nil:
+			both = other
+		case other != nil:
+			both = &constraint.AndExpr{X: both, Y: other}
+		}
+		if both == nil {
+			return true
+		}
+		_, ok := b.fewestChanges(both)
+		return ok
+	})
+}
+
+// remember returns the answer of ask for the pair x and y, and asks once.
+func remember(answers *sync.Map, x, y string, ask func() bool) bool {
+	pair := [2]string{x, y}
+	if known, ok := answers.Load(pair); ok {
+		return known.(bool)
+	}
+	answer := ask()
+	answers.Store(pair, answer)
+	return answer
+}
+
+// fewestChanges returns the build of Of for x, and false when the search
+// finds none.
+func (b *Builds) fewestChanges(x constraint.Expr) (Build, bool) {
+	oses, arches, comps := []string{b.standard.OS}, []string{b.standard.Arch}, []string{b.standard.Compiler}
+	var tags []string
+	for _, tag := range tagsOf(x) {
+		switch {
+		case tag == "unix" || slices.Contains(systems, tag):
+			oses = startingWith(b.standard.OS, systems)
+		case slices.Contains(architectures, tag):
+			arches = startingWith(b.standard.Arch, architectures)
+		case slices.Contains(compilers, tag):
+			comps = startingWith(b.standard.Compiler, compilers)
+		default:
+			tags = append(tags, tag)
+		}
+	}
+	if len(tags) > maxCustomTags {
+		return Build{}, false
+	}
+	var best Build
+	lowest := math.MaxInt
+	for _, os := range oses {
+		for _, arch := range arches {
+			for _, compiler := range comps {
+				candidate := Build{Platform: Platform{OS: os, Arch: arch}, Compiler: compiler}
+				for set := range uint(1) << len(tags) {
+					cost := b.cost(candidate, bits.OnesCount(set))
+					if cost >= lowest {
+						continue
+					}
+					candidate.Switched = nil
+					for i, tag := range tags {
+						if set>>i&1 == 1 {
+							candidate.Switched = append(candidate.Switched, tag)
+						}
+					}
+					if x.Eval(candidate.Has) {
+						best, lowest = candidate, cost
+					}
+				}
+			}
+		}
+	}
+	return best, lowest < math.MaxInt
+}
+
+// cost orders the candidates of fewestChanges: by the number of changes,
+// and for one number a build on the default platform first.
+func (b *Builds) cost(candidate Build, switched int) int {
+	changes, moved := switched, 0
+	if candidate.OS != b.standard.OS {
+		changes, moved = changes+1, 1
+	}
+	if candidate.Arch != b.standard.Arch {
+		changes, moved = changes+1, 1
+	}
+	if candidate.Compiler != b.standard.Compiler {
+		changes++
+	}
+	return 2*changes + moved
+}
+
+// startingWith returns list with first at its start.
+func startingWith(first string, list []string) []string {
+	out := []string{first}
+	for _, s := range list {
+		if s != first {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// tagsOf returns the tags of x, sorted, each one once.
+func tagsOf(x constraint.Expr) []string {
+	var tags []string
+	var walk func(constraint.Expr)
+	walk = func(x constraint.Expr) {
+		switch x := x.(type) {
+		case *constraint.TagExpr:
+			tags = append(tags, x.Tag)
+		case *constraint.NotExpr:
+			walk(x.X)
+		case *constraint.AndExpr:
+			walk(x.X)
+			walk(x.Y)
+		case *constraint.OrExpr:
+			walk(x.X)
+			walk(x.Y)
+		}
+	}
+	walk(x)
+	slices.Sort(tags)
+	return slices.Compact(tags)
+}

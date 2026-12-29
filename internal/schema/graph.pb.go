@@ -47,6 +47,10 @@ const (
 	ExclusionReason_EXCLUSION_REASON_SIZE_LIMIT            ExclusionReason = 5
 	ExclusionReason_EXCLUSION_REASON_DIR_GITIGNORED        ExclusionReason = 6
 	ExclusionReason_EXCLUSION_REASON_GITIGNORED            ExclusionReason = 7
+	// A Go file whose name starts with `_` or `.`, which the go command
+	// ignores. No walk writes EXCLUSION_REASON_BUILD_TAG any more: only a
+	// store from before this value holds it.
+	ExclusionReason_EXCLUSION_REASON_IGNORED_NAME ExclusionReason = 8
 )
 
 // Enum value maps for ExclusionReason.
@@ -60,6 +64,7 @@ var (
 		5: "EXCLUSION_REASON_SIZE_LIMIT",
 		6: "EXCLUSION_REASON_DIR_GITIGNORED",
 		7: "EXCLUSION_REASON_GITIGNORED",
+		8: "EXCLUSION_REASON_IGNORED_NAME",
 	}
 	ExclusionReason_value = map[string]int32{
 		"EXCLUSION_REASON_UNSPECIFIED":           0,
@@ -70,6 +75,7 @@ var (
 		"EXCLUSION_REASON_SIZE_LIMIT":            5,
 		"EXCLUSION_REASON_DIR_GITIGNORED":        6,
 		"EXCLUSION_REASON_GITIGNORED":            7,
+		"EXCLUSION_REASON_IGNORED_NAME":          8,
 	}
 )
 
@@ -675,9 +681,16 @@ type File struct {
 	// this file. Its declarations and references are indexed, but a write in
 	// the damaged region can be missing, so no call through a data symbol of
 	// its package is derived.
-	SyntaxErrors  bool `protobuf:"varint,11,opt,name=syntax_errors,json=syntaxErrors,proto3" json:"syntax_errors,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	SyntaxErrors bool `protobuf:"varint,11,opt,name=syntax_errors,json=syntaxErrors,proto3" json:"syntax_errors,omitempty"`
+	// build_constraint is the whole build constraint of the file as one
+	// expression, such as `integration && linux`. For Go it joins the
+	// constraint lines, the system and the architecture in the file name, and
+	// `cgo` for an import of C. It is empty for a file with no constraint and
+	// for every other language. Nothing of the machine is in it. `sync`
+	// rebuilds the graph when it changes.
+	BuildConstraint string `protobuf:"bytes,12,opt,name=build_constraint,json=buildConstraint,proto3" json:"build_constraint,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *File) Reset() {
@@ -785,6 +798,13 @@ func (x *File) GetSyntaxErrors() bool {
 		return x.SyntaxErrors
 	}
 	return false
+}
+
+func (x *File) GetBuildConstraint() string {
+	if x != nil {
+		return x.BuildConstraint
+	}
+	return ""
 }
 
 // MethodSpec is one method an interface declares: its name and declared
@@ -1075,8 +1095,13 @@ type Meta struct {
 	// `sync` rebuilds a graph with a lower revision than the binary from
 	// scratch once, and refuses one with a higher revision.
 	ExtractorRevision uint32 `protobuf:"varint,18,opt,name=extractor_revision,json=extractorRevision,proto3" json:"extractor_revision,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	// platform is the system and the architecture of the binary that wrote
+	// this graph, such as `darwin/arm64`. A Go reference reaches the copy of
+	// a declaration that this platform has, so `sync` rebuilds a graph with
+	// another value from scratch.
+	Platform      string `protobuf:"bytes,19,opt,name=platform,proto3" json:"platform,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Meta) Reset() {
@@ -1235,6 +1260,13 @@ func (x *Meta) GetExtractorRevision() uint32 {
 	return 0
 }
 
+func (x *Meta) GetPlatform() string {
+	if x != nil {
+		return x.Platform
+	}
+	return ""
+}
+
 var File_internal_schema_graph_proto protoreflect.FileDescriptor
 
 const file_internal_schema_graph_proto_rawDesc = "" +
@@ -1299,7 +1331,7 @@ const file_internal_schema_graph_proto_rawDesc = "" +
 	"arg_labels\x18\f \x03(\tR\targLabels\x1a;\n" +
 	"\rMetadataEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01J\x04\b2\x10<\"\x90\x03\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01J\x04\b2\x10<\"\xbb\x03\n" +
 	"\x04File\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12!\n" +
 	"\fcontent_hash\x18\x02 \x01(\tR\vcontentHash\x12\x1a\n" +
@@ -1315,7 +1347,8 @@ const file_internal_schema_graph_proto_rawDesc = "" +
 	"\x10unresolved_names\x18\t \x03(\v2\x1c.codegraph.v1.UnresolvedNameR\x0funresolvedNames\x12.\n" +
 	"\x13declared_module_key\x18\n" +
 	" \x01(\tR\x11declaredModuleKey\x12#\n" +
-	"\rsyntax_errors\x18\v \x01(\bR\fsyntaxErrors\"6\n" +
+	"\rsyntax_errors\x18\v \x01(\bR\fsyntaxErrors\x12)\n" +
+	"\x10build_constraint\x18\f \x01(\tR\x0fbuildConstraint\"6\n" +
 	"\n" +
 	"MethodSpec\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
@@ -1329,7 +1362,7 @@ const file_internal_schema_graph_proto_rawDesc = "" +
 	"\x06reason\x18\x02 \x01(\x0e2\x1d.codegraph.v1.ExclusionReasonR\x06reason\x12\x16\n" +
 	"\x06detail\x18\x03 \x01(\tR\x06detail\x12\x1d\n" +
 	"\n" +
-	"size_bytes\x18\x04 \x01(\x03R\tsizeBytes\"\xe7\x05\n" +
+	"size_bytes\x18\x04 \x01(\x03R\tsizeBytes\"\x83\x06\n" +
 	"\x04Meta\x12%\n" +
 	"\x0eschema_version\x18\x01 \x01(\rR\rschemaVersion\x12\x1d\n" +
 	"\n" +
@@ -1352,7 +1385,8 @@ const file_internal_schema_graph_proto_rawDesc = "" +
 	"\x13has_unique_decl_ids\x18\x0f \x01(\bR\x10hasUniqueDeclIds\x12(\n" +
 	"\x10has_data_symbols\x18\x10 \x01(\bR\x0ehasDataSymbols\x12(\n" +
 	"\x10has_c_prototypes\x18\x11 \x01(\bR\x0ehasCPrototypes\x12-\n" +
-	"\x12extractor_revision\x18\x12 \x01(\rR\x11extractorRevisionJ\x04\b2\x10<*\xab\x02\n" +
+	"\x12extractor_revision\x18\x12 \x01(\rR\x11extractorRevision\x12\x1a\n" +
+	"\bplatform\x18\x13 \x01(\tR\bplatformJ\x04\b2\x10<*\xce\x02\n" +
 	"\x0fExclusionReason\x12 \n" +
 	"\x1cEXCLUSION_REASON_UNSPECIFIED\x10\x00\x12\x1f\n" +
 	"\x1bEXCLUSION_REASON_DIR_VENDOR\x10\x01\x12\"\n" +
@@ -1361,7 +1395,8 @@ const file_internal_schema_graph_proto_rawDesc = "" +
 	"\x1aEXCLUSION_REASON_BUILD_TAG\x10\x04\x12\x1f\n" +
 	"\x1bEXCLUSION_REASON_SIZE_LIMIT\x10\x05\x12#\n" +
 	"\x1fEXCLUSION_REASON_DIR_GITIGNORED\x10\x06\x12\x1f\n" +
-	"\x1bEXCLUSION_REASON_GITIGNORED\x10\aB1Z/github.com/seanb4t/codegraph-go/internal/schemab\x06proto3"
+	"\x1bEXCLUSION_REASON_GITIGNORED\x10\a\x12!\n" +
+	"\x1dEXCLUSION_REASON_IGNORED_NAME\x10\bB1Z/github.com/seanb4t/codegraph-go/internal/schemab\x06proto3"
 
 var (
 	file_internal_schema_graph_proto_rawDescOnce sync.Once

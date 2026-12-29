@@ -230,6 +230,14 @@ message File {
   // the damaged region can be missing, so no call through a data symbol of
   // its package is derived.
   bool syntax_errors = 11;
+
+  // build_constraint is the whole build constraint of the file as one
+  // expression, such as `integration && linux`. For Go it joins the
+  // constraint lines, the system and the architecture in the file name, and
+  // `cgo` for an import of C. It is empty for a file with no constraint and
+  // for every other language. Nothing of the machine is in it. `sync`
+  // rebuilds the graph when it changes.
+  string build_constraint = 12;
 }
 
 // MethodSpec is one method an interface declares: its name and declared
@@ -262,6 +270,10 @@ enum ExclusionReason {
   EXCLUSION_REASON_SIZE_LIMIT = 5;
   EXCLUSION_REASON_DIR_GITIGNORED = 6;
   EXCLUSION_REASON_GITIGNORED = 7;
+  // A Go file whose name starts with `_` or `.`, which the go command
+  // ignores. No walk writes EXCLUSION_REASON_BUILD_TAG any more: only a
+  // store from before this value holds it.
+  EXCLUSION_REASON_IGNORED_NAME = 8;
 }
 
 // ExcludedFile is a sibling record to File (never a field on it, D-05):
@@ -392,6 +404,12 @@ message Meta {
   // `sync` rebuilds a graph with a lower revision than the binary from
   // scratch once, and refuses one with a higher revision.
   uint32 extractor_revision = 18;
+
+  // platform is the system and the architecture of the binary that wrote
+  // this graph, such as `darwin/arm64`. A Go reference reaches the copy of
+  // a declaration that this platform has, so `sync` rebuilds a graph with
+  // another value from scratch.
+  string platform = 19;
 
   // Reserved now, for future graph-level provenance (a central server,
   // CI-distributed indexes) so it lands at a pre-agreed number instead of

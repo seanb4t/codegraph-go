@@ -5,7 +5,7 @@ import "strings"
 // IsDirectoryExclusion reports whether r represents a directory-level
 // exclusion record (D-02) — a pruned subtree represented by ONE record,
 // never phantom per-file rows — as opposed to a file-level exclusion
-// (unsupported extension, build tag, size limit, an ignored file). This is the ONE
+// (unsupported extension, build tag, size limit, an ignored file or name). This is the ONE
 // definition of "directory-level record" that both the indexer (writing
 // records) and the query engine (computing the discovered-count
 // denominator, D-01/research Pitfall 1) import, so the two can never
@@ -22,12 +22,13 @@ func IsDirectoryExclusion(r ExclusionReason) bool {
 
 // IsSourceExclusion reports whether r stands for a file of a supported
 // language that no ignore rule excludes. The walk checks the ignore rules
-// and the extension before the build constraint and the size, so these two
-// reasons always do.
+// and the extension before the name and the size, so these reasons always
+// do. Only a store of an older codegraph holds the build tag.
 func IsSourceExclusion(r ExclusionReason) bool {
 	switch r {
 	case ExclusionReason_EXCLUSION_REASON_BUILD_TAG,
-		ExclusionReason_EXCLUSION_REASON_SIZE_LIMIT:
+		ExclusionReason_EXCLUSION_REASON_SIZE_LIMIT,
+		ExclusionReason_EXCLUSION_REASON_IGNORED_NAME:
 		return true
 	case ExclusionReason_EXCLUSION_REASON_UNSPECIFIED,
 		ExclusionReason_EXCLUSION_REASON_DIR_VENDOR,
