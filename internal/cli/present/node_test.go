@@ -208,13 +208,18 @@ func TestRenderNodeStrippedEqualsMarkdownContract(t *testing.T) {
 		singleDef(t, &query.DefinitionDetail{Node: n})
 	})
 
+	t.Run("a definition in a file with a build constraint", func(t *testing.T) {
+		n := &schema.Node{Id: "b1", Name: "f", Kind: "function", FilePath: "a_test.go", StartLine: 1, Signature: "()"}
+		singleDef(t, &query.DefinitionDetail{Node: n, Build: "integration"})
+	})
+
 	t.Run("more definitions in modules than the view shows in full", func(t *testing.T) {
 		var matches []*schema.Node
 		for i := range 18 {
 			matches = append(matches, &schema.Node{Id: strconv.Itoa(i), Name: "f", Kind: "function", FilePath: "src/lib.rs", StartLine: int32(i + 1), EndLine: int32(i + 1), Module: "m" + strconv.Itoa(i), Signature: "()"})
 		}
 		fetch := func(n *schema.Node) (*query.DefinitionDetail, error) {
-			return &query.DefinitionDetail{Node: n, Source: []byte(strings.Repeat("fn f() {}\n", 18))}, nil
+			return &query.DefinitionDetail{Node: n, Build: "linux", Source: []byte(strings.Repeat("fn f() {}\n", 18))}, nil
 		}
 		var buf bytes.Buffer
 		if err := RenderNode(query.NodeDetail{Mode: query.NodeDetailModeMultiDef, Multi: query.NewMultiDefDetail("f", matches, fetch)}, NewPalette(true), &buf); err != nil {

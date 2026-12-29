@@ -60,7 +60,7 @@ func RenderNode(d query.NodeDetail, pal Palette, w io.Writer) error {
 
 // writeSingleDef mirrors internal/query/render_markdown.go's exported
 // RenderNode minus markdown syntax (D-07): name/kind, blank, Location,
-// Module when there is one, Signature, the fixed Trail line, Calls →, Called by ← — always
+// Build and Module when there is one, Signature, the fixed Trail line, Calls →, Called by ← — always
 // rendered, even when a list is empty (matching RenderNode's own
 // unconditional lines). A data kind adds Accessed by ← and
 // Initialized to →, also when empty.
@@ -73,7 +73,7 @@ func writeSingleDef(b *strings.Builder, pal Palette, d *query.DefinitionDetail) 
 	b.WriteString(pal.Label.Render("Location:") + " ")
 	b.WriteString(pal.Path.Render(sanitizeControl(n.FilePath) + ":" + strconv.Itoa(int(n.StartLine))))
 	b.WriteString("\n")
-	writeModule(b, pal, n)
+	writeFacts(b, pal, d)
 	b.WriteString(pal.Label.Render("Signature:") + " ")
 	b.WriteString(pal.Value.Render(sanitizeControl(n.Signature)))
 	b.WriteString("\n")
@@ -83,10 +83,14 @@ func writeSingleDef(b *strings.Builder, pal Palette, d *query.DefinitionDetail) 
 	}
 }
 
-// writeModule writes the module line of n, and nothing when the file
-// declares no module around it.
-func writeModule(b *strings.Builder, pal Palette, n *schema.Node) {
-	if n.Module != "" {
+// writeFacts writes the lines of d between its location and its signature:
+// the build constraint of its file, then its module. It writes no line for a
+// value that d does not have.
+func writeFacts(b *strings.Builder, pal Palette, d *query.DefinitionDetail) {
+	if d.Build != "" {
+		b.WriteString(pal.Label.Render("Build:") + " " + pal.Value.Render(sanitizeControl(d.Build)) + "\n")
+	}
+	if n := d.Node; n.Module != "" {
 		b.WriteString(pal.Label.Render("Module:") + " " + pal.Value.Render(sanitizeControl(n.Module)) + "\n")
 	}
 }
@@ -115,7 +119,7 @@ func writeNodeRefs(pal Palette, nodes []*schema.Node, suffix func(i int) string)
 // renderNodeSection minus markdown syntax exactly, including its Trail
 // block being OMITTED ENTIRELY when both calls and calledBy are empty
 // (unlike writeSingleDef, which always renders it): name/kind, blank,
-// Location, Module when there is one, Signature, blank, the numbered [StartLine,EndLine] range
+// Location, Build and Module when there is one, Signature, blank, the numbered [StartLine,EndLine] range
 // (trailing newline trimmed, matching the plain "parts" join having no
 // trailing newline of its own). The data lines print only when their list
 // has an entry, and any non-empty list of the four prints the Trail line.
@@ -129,7 +133,7 @@ func writeNodeSection(pal Palette, d *query.DefinitionDetail) string {
 	b.WriteString(pal.Label.Render("Location:") + " ")
 	b.WriteString(pal.Path.Render(sanitizeControl(n.FilePath) + ":" + strconv.Itoa(int(n.StartLine))))
 	b.WriteString("\n")
-	writeModule(&b, pal, n)
+	writeFacts(&b, pal, d)
 	b.WriteString(pal.Label.Render("Signature:") + " ")
 	b.WriteString(pal.Value.Render(sanitizeControl(n.Signature)))
 	b.WriteString("\n\n")

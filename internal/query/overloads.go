@@ -121,6 +121,9 @@ func (e *Engine) symbolTargets(sel Selector, file string) (targets, error) {
 		for _, n := range kept {
 			l := nodeLocation(n)
 			l.Definition = DefinitionLabel(n)
+			if l.Build, err = e.buildConstraint(n.FilePath); err != nil {
+				return targets{}, err
+			}
 			out.definitions = append(out.definitions, l)
 		}
 	}

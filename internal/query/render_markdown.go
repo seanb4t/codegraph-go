@@ -130,11 +130,14 @@ func joinNodeRefs(nodes []*schema.Node, suffix func(i int) string) string {
 }
 
 // nodeFacts returns the lines that follow the location of a definition:
-// its module, when it has one, and the owner and the language of a field.
-// The owner line names the qualified name of the node that contains the
-// field.
+// the build constraint of its file and its module, when it has them, and the
+// owner and the language of a field. The owner line names the qualified name
+// of the node that contains the field.
 func nodeFacts(d *DefinitionDetail) []string {
 	var lines []string
+	if d.Build != "" {
+		lines = append(lines, fmt.Sprintf("**Build:** `%s`", d.Build))
+	}
 	if d.Node.Module != "" {
 		lines = append(lines, "**Module:** "+d.Node.Module)
 	}
@@ -151,8 +154,8 @@ func nodeFacts(d *DefinitionDetail) []string {
 // in its fixed regions (D-05b): "**name** (kind)", a blank line,
 // "**Location:**", "**Signature:**", the fixed Trail line, "**Calls →**"
 // (forward edges), and "**Called by ←**" (reverse edges) — each entry
-// list comma-joined via joinNodeRefs. A module, and the owner and language
-// of a field, follow the location (nodeFacts). A data kind adds "**Accessed by ←**"
+// list comma-joined via joinNodeRefs. The build constraint of the file, a module,
+// and the owner and language of a field follow the location (nodeFacts). A data kind adds "**Accessed by ←**"
 // and "**Initialized to →**", also for an empty list.
 func RenderNode(d *DefinitionDetail) string {
 	n := d.Node
@@ -228,7 +231,7 @@ const (
 type nodeSectionFetch func(n *schema.Node) (*DefinitionDetail, error)
 
 // renderNodeSection renders one multi-def candidate's full detail
-// (name/kind, Location, Module when there is one, Signature, verbatim source, and — only when
+// (name/kind, Location, Build and Module when there is one, Signature, verbatim source, and — only when
 // non-empty — the Trail/Calls/CalledBy lines): the documented
 // renderNodeSection(cg, n, true) (RESEARCH §8). d.Source is the
 // definition's ENCLOSING FILE's full content — renderNodeSection slices

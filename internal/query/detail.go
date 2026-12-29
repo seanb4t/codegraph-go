@@ -64,6 +64,8 @@ type FileDetail struct {
 // normalise these values (ENG-01): this type is a transcription of the
 // fetchers' output, not a reinterpretation of it.
 //
+// Build is the build constraint of the file of Node, or "" for none.
+//
 // Owner is the node that contains a field, found through its "contains"
 // edge. It is nil for every other kind and for a field with no owner.
 //
@@ -73,6 +75,7 @@ type FileDetail struct {
 // InitializedTo holds the targets of the node's binding=init edges.
 type DefinitionDetail struct {
 	Node          *schema.Node
+	Build         string
 	Owner         *schema.Node
 	Source        []byte
 	Calls         []*schema.Node
@@ -164,8 +167,8 @@ func (e *Engine) buildSingleDefDetail(node *schema.Node) (*DefinitionDetail, err
 	return e.gatherDefinition(node, rev, owners, access)
 }
 
-// gatherDefinition returns the trail of n from prebuilt indexes: its
-// calls, its callers from rev, the owner of a field from owners and the
+// gatherDefinition returns the build constraint of the file of n, and the
+// trail of n from prebuilt indexes: its calls, its callers from rev, the owner of a field from owners and the
 // data lines of a data kind from access. The single and the
 // multi-definition paths both gather through it, and the caller sets
 // Source.
@@ -178,13 +181,17 @@ func (e *Engine) gatherDefinition(n *schema.Node, rev map[string][]*schema.Edge,
 	if err != nil {
 		return nil, err
 	}
+	build, err := e.buildConstraint(n.FilePath)
+	if err != nil {
+		return nil, err
+	}
 	var owner *schema.Node
 	if n.Kind == goextract.KindField {
 		if owner, err = e.fieldOwner(n, owners); err != nil {
 			return nil, err
 		}
 	}
-	d := &DefinitionDetail{Node: n, Owner: owner, Calls: calls, CalledBy: sourceNodes(callers)}
+	d := &DefinitionDetail{Node: n, Build: build, Owner: owner, Calls: calls, CalledBy: sourceNodes(callers)}
 	if goextract.IsDataKind(n.Kind) {
 		if err := e.fillDataLines(d, access); err != nil {
 			return nil, err

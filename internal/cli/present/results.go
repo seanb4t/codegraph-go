@@ -27,9 +27,8 @@ func writeLocationLine(b *strings.Builder, pal Palette, indent, name, kind, file
 	writeLocationLineSuffix(b, pal, indent, name, kind, filePath, line, "")
 }
 
-// writeLocationLineSuffix is writeLocationLine with the overload suffix
-// of a query over overloads (query.OverloadSuffix) after the location,
-// or "" for none.
+// writeLocationLineSuffix is writeLocationLine with a suffix after the
+// location, such as query.RowSuffix or query.BuildSuffix, or "" for none.
 func writeLocationLineSuffix(b *strings.Builder, pal Palette, indent, name, kind, filePath string, line int32, suffix string) {
 	b.WriteString(indent)
 	b.WriteString(pal.Value.Render(sanitizeControl(name)))
@@ -148,7 +147,8 @@ func RenderImpact(r query.ImpactResult, pal Palette, w io.Writer) error {
 
 // RenderAffected renders r — the affected shape: zero entries →
 // NoTestsText (Label-styled); else "N affected test(s):\n" (N → Count)
-// then each entry indented "  ". Each note follows on its own line.
+// then each entry indented "  ", with the build constraint of its
+// file. Each note follows on its own line.
 // Mirrors affected.go's human (post-quiet) plain branch exactly.
 func RenderAffected(r query.AffectedResult, pal Palette, w io.Writer) error {
 	var b strings.Builder
@@ -160,7 +160,7 @@ func RenderAffected(r query.AffectedResult, pal Palette, w io.Writer) error {
 		b.WriteString(" affected test(s):\n")
 	}
 	for _, l := range r.AffectedTests {
-		writeLocationLine(&b, pal, "  ", l.Name, query.KindLabel(l.Kind, l.Module), l.FilePath, l.StartLine)
+		writeLocationLineSuffix(&b, pal, "  ", l.Name, query.KindLabel(l.Kind, l.Module), l.FilePath, l.StartLine, query.BuildSuffix(l))
 	}
 	for _, note := range r.Notes {
 		b.WriteString(pal.Label.Render(sanitizeControl("note: "+note)) + "\n")

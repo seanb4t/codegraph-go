@@ -21,7 +21,13 @@ A row such as `backslash (function in tests) src/lib.rs:2` is the function `back
 
 ## Files that the index skipped
 
-`codegraph_status` prints a line `**Files skipped:**` when the index left out source files, for a build constraint such as `//go:build integration` or for their size. No answer can hold a symbol, a caller or a test of these files. `codegraph status --skipped` lists them. Search them as text before you say that a symbol has no caller or no test.
+`codegraph_status` prints a line `**Files skipped:**` when the index left out source files, for their size or for a name that the go command ignores, such as `_draft.go`. No answer can hold a symbol, a caller or a test of these files. `codegraph status --skipped` lists them. Search them as text before you say that a symbol has no caller or no test.
+
+## Go tests and copies behind a build constraint
+
+`codegraph affected <files...>` (CLI only) lists the tests that reach the changed files. A row that ends with `[integration]` is a test in a Go file with that build constraint: a plain `go test` does not run it, so run `go test -tags=integration` for it. A row such as `[linux]` runs only on that system. The definitions that `codegraph_callers`, `codegraph_callees` and `codegraph_impact` list for one name show the constraint the same way.
+
+Two Go files with opposite constraints, such as `open_linux.go` and `open_darwin.go`, can declare one name. A caller with no constraint is listed only for the copy of the machine that made the index. So before you change the other copy, ask for the callers of both.
 
 ## When not to reach for codegraph
 

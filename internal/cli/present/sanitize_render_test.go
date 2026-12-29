@@ -38,7 +38,7 @@ func TestRenderNodeSanitizesRepositoryText(t *testing.T) {
 	source := []byte(hostileText + "\n")
 
 	t.Run("single definition", func(t *testing.T) {
-		d := query.NodeDetail{Mode: query.NodeDetailModeSingleDef, Definition: &query.DefinitionDetail{Node: n, Source: source}}
+		d := query.NodeDetail{Mode: query.NodeDetailModeSingleDef, Definition: &query.DefinitionDetail{Node: n, Build: hostileText, Source: source}}
 		var buf bytes.Buffer
 		if err := RenderNode(d, NewPalette(true), &buf); err != nil {
 			t.Fatalf("RenderNode: %v", err)

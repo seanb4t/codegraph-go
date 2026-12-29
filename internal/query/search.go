@@ -38,6 +38,11 @@ type Location struct {
 	// empty for a row that belongs to an overload set, and for a symbol
 	// an impact walk reached.
 	Definition string `json:"definition,omitempty"`
+
+	// Build is the build constraint of the file (schema.File), or "" for
+	// none. Only the definitions of a query and the rows of affected have
+	// it.
+	Build string `json:"build,omitempty"`
 }
 
 // lexicalTier ranks how a term matched a node's name/qualifiedName

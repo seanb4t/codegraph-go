@@ -49,9 +49,13 @@ func newAffectedCmd() *cobra.Command {
 			"https://github.com/seanb4t/codegraph-go/blob/main/docs/LANGUAGE-CAPABILITY-MATRIX.md\n\n" +
 			"In every language but Go, a note in the output names a limit of the\n" +
 			"language that can hide a test. When the index skipped a test file for its\n" +
-			"build constraint or its size, a note gives the number of such files, and\n" +
-			"codegraph status --skipped lists them. --quiet prints only paths, so it\n" +
-			"prints no note. --json has the notes.\n\n" +
+			"size, a note gives the number of such files, and codegraph status\n" +
+			"--skipped lists them. --quiet prints only paths, so it prints no note.\n" +
+			"--json has the notes.\n\n" +
+			"A build constraint in brackets after a Go test, such as [integration],\n" +
+			"means that a plain go test does not run it: run go test -tags=integration.\n" +
+			"A constraint such as [linux] means that the test runs only on that system.\n" +
+			"--json has the constraint in the field build, and --quiet leaves it out.\n\n" +
 			"In Go, a test in a function literal of a package variable, as Ginkgo has\n" +
 			"it, is not listed. A given file that the index does not hold gives no\n" +
 			"test, and a chain longer than --depth gives none.\n\n" +
@@ -175,7 +179,7 @@ func newAffectedCmd() *cobra.Command {
 				fmt.Fprintf(out, "%d affected test(s):\n", len(result.AffectedTests))
 			}
 			for _, l := range result.AffectedTests {
-				fmt.Fprintf(out, "  %s\n", locationRow(l))
+				fmt.Fprintf(out, "  %s\n", locationRow(l)+query.BuildSuffix(l))
 			}
 			for _, note := range result.Notes {
 				fmt.Fprintf(out, "note: %s\n", note)
