@@ -29,7 +29,9 @@ A prototype of this design ran on 2026-12-28. It was not committed. It reads the
 
 The new package `internal/indexer/gobuild` gives the constraint of a file from its name, its source bytes and the fact whether it imports `C`. It joins the `//go:build` line, or else the `// +build` lines, with `cgo` for `import "C"` and with the system and the architecture of the name, in this order.
 
-The standard library reads the lines. `go/parser` with `PackageClauseOnly|ParseComments` gives the comments above the package clause, also for a file with a byte order mark or a broken body, and `go/build/constraint` parses each line. The package adds only the rule that a blank line follows the `// +build` lines. A `//go:build` line that does not parse counts as absent, and so do two such lines in one file. The `// +build` lines beside it do not count then.
+The standard library reads the lines. `go/scanner` gives the comments above the first token that is no comment, also for a file with a byte order mark or a syntax error, and `go/build/constraint` parses each line. The package adds only the rule that a blank line follows the `// +build` lines. A `//go:build` line that does not parse counts as absent, and so do two such lines in one file. The `// +build` lines beside it do not count then.
+
+A very long constraint is bounded. `go/build/constraint` refuses a line with more than about 1,000 parts, so that line does not parse. More than 1,000 `// +build` lines in one file count as absent.
 
 Pass 1 calls it, because it has the bytes and has already listed the imports in `FileResult.Imports`. `gobuild` does not read the imports again. `FileResult` carries the text, and `File` in `internal/schema/graph.proto` stores it in `string build_constraint = 12`. The name of the field is not tied to Go. The text is the same on each machine, because nothing of the machine is in it.
 
@@ -46,9 +48,9 @@ Alternatives:
 
 A build is a system, an architecture, a compiler and a set of tags. The default build has the system and the architecture of the running binary, `gc`, `cgo`, and each tag of the form `go1.<n>`. All other tags are off. `unix`, `linux` for Android, `solaris` for illumos and `darwin` for iOS follow the go command.
 
-The build of a file with a constraint is the build with the fewest changes from the default one that satisfies it. A change is another system, another architecture, another compiler or one tag switched. When several builds have the same number of changes, the one with the system and the architecture of the default build wins, and then the first in a fixed order of the systems, the architectures and the tags. A constraint that no build satisfies, and one with more than 10 tags that are no system, architecture or compiler, gives the default build.
+The build of a file with a constraint is the build with the fewest changes from the default one that satisfies it. A change is another system, another architecture, another compiler or one tag switched. When several builds have the same number of changes, the one with the system and the architecture of the default build wins, and then the first in a fixed order of the systems, the architectures and the tags. The system and the architecture must be a pair that Go supports, so a file with `js` has `js/wasm` and not `js/arm64`. Only when no such pair satisfies the constraint, as for `windows && s390x`, the search takes the other pairs too. A constraint that no build satisfies, and one with more than 10 tags that are no system, architecture or compiler, gives the default build.
 
-The names of the systems and the architectures are a list in the package, because `go/build` does not export its own.
+The names of the systems and the architectures, and the pairs that Go supports, are lists in the package, because `go/build` does not export its own. The pairs are those of `go tool dist list`. The default pair always counts as supported.
 
 The default tags do not come from `build.Default`. That value holds the release tags and the experiments of the Go toolchain that built the binary, and it reads the environment. Two binaries with one indexer revision could then give two graphs.
 
@@ -60,15 +62,15 @@ Alternatives:
 
 ### D3: A reference sees the build of its file
 
-`symbols.View` gets a method that gives the view of one file. In that view, `CandidatesIn`, `TypeIn`, `Members` and `GoFieldsNamed` hold only declarations whose constraint is true in the build of the file. `Types` and `Calls` of `internal/indexer/resolve` take this view once for the file that they resolve, so their lookups by name do not change. A file with no constraint sees each file with no constraint, and the copies of the default build. A file always sees its own declarations, also when no build satisfies its constraint.
+`symbols.View` gets a method that gives the view of one file. In that view, `CandidatesIn`, `TypeIn`, `Members`, `IsTypeName` and `GoFieldsNamed` hold only declarations whose constraint is true in the build of the file. `Types` and `Calls` of `internal/indexer/resolve` take this view once for the file that they resolve, so their lookups by name do not change. A file with no constraint sees each file with no constraint, and the copies of the default build. A file always sees its own declarations, also when no build satisfies its constraint.
 
 These places reach a declaration in another way, and each one gets the same check:
 
 | place | rule |
 |---|---|
 | the owner of a method, in `symbols/builder.go` | The type is one that the file of the method sees. |
-| `goSelector` in `resolve/receiver.go`, which follows embedded structs in the hierarchy | It skips a struct that the calling file does not see. |
-| `resolve/bindings.go`, which follows a function variable to a function | A write counts only when the calling file sees the file of the write. This holds for a write of an unknown value too. |
+| `goSelector` in `resolve/receiver.go` and the walk over supertypes in `resolve/resolver.go`, which follow embedded structs in the hierarchy | They do not pass through a struct that the calling file does not see. So a promoted method is not found through a struct that the build of the caller does not have. |
+| `resolve/bindings.go`, which follows a function variable to a function | A write counts only when the calling file sees the file of the write. This holds for a write of an unknown value too. A syntax error counts only in a file that the calling file sees. |
 | `buildGlobalHandlerIndex` in `routes_detect.go`, which takes the handler of a route by its name | It chooses among the handlers that the file of the route sees. The index is made once for each constraint of a file with routes. |
 | `synthesizeOverrides` in `resolve/units.go` | See D4. |
 
@@ -85,9 +87,11 @@ Alternatives:
 
 ### D4: Interfaces and overrides
 
-`synthesizeGoImplements` compares all structs with all interfaces and looks up no name. It keeps an edge only when some build satisfies the constraints of both files. It asks for the conjunction of the two constraints with the search of D2. The results are kept by pair of constraints, so the number of searches does not grow with the number of files. When the two constraints together have more than 10 custom tags, there is no edge.
+`synthesizeGoImplements` compares all structs with all interfaces and looks up no name. It keeps an edge only when some build satisfies the constraints of both files. It asks for the conjunction of the two constraints with the search of D2. The results are kept by pair of constraints, so the number of searches does not grow with the number of files. Two files that are both in the default build always have a common build, also with many custom tags. For other files, there is no edge when the two constraints together have more than 10 custom tags.
 
-`synthesizeOverrides` pairs a method with a method of a supertype. It takes only a method that the file of the overriding method sees.
+The search over all pairs has a fixed limit of work, which only a repository with thousands of different long constraints reaches. After the limit, a new pair gives an edge only when both files are in the default build. The pairs come in one order, so a sync and a new index stop at the same pair.
+
+`synthesizeOverrides` pairs a method with a method of a supertype. It takes only a method that the file of the overriding method sees, and it does not pass through a struct that this file does not see.
 
 In the Go source tree, 40 edges fail this check. holomush, pebble and beads have none.
 
@@ -103,7 +107,7 @@ The rule is one function in `internal/indexer/discover`. The walk calls it, and 
 
 The view over the store takes the constraint of an unchanged file from its `File` record. An added or a deleted file follows the rules of today, because its declarations are new or gone. The random test showed that the rule for a deleted file missed the edges `returns`, `type_of` and `instantiates` to a type of that file, also with no constraint in the tree. This change adds them (#631). Two more rules make a sync equal to a new index:
 
-1. When pass 1 gives a file another constraint than its stored one, the sync writes nothing and builds the index from scratch. This is the path that `errStoreNeedsRebuild` takes today. When `Options.MaxChanged` is set, the change counts as a change of all files, so a new worktree gets `ErrTooManyChanges` and not a long wait.
+1. When pass 1 gives a file another constraint than its stored one, the sync writes nothing and builds the index from scratch. This is the path that `errStoreNeedsRebuild` takes today. When `Options.MaxChanged` is set, the change counts as a change of all files, so a new worktree gets `ErrTooManyChanges` and not a long wait. The error says that a constraint is the reason, and `serve` prints that reason and no count of files.
 2. `Meta` stores the system and the architecture in `string platform = 19`. A store with another value is rebuilt in the same way. `status` recommends a new index for it, and a new worktree does not copy it. One function in `internal/schema/meta.go` answers this for all three. The full index and both commits of `syncIncremental` write the value, because each one starts from an empty `Meta`.
 
 A rebuild takes 1.6 s for holomush, and people seldom edit a constraint.
@@ -155,10 +159,11 @@ The change needs `status-skipped-files` in the tree before it, for D5. It goes o
 | The list of definitions shows the build constraint of a file | D7 |
 | Node shows the build constraint of a file | D7 |
 | Affected shows the build constraint of a test | D7 |
+| Affected says when the index skipped test files | D1, D5 |
 
 ## Reuse
 
-- `internal/indexer/gobuild/gobuild.go` (new) uses `go/parser` for the comments above the package clause and `go/build/constraint` for parsing and evaluation. The import of `C` comes from `FileResult.Imports`, which `collectImports` in `internal/indexer/goextract/goextract.go` fills. It is a leaf package, as `internal/indexer/nodeid/allocator.go` is.
+- `internal/indexer/gobuild/gobuild.go` (new) uses `go/scanner` for the comments above the package clause and `go/build/constraint` for parsing and evaluation. The import of `C` comes from `FileResult.Imports`, which `collectImports` in `internal/indexer/goextract/goextract.go` fills. It is a leaf package, as `internal/indexer/nodeid/allocator.go` is.
 - `internal/indexer/gobuild/gobuild_test.go` (new) holds its tables and its fuzz target.
 - The view of a file is in `internal/indexer/symbols/view.go`, next to the lookups that it narrows.
 - The constraint travels like `SyntaxErrors`: `internal/indexer/goextract/types.go`, `internal/indexer/symbols/declarations.go`, `internal/indexer/symbols/builder.go`, `internal/indexer/resolve/types.go` and `internal/indexer/storeview.go`.
@@ -182,6 +187,7 @@ The change needs `status-skipped-files` in the tree before it, for D5. It goes o
 - A type whose methods are in files of different systems. It implements an interface if its methods together have the names, as the check of D4 reads the file of the type and not of each method.
 - The experiments that a Go release turns on, such as `goexperiment.jsonv2` in Go 1.27. They count as off, so in the Go source tree a caller with no constraint reaches the old copy of `encoding/json`. A constraint on such a tag is rare outside that tree.
 - A constraint with more than 10 custom tags. Its file sees the default build and its own declarations.
+- A constraint that is too long for `go/build/constraint`. It counts as absent.
 - Two files that one file can see and that declare one name, such as `main` in two `ignore` scripts of a folder, or in the packages `x` and `x_test`. `Pick` takes one, as today. A script sees its own declarations first.
-- A store on a folder that two systems write at the same time. The lock of the store orders them, and each sync rebuilds it.
+- A store on a folder that two systems write at the same time. The lock of the store orders them, and each sync that follows a write by the other system rebuilds it.
 - A constraint in a file of another language, such as an assembly file. No language of the index has one.

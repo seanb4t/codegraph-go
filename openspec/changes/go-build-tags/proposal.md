@@ -69,7 +69,7 @@ None.
 
 - `source-discovery`: a walk takes in each Go file, and leaves out the names that the go command ignores.
 - `graph-index`: the stored constraint, the copy that a reference reaches, and the rebuild for another system.
-- `graph-queries`: the constraint in the list of definitions, in `node` and in `affected`.
+- `graph-queries`: the constraint in the list of definitions, in `node` and in `affected`. The note of `affected` about skipped test files no longer names a build constraint, because it skips no file.
 
 ## Impact
 
