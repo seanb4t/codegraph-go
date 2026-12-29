@@ -113,10 +113,11 @@ var (
 )
 
 // propReceiver is the part of the model whose declarations type the
-// receiver of a call from another file. It is one Go package. Each caller
-// has a file of its own, and no declaration shares a file with a caller,
-// so an edit of a declaration leaves the file of each caller as it is. No
-// operation on the files of the model reaches these files.
+// receiver of a call from another file, with the type Multi, which no
+// caller names. It is one Go package. Each caller has a file of its own,
+// and no declaration shares a file with a caller, so an edit of a
+// declaration leaves the file of each caller as it is. No operation on the
+// files of the model reaches these files.
 type propReceiver struct {
 	// Field is the type of the field set of Holder, Set or Other, or ""
 	// for no field.
@@ -128,8 +129,8 @@ type propReceiver struct {
 	// Var declares the variable shared of the package.
 	Var bool
 	// Multi declares the type Multi, and Over the parameter types of its
-	// methods M in each of two other files. The methods are overloads, or
-	// copies of one signature, in one file or in both.
+	// methods M in each of two other files. One file holds each parameter
+	// type at most once, so a copy of a signature is in the other file.
 	Multi bool
 	Over  [2][]string
 }
@@ -621,7 +622,11 @@ var propRecvOps = []func(t *rapid.T, m *propModel) string{
 		m.recv.Var = !m.recv.Var
 		return fmt.Sprintf("set the variable shared to %v", m.recv.Var)
 	},
-	func(t *rapid.T, m *propModel) string { // add or remove the type with the overloads
+}
+
+// propOverloadOps are the operations on the type Multi and its overloads.
+var propOverloadOps = []func(t *rapid.T, m *propModel) string{
+	func(t *rapid.T, m *propModel) string { // add or remove the type of the overloads, whose methods stay
 		m.recv.Multi = !m.recv.Multi
 		return fmt.Sprintf("set the type Multi to %v", m.recv.Multi)
 	},
@@ -928,11 +933,13 @@ func TestSyncEqualsFreshIndex(t *testing.T) {
 		}
 		checkStore(t, storeDir, len(m.files))
 
-		ops := slices.Concat(propOps, propRecvOps, propRustOps)
-		firstRecvOp, firstRustOp := len(propOps), len(propOps)+len(propRecvOps)
+		ops := slices.Concat(propOps, propOverloadOps, propRecvOps, propRustOps)
+		firstRustOp := len(ops) - len(propRustOps)
+		firstRecvOp := firstRustOp - len(propRecvOps)
 		switch rapid.SampledFrom([]string{"all", "receiver", "rust"}).Draw(t, "edits") {
 		case "receiver":
-			ops, firstRecvOp, firstRustOp = propRecvOps, 0, len(propRecvOps)
+			ops = slices.Concat(propOverloadOps, propRecvOps)
+			firstRecvOp, firstRustOp = len(propOverloadOps), len(ops)
 		case "rust":
 			ops, firstRecvOp, firstRustOp = propRustOps, 0, 0
 		}

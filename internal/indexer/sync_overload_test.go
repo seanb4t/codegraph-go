@@ -39,6 +39,9 @@ func TestSyncOverloadSetFollowsItsMembers(t *testing.T) {
 		{"Go, a copy of a signature dissolves a set of two files", goTree, [][]syncStep{
 			{edit("b.go", goBool)}, {edit("b.go", goInt)}, {edit("a.go", goPair+"\n// edit\n")},
 		}},
+		{"Go, an edit of the file of a set dissolves it", goTree, [][]syncStep{
+			{edit("a.go", goInt)},
+		}},
 		{"Go, a copy of a signature dissolves a set of one file", goTree, [][]syncStep{
 			{edit("b.go", goInt)}, {edit("a.go", goPair+"\n// edit\n")},
 		}},

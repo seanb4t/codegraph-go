@@ -10,8 +10,9 @@ import (
 	"github.com/seanb4t/codegraph-go/internal/schema"
 )
 
-// storeView is what a sync's resolution needs from the files it does not
-// reparse, beyond the declarations loadStoreView adds to the Builder.
+// storeView is what a sync needs from the store beyond the declarations
+// loadStoreView adds to the Builder. Except for setPaths, it covers only
+// the files that the sync does not reparse.
 type storeView struct {
 	// synthesized maps each structural implements, override or overload
 	// set edge an unchanged file owns to that file. The sync synthesizes
@@ -46,7 +47,8 @@ func (v *storeView) addOutsideMembers(b *symbols.Builder) {
 
 // loadStoreView reads r's files, nodes and edges once each, skipping what
 // files in exclude own: the files the sync reparses or deleted, whose
-// symbols the batch supersedes or removes. It also skips each node in
+// symbols the batch supersedes or removes. Only setPaths takes the overload
+// sets of these files too. It also skips each node in
 // shared, the shared ids of the cycle, and their edges without an owner
 // file: every file that emits one of them is in the reparse. It adds what the other files
 // declare to b, so that kind checks and implements, override and
@@ -229,8 +231,9 @@ func recordSetEdge(b *symbols.Builder, sets map[string]symbols.StoredSet, e *sch
 	}
 }
 
-// isSynthesizedEdge reports whether e comes from structural implements or
-// override synthesis, not from resolving a reference in its owner's file.
+// isSynthesizedEdge reports whether e comes from structural implements,
+// override or overload set synthesis, not from resolving a reference in its
+// owner's file.
 func isSynthesizedEdge(e *schema.Edge) bool {
 	switch e.Kind {
 	case goextract.EdgeKindOverrides:

@@ -258,10 +258,10 @@ func setID(ownerID string, n *schema.Node) string {
 // setOf returns the overload set of members under ownerID, creating its
 // node on first use (D14). The node spans the members in
 // their file. When they span files, the node has no location: its
-// FilePath is "", the sentinel a merged C# partial type uses too. The
-// sync relies on it: no file prune reaches such a set, so the sync
-// deletes it when a resolve stops declaring it, and treats it as owned
-// by no file.
+// FilePath is "", the sentinel a merged C# partial type uses too, and no
+// file prune reaches the set. The path can change while the file it names
+// does not, so the sync compares the stored path of each set with this
+// one.
 func (h *hierarchy) setOf(ownerID string, members []Candidate) *OverloadSet {
 	id := setID(ownerID, members[0].Node)
 	if set, ok := h.sets[id]; ok {

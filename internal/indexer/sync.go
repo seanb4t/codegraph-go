@@ -1299,7 +1299,7 @@ func deleteOwnedEdge(w graphstore.Writer, owner string, k resolve.EdgeTriple) er
 
 // replacedMemberEdges returns the contains edges of stored that go from the
 // owner of an overload set to a member of the set. edges are the edges of
-// the resolve, which hold the edges of every set. A graph reaches such a
+// the resolve, which hold the edges of every set. The owner contains such a
 // member through its set only.
 func replacedMemberEdges(stored, edges []*schema.Edge) []*schema.Edge {
 	ownerOf := make(map[string]string)
@@ -1358,8 +1358,8 @@ const anyRustModule = "\x00rust"
 // goneRustNames adds to names each function and type of a Rust file that
 // this sync removes: the ids of gone that results do not declare again. A
 // name that two glob imports gave has one declaration after that, and the
-// file that waits on the name has no edge to the one that went away. The
-// index of a file can name a node that r0 does not hold.
+// file that waits on the name has no edge to the one that went away. An id
+// that r0 does not hold has no name to add.
 func goneRustNames(r0 graphstore.Reader, gone map[string]struct{}, results []goextract.FileResult, names map[unresolvedKey]struct{}) error {
 	kept := make(map[string]bool)
 	for _, r := range results {
