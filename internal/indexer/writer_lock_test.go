@@ -10,6 +10,7 @@ import (
 	"github.com/seanb4t/codegraph-go/internal/graphstore"
 	"github.com/seanb4t/codegraph-go/internal/graphstore/locktest"
 	"github.com/seanb4t/codegraph-go/internal/graphstore/storetest"
+	"github.com/seanb4t/codegraph-go/internal/indexer/gobuild"
 )
 
 // TestSyncNeedsWriterLock checks that a sync is a writer of the store: it
@@ -51,7 +52,7 @@ func TestSyncNeedsWriterLock(t *testing.T) {
 // and the check leaves its path missing.
 func TestBackfillCheckCreatesNoStore(t *testing.T) {
 	storeDir := filepath.Join(t.TempDir(), "codegraph", "store")
-	need, err := needsFileIndexBackfill(storeDir)
+	need, err := needsFileIndexBackfill(storeDir, gobuild.Host())
 	if err != nil || !need {
 		t.Fatalf("needsFileIndexBackfill of a missing store = %v, %v; want true", need, err)
 	}
@@ -63,7 +64,7 @@ func TestBackfillCheckCreatesNoStore(t *testing.T) {
 	if _, err := Run(fixtureRoot, storeDir, Options{}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
-	need, err = needsFileIndexBackfill(storeDir)
+	need, err = needsFileIndexBackfill(storeDir, gobuild.Host())
 	if err != nil || need {
 		t.Fatalf("needsFileIndexBackfill of an indexed store = %v, %v; want false", need, err)
 	}

@@ -8,6 +8,7 @@ import (
 
 	"github.com/seanb4t/codegraph-go/internal/graphstore/storetest"
 	"github.com/seanb4t/codegraph-go/internal/indexdir"
+	"github.com/seanb4t/codegraph-go/internal/indexer/gobuild"
 	"github.com/seanb4t/codegraph-go/internal/schema"
 )
 
@@ -57,6 +58,7 @@ const (
 	textStale  = `a sync is recommended — this index may be stale. Run "codegraph sync" to update.`
 	textNewer  = "a newer codegraph wrote this index, and sync is off: " + schema.NewerIndexAdvice
 	textOlder  = `an older codegraph wrote this index. The next "codegraph sync" rebuilds it.`
+	textSystem = `this index was built on another system. The next "codegraph sync" rebuilds it.`
 	textSchema = `this index predates the current schema version. Run "codegraph index --force" to rebuild.`
 )
 
@@ -64,7 +66,7 @@ const (
 // that wrote the index, in the text of the CLI and in the markdown that the
 // codegraph_status tool returns. Each case prints one such advisory.
 func TestStatusAdvisoryForRevisions(t *testing.T) {
-	all := []string{textFresh, textStale, textNewer, textOlder, textSchema}
+	all := []string{textFresh, textStale, textNewer, textOlder, textSystem, textSchema}
 	for _, tc := range []struct {
 		name           string
 		built, current uint32
@@ -115,5 +117,40 @@ func TestStatusAdvisoryForRevisions(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// TestStatusForAnotherSystem checks that status recommends a new index for a
+// store that a binary of another system wrote, and says why.
+func TestStatusForAnotherSystem(t *testing.T) {
+	for _, tc := range []struct {
+		name, platform string
+		want           bool
+	}{
+		{"this system", gobuild.Host().String(), false},
+		{"another system", "plan9/386", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := copyFixture(t)
+			indexFixture(t, dir)
+			storetest.SetPlatform(t, filepath.Join(dir, indexdir.Name, indexdir.StoreName), tc.platform)
+			engine, closer, err := OpenAt(dir)
+			if err != nil {
+				t.Fatalf("OpenAt: %v", err)
+			}
+			t.Cleanup(func() { _ = closer.Close() })
+
+			got, err := engine.Status(t.Context())
+			if err != nil {
+				t.Fatalf("Status: %v", err)
+			}
+			if got.Index.ReindexRecommended != tc.want {
+				t.Errorf("index.reindexRecommended = %v, want %v", got.Index.ReindexRecommended, tc.want)
+			}
+			out := RenderStatusText(got, dir)
+			if strings.Contains(out, textSystem) != tc.want || strings.Contains(out, textSchema) {
+				t.Errorf("the output must hold %q: %v, and never %q:\n%s", textSystem, tc.want, textSchema, out)
+			}
+		})
 	}
 }

@@ -70,6 +70,14 @@ func SetExtractorRevision(t testing.TB, storeDir string, revision uint32) {
 	editMeta(t, storeDir, func(m *schema.Meta) { m.ExtractorRevision = revision })
 }
 
+// SetPlatform writes platform into the metadata of the store at storeDir and
+// changes nothing else. A test uses it to make a store that a binary of
+// another system wrote.
+func SetPlatform(t testing.TB, storeDir, platform string) {
+	t.Helper()
+	editMeta(t, storeDir, func(m *schema.Meta) { m.Platform = platform })
+}
+
 // ClearCoverage makes the store at storeDir say that it does not record the
 // paths it skipped, as a store of an old version does.
 func ClearCoverage(t testing.TB, storeDir string) {

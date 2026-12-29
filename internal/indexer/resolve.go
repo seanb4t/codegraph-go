@@ -4,6 +4,7 @@
 package indexer
 
 import (
+	"github.com/seanb4t/codegraph-go/internal/indexer/gobuild"
 	"github.com/seanb4t/codegraph-go/internal/indexer/goextract"
 	"github.com/seanb4t/codegraph-go/internal/indexer/resolve"
 	"github.com/seanb4t/codegraph-go/internal/indexer/symbols"
@@ -43,12 +44,12 @@ func declarationsOf(results []goextract.FileResult) []symbols.Declarations {
 	return decls
 }
 
-// stampCapabilities sets every Meta flag whose absence makes
-// needsFileIndexBackfill rebuild the graph. Every writer of Meta calls it,
+// stampCapabilities sets every Meta field that makes needsFileIndexBackfill
+// rebuild the graph when it is absent, or is not of platform. Every writer of Meta calls it,
 // because each one builds a fresh Meta: a flag that only one writer set
 // would drop on the next incremental sync (design D5). A new flag goes here and into
 // needsFileIndexBackfill.
-func stampCapabilities(meta *schema.Meta) {
+func stampCapabilities(meta *schema.Meta, platform gobuild.Platform) {
 	// Phase 4 D-02b: every PutNode/PutEdge a Writer stages populates the
 	// x/ file-owned secondary index.
 	meta.HasFileIndex = true
@@ -74,4 +75,6 @@ func stampCapabilities(meta *schema.Meta) {
 	meta.HasCPrototypes = true
 	// The indexer of this binary wrote the graph.
 	meta.ExtractorRevision = schema.ExtractorRevision
+	// The references of the graph follow the default build of platform.
+	meta.Platform = platform.String()
 }

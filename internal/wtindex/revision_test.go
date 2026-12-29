@@ -82,3 +82,19 @@ func TestSeedFromAnotherRevisionIsNotUsed(t *testing.T) {
 		})
 	}
 }
+
+// TestSeedFromAnotherSystemIsNotUsed checks that a worktree index does not
+// start from a main store that a binary of another system wrote, whose edges
+// go to the copies of that system.
+func TestSeedFromAnotherSystemIsNotUsed(t *testing.T) {
+	mainRoot, wt := worktreeFixture(t, map[string]string{"a.go": "package wt\n"})
+	storetest.SetPlatform(t, filepath.Join(mainRoot, indexDirName, storeDirName), "plan9/386")
+	b, err := Prepare(t.Context(), wt, mainRoot, testLimits)
+	if err != nil {
+		t.Fatalf("Prepare: %v", err)
+	}
+	defer discard(t, b)
+	if b.Ready || b.Reason != ReasonMainOutdated || b.seeded {
+		t.Fatalf("Prepare = Ready %v, Reason %q, seeded %v; want pending, %q, not seeded", b.Ready, b.Reason, b.seeded, ReasonMainOutdated)
+	}
+}

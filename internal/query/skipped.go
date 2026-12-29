@@ -9,8 +9,8 @@ import (
 	"github.com/seanb4t/codegraph-go/internal/schema"
 )
 
-// SkippedSources says which source files the index left out for their build
-// constraint or their size. A symbol in such a file is in no answer. All the
+// SkippedSources says which source files the index left out for their name
+// or their size. A symbol in such a file is in no answer. All the
 // outputs of status and affected read this one summary.
 //
 // Files and OtherPaths are nil in the result of Status, and the JSON form
@@ -21,7 +21,8 @@ type SkippedSources struct {
 	// ByReason counts the source files. The keys are of
 	// schema.ExclusionName, as are those of OtherPaths.
 	ByReason map[string]int64 `json:"byReason"`
-	// TestFiles is the number of source files that isTestPath takes.
+	// TestFiles is the number of source files that isTestPath takes. It
+	// leaves out a Go file with an ignored name, which go test does not run.
 	TestFiles int64 `json:"-"`
 	// Files holds the source files in the order of their paths.
 	Files []SkippedFile `json:"files,omitzero"`
@@ -65,7 +66,7 @@ func (e *Engine) SkippedSources() (*SkippedSources, error) {
 		}
 		s.SourceFiles++
 		s.ByReason[reason]++
-		if isTestPath(x.GetPath()) {
+		if x.GetReason() != schema.ExclusionReason_EXCLUSION_REASON_IGNORED_NAME && isTestPath(x.GetPath()) {
 			s.TestFiles++
 		}
 		s.Files = append(s.Files, SkippedFile{Path: x.GetPath(), Reason: reason, Detail: x.GetDetail(), SizeBytes: x.GetSizeBytes()})
@@ -80,8 +81,8 @@ func (e *Engine) SkippedSources() (*SkippedSources, error) {
 
 // The lines of codegraph status --skipped that stand in place of a list.
 const (
-	// NoSkippedSourcesText says that the index left out no file for its build
-	// constraint or its size.
+	// NoSkippedSourcesText says that the index left out no file for its name
+	// or its size.
 	NoSkippedSourcesText = "The index skipped no source file."
 	// NoSkippedRecordText says that the store cannot tell.
 	NoSkippedRecordText = "The index does not record skipped files; run codegraph index to record them."

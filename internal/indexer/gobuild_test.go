@@ -1,14 +1,19 @@
 package indexer
 
 import (
+	"bytes"
 	"fmt"
 	"maps"
+	"os"
+	"os/exec"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
 
 	gocmp "github.com/google/go-cmp/cmp"
 
+	"github.com/seanb4t/codegraph-go/internal/graphstore/storetest"
 	"github.com/seanb4t/codegraph-go/internal/indexer/gobuild"
 	"github.com/seanb4t/codegraph-go/internal/indexer/goextract"
 	"github.com/seanb4t/codegraph-go/internal/schema"
@@ -39,6 +44,13 @@ func platformOf(system string) gobuild.Platform {
 // and returns the graph and the build constraint of each file.
 func indexGoTree(t *testing.T, files map[string]string, system string) (*overloadGraph, map[string]string) {
 	t.Helper()
+	g, storeDir := indexGoTreeInto(t, files, system)
+	return g, buildsOf(t, storeDir)
+}
+
+// indexGoTreeInto is indexGoTree that returns the directory of the store.
+func indexGoTreeInto(t *testing.T, files map[string]string, system string) (*overloadGraph, string) {
+	t.Helper()
 	files = maps.Clone(files)
 	files["go.mod"] = goMod
 	root, storeDir := testtree.Write(t, files), t.TempDir()
@@ -46,7 +58,7 @@ func indexGoTree(t *testing.T, files map[string]string, system string) (*overloa
 		t.Fatalf("Run: %v", err)
 	}
 	requireInvariants(t, storeDir)
-	return readGraph(t, storeDir), buildsOf(t, storeDir)
+	return readGraph(t, storeDir), storeDir
 }
 
 // buildsOf returns the build constraint of each file record of the store.
@@ -417,4 +429,137 @@ func checkGoBuildCase(t *testing.T, tc goBuildCase, g *overloadGraph, builds map
 		}
 	}
 	requireVisibleTargets(t, g, builds, system)
+}
+
+// The child process of TestGoDefaultBuild runs TestHelperIndex, which
+// indexes the tree that the environment names.
+const (
+	indexRootEnv  = "CODEGRAPH_TEST_INDEX_ROOT"
+	indexStoreEnv = "CODEGRAPH_TEST_INDEX_STORE"
+)
+
+// TestHelperIndex is the body of the child process of TestGoDefaultBuild.
+// Without the environment of that test, it does nothing.
+func TestHelperIndex(t *testing.T) {
+	root := os.Getenv(indexRootEnv)
+	if root == "" {
+		t.Skip("this test is the child process of TestGoDefaultBuild")
+	}
+	if _, err := Run(root, os.Getenv(indexStoreEnv), Options{}); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+}
+
+// TestGoDefaultBuild checks that the system of an index comes from its
+// machine alone, and that it changes edges and no node.
+func TestGoDefaultBuild(t *testing.T) {
+	copies := map[string]string{
+		"open_linux.go": "package m\n\nfunc Open() {}\n", "open_darwin.go": "package m\n\nfunc Open() {}\n",
+		"open_windows.go": "package m\n\nfunc Open() {}\n", "main.go": "package m\n\nfunc run() { Open() }\n",
+	}
+	t.Run("each system has the same nodes and its own copy", func(t *testing.T) {
+		var first []string
+		for _, system := range []string{"linux", "darwin", "windows"} {
+			g, storeDir := indexGoTreeInto(t, copies, system)
+			want := []string{"calls main.go:run -> open_" + system + ".go:Open"}
+			if diff := gocmp.Diff(want, edgeLines(g, goextract.RefKindCalls)); diff != "" {
+				t.Errorf("calls on %s (-want +got):\n%s", system, diff)
+			}
+			ids := slices.Sorted(maps.Keys(g.byID()))
+			if first == nil {
+				first = ids
+			}
+			if diff := gocmp.Diff(first, ids); diff != "" {
+				t.Errorf("nodes on %s (-linux +%s):\n%s", system, system, diff)
+			}
+			if got, want := readMeta(t, storeDir).GetPlatform(), platformOf(system).String(); got != want {
+				t.Errorf("the store records the platform %q, want %q", got, want)
+			}
+		}
+	})
+
+	t.Run("a release tag", func(t *testing.T) {
+		g, _ := indexGoTree(t, map[string]string{
+			"new.go":  "//go:build go1.21\n\npackage m\n\nfunc clone() {}\n",
+			"old.go":  "//go:build !go1.21\n\npackage m\n\nfunc clone() {}\n",
+			"main.go": "package m\n\nfunc run() { clone() }\n",
+		}, "linux")
+		want := []string{"calls main.go:run -> new.go:clone"}
+		if diff := gocmp.Diff(want, edgeLines(g, goextract.RefKindCalls)); diff != "" {
+			t.Errorf("calls (-want +got):\n%s", diff)
+		}
+	})
+
+	t.Run("the variables of the go command", func(t *testing.T) {
+		files := maps.Clone(copies)
+		maps.Copy(files, map[string]string{
+			"go.mod":       goMod,
+			"fast.go":      "//go:build cgo\n\npackage m\n\nfunc dial() {}\n",
+			"slow.go":      "//go:build !cgo\n\npackage m\n\nfunc dial() {}\n",
+			"seed_test.go": "//go:build integration\n\npackage m\n\nfunc seed() {}\n",
+			"use.go":       "package m\n\nfunc use() {\n\tdial()\n\tseed()\n}\n",
+		})
+		root, plain, withEnv := testtree.Write(t, files), t.TempDir(), t.TempDir()
+		if _, err := Run(root, plain, Options{}); err != nil {
+			t.Fatalf("Run: %v", err)
+		}
+		otherSystem := "linux"
+		if runtime.GOOS == otherSystem {
+			otherSystem = "darwin"
+		}
+		cmd := exec.Command(os.Args[0], "-test.run=^TestHelperIndex$", "-test.count=1")
+		cmd.Env = append(os.Environ(), "GOOS="+otherSystem, "CGO_ENABLED=0", "GOFLAGS=-tags=integration",
+			indexRootEnv+"="+root, indexStoreEnv+"="+withEnv)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("the child process: %v\n%s", err, out)
+		}
+		if a, b := storetest.ExportNormalized(t, plain, true), storetest.ExportNormalized(t, withEnv, true); !bytes.Equal(a, b) {
+			reportFirstDiff(t, b, a)
+		}
+		want := []string{"calls main.go:run -> open_" + runtime.GOOS + ".go:Open", "calls use.go:use -> fast.go:dial"}
+		if diff := gocmp.Diff(want, edgeLines(readGraph(t, withEnv), goextract.RefKindCalls)); diff != "" {
+			t.Errorf("calls of the child process (-want +got):\n%s", diff)
+		}
+	})
+}
+
+// TestGoImplementsCommonBuild checks that a struct implements an interface
+// only when some build has the files of both.
+func TestGoImplementsCommonBuild(t *testing.T) {
+	g, _ := indexGoTree(t, map[string]string{
+		"a_linux.go":   "package m\n\ntype Closer interface{ Close() }\n",
+		"b_windows.go": "package m\n\ntype File struct{}\n\nfunc (File) Close() {}\n",
+		"c.go":         "package m\n\ntype Sock struct{}\n\nfunc (Sock) Close() {}\n",
+		"d_linux.go":   "package m\n\ntype Pipe struct{}\n\nfunc (Pipe) Close() {}\n",
+		"seed_test.go": "//go:build integration\n\npackage m\n\ntype Seeder interface{ Seed() }\n",
+		"real.go":      "//go:build !integration\n\npackage m\n\ntype Real struct{}\n\nfunc (Real) Seed() {}\n",
+		"fake.go":      "//go:build integration && linux\n\npackage m\n\ntype Fake struct{}\n\nfunc (Fake) Seed() {}\n",
+	}, "darwin")
+	want := []string{
+		"implements c.go:Sock -> a_linux.go:Closer",
+		"implements d_linux.go:Pipe -> a_linux.go:Closer",
+		"implements fake.go:Fake -> seed_test.go:Seeder",
+	}
+	if diff := gocmp.Diff(want, edgeLines(g, goextract.EdgeKindImplements)); diff != "" {
+		t.Errorf("implements edges (-want +got):\n%s", diff)
+	}
+}
+
+// TestGoOverridesInBuild checks that a method overrides the copy of the
+// embedded method that the build of its file has.
+func TestGoOverridesInBuild(t *testing.T) {
+	for _, system := range []string{"linux", "darwin"} {
+		t.Run(system, func(t *testing.T) {
+			g, _ := indexGoTree(t, map[string]string{
+				"c.go":            "package m\n\ntype Conn struct{}\n\ntype W struct{ Conn }\n\nfunc (W) Close() {}\n",
+				"close_linux.go":  "package m\n\nfunc (Conn) Close() {}\n",
+				"close_darwin.go": "package m\n\nfunc (Conn) Close() {}\n",
+				"v_windows.go":    "package m\n\ntype V struct{ Conn }\n\nfunc (V) Close() {}\n",
+			}, system)
+			want := []string{"overrides c.go:W.Close -> close_" + system + ".go:Conn.Close"}
+			if diff := gocmp.Diff(want, edgeLines(g, goextract.EdgeKindOverrides)); diff != "" {
+				t.Errorf("overrides edges (-want +got):\n%s", diff)
+			}
+		})
+	}
 }

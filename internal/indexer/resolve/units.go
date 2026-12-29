@@ -2,6 +2,7 @@ package resolve
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 
 	"github.com/seanb4t/codegraph-go/internal/indexer/dispatch"
@@ -578,7 +579,8 @@ func (g *Global) CollapseNoFile(parts []NoFileEdges) []*schema.Edge {
 // method, so two same-arity overloads never cross-link (CR-01). methodKey
 // holds the signature key of each function or method node. overrideArity
 // gives the arity, which is 0 for every method of a language that
-// overrides by name alone.
+// overrides by name alone. A Go method overrides only a method that the
+// build of its own file has.
 func synthesizeOverrides(view symbols.View, t tables, supertypes map[string][]string, methodKey map[string]string) []*schema.Edge {
 	typeMethods := make(map[string]map[string][]string) // typeID -> methodName -> every methodID with that name
 	for typeID, ids := range t.members {
@@ -620,11 +622,15 @@ func synthesizeOverrides(view symbols.View, t tables, supertypes map[string][]st
 			for _, methodID := range typeMethods[typeID][name] {
 				arity := overrideArity(view, methodID)
 				key := methodKey[methodID]
+				seen := view.In(view.Node(methodID).GetFilePath())
 
 				var superMethodID string
 				symbols.WalkSupertypes(typeID, supertypes, func(cur string) bool {
 					var byArity []string
 					for _, candidateID := range typeMethods[cur][name] {
+						if !seen.SeesNode(candidateID) {
+							continue
+						}
 						if key != "" && methodKey[candidateID] == key {
 							superMethodID = candidateID
 							return true
@@ -672,7 +678,8 @@ func overrideArity(view symbols.View, id string) int32 {
 // passes. It takes the method set of each struct from the member index of
 // t, which spans files, and the embeds between two interfaces from the
 // supertype table, the stored edges included. The method specs of each
-// interface come from the view.
+// interface come from the view. A struct and an interface that no build has
+// together give no edge.
 func synthesizeGoImplements(view symbols.View, t tables, storedSupers map[string][]supertypeEdge) []*schema.Edge {
 	structMethods := make(dispatch.TypeMethods)
 	for typeID, ids := range t.members {
@@ -703,7 +710,8 @@ func synthesizeGoImplements(view symbols.View, t tables, storedSupers map[string
 		}
 	}
 
-	synthesized := dispatch.SynthesizeImplements(structMethods, view.InterfaceMethods(), interfaceEmbeds)
+	synthesized := slices.DeleteFunc(dispatch.SynthesizeImplements(structMethods, view.InterfaceMethods(), interfaceEmbeds),
+		func(e *schema.Edge) bool { return !view.HasCommonBuild(e.Source, e.Target) })
 	// dispatch.SynthesizeImplements has no source location of its own.
 	// Each synthesized edge takes the declaration line of the struct that
 	// implements, the closest anchor there is for Go's implicit

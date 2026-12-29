@@ -237,7 +237,9 @@ func (a StatusAdvisory) Label(staleLabel, reindexLabel string) string {
 //     out.
 //  2. The index records a lower revision, or none. The next sync rebuilds
 //     it.
-//  3. The revisions are equal and r.Index.ReindexRecommended is true: the
+//  3. The revisions are equal and a binary of another system wrote the
+//     index. The next sync rebuilds it.
+//  4. The revisions are equal and r.Index.ReindexRecommended is true: the
 //     index has another schema version.
 func StatusAdvisories(r StatusResult) []StatusAdvisory {
 	built, current := r.Index.BuiltWithExtractionVersion, r.Index.CurrentExtractionVersion
@@ -256,6 +258,8 @@ func StatusAdvisories(r StatusResult) []StatusAdvisory {
 		advisories = append(advisories, StatusAdvisory{advisoryReindex, "a newer codegraph wrote this index, and sync is off: " + schema.NewerIndexAdvice})
 	case built < current:
 		advisories = append(advisories, StatusAdvisory{advisoryReindex, `an older codegraph wrote this index. The next "codegraph sync" rebuilds it.`})
+	case r.Index.OtherSystem:
+		advisories = append(advisories, StatusAdvisory{advisoryReindex, `this index was built on another system. The next "codegraph sync" rebuilds it.`})
 	case r.Index.ReindexRecommended:
 		advisories = append(advisories, StatusAdvisory{advisoryReindex, `this index predates the current schema version. Run "codegraph index --force" to rebuild.`})
 	}

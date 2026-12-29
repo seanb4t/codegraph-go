@@ -351,7 +351,7 @@ func buildStore(
 	st.units = make(chan stagedUnit, min(workers, records))
 	st.noFile = make([]resolve.NoFileEdges, records)
 	tail := func(w graphstore.Writer, staged *stagedCounts) error {
-		return stageTail(w, staged, view, h, global, st.noFile, discovery.Excluded, commitSHA, generation)
+		return stageTail(w, staged, view, h, global, st.noFile, discovery.Excluded, commitSHA, generation, platform)
 	}
 	var counts stagedCounts
 	g, gctx := errgroup.WithContext(ctx)
@@ -593,7 +593,7 @@ func writeUnits(
 // record.
 func stageTail(
 	w graphstore.Writer, staged *stagedCounts, view symbols.View, h symbols.Hierarchy, global *resolve.Global,
-	noFile []resolve.NoFileEdges, excluded []*schema.ExcludedFile, commitSHA string, generation int64,
+	noFile []resolve.NoFileEdges, excluded []*schema.ExcludedFile, commitSHA string, generation int64, platform gobuild.Platform,
 ) error {
 	sets := h.SetNodes()
 	noFileEdges := global.CollapseNoFile(noFile)
@@ -623,7 +623,7 @@ func stageTail(
 	meta := schema.NewMeta()
 	meta.NodeCount = int64(staged.nodes)
 	meta.EdgeCount = int64(staged.edges)
-	stampCapabilities(meta)
+	stampCapabilities(meta, platform)
 	// A full index writes the excluded-file records itself, so the store
 	// has its coverage data (D-14).
 	meta.HasCoverage = true

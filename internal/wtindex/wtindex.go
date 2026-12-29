@@ -17,6 +17,7 @@ import (
 
 	"github.com/seanb4t/codegraph-go/internal/graphstore"
 	"github.com/seanb4t/codegraph-go/internal/indexer"
+	"github.com/seanb4t/codegraph-go/internal/indexer/gobuild"
 	"github.com/seanb4t/codegraph-go/internal/schema"
 )
 
@@ -172,7 +173,7 @@ func (b *Build) seed(mainStore string) (string, error) {
 
 // seedUsable reports whether a sync of the store at storeDir stays
 // incremental: the store has every record a sync needs, this build's
-// schema version and this build's indexer revision.
+// schema version, this build's indexer revision and this machine's system.
 func seedUsable(storeDir string) (bool, error) {
 	full, err := indexer.NeedsFullIndex(storeDir)
 	if err != nil || full {
@@ -192,7 +193,8 @@ func seedUsable(storeDir string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	return schema.IsCurrentSchemaVersion(meta) && schema.IsCurrentExtractorRevision(meta), nil
+	return schema.IsCurrentSchemaVersion(meta) && schema.IsCurrentExtractorRevision(meta) &&
+		schema.IsForPlatform(meta, gobuild.Host().String()), nil
 }
 
 // Finish builds a pending index and places it. It syncs the copied index

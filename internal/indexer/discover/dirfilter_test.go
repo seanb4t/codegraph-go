@@ -242,3 +242,20 @@ func TestDirFilterNameRuleWinsInAWorkTree(t *testing.T) {
 		}
 	}
 }
+
+// TestDirFilterSkipFile checks the rule by which the walk, the watcher and
+// the stale check of status leave out a file by its name.
+func TestDirFilterSkipFile(t *testing.T) {
+	root := t.TempDir()
+	f, err := NewDirFilter(root)
+	if err != nil {
+		t.Fatalf("NewDirFilter: %v", err)
+	}
+	for name, want := range map[string]bool{
+		"a.go": false, "a_linux.go": false, "_draft.go": true, ".gen.go": true, "sub/_draft.go": true, "_draft.py": false,
+	} {
+		if got := f.SkipFile(filepath.Join(root, name)); got != want {
+			t.Errorf("SkipFile(%s) = %v, want %v", name, got, want)
+		}
+	}
+}
