@@ -1,3 +1,0 @@
-kind: Fixes
-body: A sync after the file of a type goes away no longer leaves edges to that type in the index (#631).
-time: 2026-12-29T11:44:59.939679-05:00
