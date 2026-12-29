@@ -29,12 +29,12 @@
 
 ## 5. Documents and integration
 
-- [ ] 5.1 Add the rule and the limits of the section `Not covered` of the design to the Go entry of `internal/indexer/capability/matrix.go` and to its mirror `docs/LANGUAGE-CAPABILITY-MATRIX.md`. Verify with `mise exec -- go test -count=1 -run TestMatrix ./internal/indexer/capability/`. Verify by a read of `docs/LANGUAGE-CAPABILITY-MATRIX.md`: a reader learns which copy a Go reference reaches, and each limit. Covers: none
-- [ ] 5.2 Run the golden suite. Change `testdata/semantic/development/go/source-boundaries/case.json` for its tagged file, with the declarations read from the source and not from the output. Read each other difference: only the files with a constraint of a fixture appear. Verify with `mise exec -- task test:golden`. Covers: none
-- [ ] 5.3 Run `mise exec -- task corpora:measure` over the fetched corpora, and read the difference. Only the counts of corpora with Go files under a constraint change, and none goes down. Verify with `mise exec -- task corpora:drift`. Covers: none
-- [ ] 5.4 Run `mise exec -- task indexer:revision` after the last edit of an indexer source, and commit the record. Verify with `mise exec -- task indexer:revision:drift`. Covers: none
+- [x] 5.1 Add the rule and the limits of the section `Not covered` of the design to the Go entry of `internal/indexer/capability/matrix.go` and to its mirror `docs/LANGUAGE-CAPABILITY-MATRIX.md`. Verify with `mise exec -- go test -count=1 -run TestMatrix ./internal/indexer/capability/`. Verify by a read of `docs/LANGUAGE-CAPABILITY-MATRIX.md`: a reader learns which copy a Go reference reaches, and each limit. Covers: none
+- [x] 5.2 Run the golden suite. Change `testdata/semantic/development/go/source-boundaries/case.json` for its tagged file, with the declarations read from the source and not from the output. Read each other difference: only the files with a constraint of a fixture appear. Verify with `mise exec -- task test:golden`. Covers: none
+- [x] 5.3 Run `mise exec -- task corpora:measure` over the fetched corpora, and read the difference. Only the counts of corpora with Go files under a constraint change, and none goes down. Verify with `mise exec -- task corpora:drift`. Covers: none
+- [x] 5.4 Run `mise exec -- task indexer:revision` after the last edit of an indexer source, and commit the record. Verify with `mise exec -- task indexer:revision:drift`. Covers: none
 - [ ] 5.5 Run the whole suite and the linters. Verify with `mise exec -- task test lint`. Covers: none
-- [ ] 5.6 Add the changelog fragment: `task changie -- new --interactive=false -k Features -b "Go files behind build tags and files for other systems are now in the index, a call reaches the copy that its own build has, and affected and node show the build constraint of a file."` Verify with `git status --short .changes/unreleased`. Covers: none
+- [x] 5.6 Add the changelog fragment: `task changie -- new --interactive=false -k Features -b "Go files behind build tags and files for other systems are now in the index, a call reaches the copy that its own build has, and affected and node show the build constraint of a file."` Verify with `git status --short .changes/unreleased`. Covers: none
 
 ## Workflow follow-up
 
