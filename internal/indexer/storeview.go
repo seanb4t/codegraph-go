@@ -19,6 +19,11 @@ type storeView struct {
 	// one.
 	synthesized map[resolve.EdgeTriple]string
 
+	// setPaths maps the id of each stored overload set to its path, which is
+	// "" for a set whose members span files. It holds the sets of the files
+	// in exclude too.
+	setPaths map[string]string
+
 	// outsideMembers are the stored contains edges from a type in a file
 	// that the sync reparses to a member in a file that it does not: a Go
 	// method outside the file of its type. The type is not in the Builder
@@ -59,7 +64,7 @@ func (v *storeView) addOutsideMembers(b *symbols.Builder) {
 // declaration and an overload set stay out, and collisions route
 // through the same symbols.Pick tie-break (WR-01).
 func loadStoreView(r graphstore.Reader, discovered map[string]discover.DiscoveredFile, exclude map[string]bool, shared map[string]bool, b *symbols.Builder) (*storeView, error) {
-	v := &storeView{synthesized: make(map[resolve.EdgeTriple]string)}
+	v := &storeView{synthesized: make(map[resolve.EdgeTriple]string), setPaths: make(map[string]string)}
 
 	declared := make(map[string]string)
 	fit, err := r.IterateFiles()
@@ -92,6 +97,9 @@ func loadStoreView(r graphstore.Reader, discovered map[string]discover.Discovere
 	for nit.Next() {
 		n := nit.Node()
 		fileOf[n.Id] = n.FilePath
+		if n.Kind == goextract.KindOverloadSet {
+			v.setPaths[n.Id] = n.FilePath
+		}
 		if exclude[n.FilePath] || n.Kind == resolve.KindPackage {
 			continue
 		}

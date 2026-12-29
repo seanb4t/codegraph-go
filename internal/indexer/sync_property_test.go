@@ -127,7 +127,16 @@ type propReceiver struct {
 	Roots bool
 	// Var declares the variable shared of the package.
 	Var bool
+	// Multi declares the type Multi, and Over the parameter types of its
+	// methods M in each of two other files. The methods are overloads, or
+	// copies of one signature, in one file or in both.
+	Multi bool
+	Over  [2][]string
 }
+
+// propOverTypes are the parameter types that an entry of
+// propReceiver.Over draws from.
+var propOverTypes = []string{"int", "string", "bool"}
 
 // propRecvDir is the directory of the receiver part. propRecvCallers are
 // its functions that call through a field of Holder.
@@ -157,6 +166,19 @@ func (r propReceiver) sources() map[string]string {
 		propRecvDir + "use_promoted.go": pkg + "func usePromoted(h *Holder) { h.deep.Inc() }\n",
 		propRecvDir + "use_root.go":     pkg + "func useRoot(h *Holder) { h.set.Deep() }\n",
 		propRecvDir + "use_var.go":      pkg + "func useVar() { shared.Inc() }\n",
+	}
+	if r.Multi {
+		out[propRecvDir+"multi.go"] = pkg + "type Multi struct{}\n"
+	}
+	for i, params := range r.Over {
+		if len(params) == 0 {
+			continue
+		}
+		src := pkg
+		for _, p := range params {
+			src += "func (Multi) M(a " + p + ") {}\n"
+		}
+		out[fmt.Sprintf("%sover%d.go", propRecvDir, i)] = src
 	}
 	if r.Var {
 		out[propRecvDir+"vars.go"] = pkg + "var shared *Set\n"
@@ -599,6 +621,21 @@ var propRecvOps = []func(t *rapid.T, m *propModel) string{
 		m.recv.Var = !m.recv.Var
 		return fmt.Sprintf("set the variable shared to %v", m.recv.Var)
 	},
+	func(t *rapid.T, m *propModel) string { // add or remove the type with the overloads
+		m.recv.Multi = !m.recv.Multi
+		return fmt.Sprintf("set the type Multi to %v", m.recv.Multi)
+	},
+	func(t *rapid.T, m *propModel) string { // add or remove an overload in one of two files
+		i := rapid.IntRange(0, len(m.recv.Over)-1).Draw(t, "overFile")
+		p := rapid.SampledFrom(propOverTypes).Draw(t, "overType")
+		over := &m.recv.Over[i]
+		if j := slices.Index(*over, p); j >= 0 {
+			*over = slices.Concat((*over)[:j], (*over)[j+1:])
+			return fmt.Sprintf("remove M(%s) from over%d.go", p, i)
+		}
+		*over = append(slices.Clone(*over), p)
+		return fmt.Sprintf("add M(%s) to over%d.go", p, i)
+	},
 }
 
 // propRustOps are the operations on the Rust files of the model.
@@ -765,7 +802,12 @@ func newPropRun(t *rapid.T, base string) (dir, root string, m *propModel) {
 			"a.go": {{Name: "alpha"}},
 			"x.ts": {{Name: "alpha"}},
 		},
-		recv: propReceiver{Field: "Set", Embeds: true, Roots: true, Var: true},
+		recv: propReceiver{
+			Field: "Set", Embeds: true, Roots: true, Var: true,
+			// One file holds both overloads, so one edit of the other file
+			// gives the set another path, or dissolves it.
+			Multi: true, Over: [2][]string{{"int", "string"}, nil},
+		},
 		rust: map[string][]string{
 			"src/lib.rs": {"use crate::a::alpha;", "use crate::a::Line;", "fn bare() { alpha(); }", "fn typed() { Line::run(); }"},
 			"src/a.rs":   {"pub fn alpha() {}", "pub struct Line;", "impl Line { pub fn run(&self) {} }"},

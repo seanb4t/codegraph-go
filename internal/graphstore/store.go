@@ -280,6 +280,15 @@ type Writer interface {
 	// DeleteFileSubgraph does not cover.
 	DeleteFileIndexEdge(ownerPath, source, kind, target string) error
 
+	// DeleteFileIndexNode stages a point-delete of ownerPath's own x/
+	// file-index entry for the node id, without touching the node's own n/
+	// record. PutNode adds the entry of the path that a node has now and
+	// leaves the entry of an earlier path. So a caller that changes the
+	// path of a stored node, or deletes the node, without a
+	// DeleteFileSubgraph of that earlier path must call this. An overload
+	// set is such a node: its path follows its members.
+	DeleteFileIndexNode(ownerPath, id string) error
+
 	// DeleteFileSubgraph stages a range-delete over path's own file
 	// record AND every x/<path>/... file-index entry it owns (D-03,
 	// extended by Phase 4 D-02) — the mechanism Phase 4's rename/delete

@@ -76,6 +76,13 @@ func (w *pebbleWriter) DeleteFileIndexEdge(ownerPath, source, kind, target strin
 	return w.batch.Delete(fileIndexEdgeKey(ownerPath, source, kind, target), nil)
 }
 
+// DeleteFileIndexNode stages a point-delete of ownerPath's own x/
+// file-index entry for the node id. It does not touch the node's own n/
+// record.
+func (w *pebbleWriter) DeleteFileIndexNode(ownerPath, id string) error {
+	return w.batch.Delete(fileIndexNodeKey(ownerPath, id), nil)
+}
+
 func (w *pebbleWriter) PutFile(f *schema.File) error {
 	data, err := recordio.Marshal(f)
 	if err != nil {
