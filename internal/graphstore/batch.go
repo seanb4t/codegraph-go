@@ -17,10 +17,10 @@ type pebbleWriter struct {
 	batch *pebble.Batch
 }
 
-// PutNode stages n's own n/ record, plus — when n has a FilePath (i.e. it
-// is not the kindPackage pseudo-node, which has no owning file) — its
+// PutNode stages n's own n/ record, plus — when n has a FilePath — its
 // x/<FilePath>/... file-index entry (Phase 4 D-02), so the owning file's
-// nodes are enumerable via IterateFileIndex.
+// nodes are enumerable via IterateFileIndex. It leaves the entry of an
+// earlier FilePath; DeleteFileIndexNode removes that one.
 func (w *pebbleWriter) PutNode(n *schema.Node) error {
 	data, err := recordio.Marshal(n)
 	if err != nil {
@@ -74,6 +74,13 @@ func (w *pebbleWriter) DeleteEdge(source, kind, target string) error {
 // DeleteFileSubgraph prune (Sync's pruneOwnedEdgesOnly).
 func (w *pebbleWriter) DeleteFileIndexEdge(ownerPath, source, kind, target string) error {
 	return w.batch.Delete(fileIndexEdgeKey(ownerPath, source, kind, target), nil)
+}
+
+// DeleteFileIndexNode stages a point-delete of ownerPath's own x/
+// file-index entry for the node id. It does not touch the node's own n/
+// record.
+func (w *pebbleWriter) DeleteFileIndexNode(ownerPath, id string) error {
+	return w.batch.Delete(fileIndexNodeKey(ownerPath, id), nil)
 }
 
 func (w *pebbleWriter) PutFile(f *schema.File) error {

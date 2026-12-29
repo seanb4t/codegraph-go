@@ -164,10 +164,11 @@ var (
 )
 
 // propReceiver is the part of the model whose declarations type the
-// receiver of a call from another file. It is one Go package. Each caller
-// has a file of its own, and no declaration shares a file with a caller,
-// so an edit of a declaration leaves the file of each caller as it is. No
-// operation on the files of the model reaches these files.
+// receiver of a call from another file, with the type Multi, which no
+// caller names. It is one Go package. Each caller has a file of its own,
+// and no declaration shares a file with a caller, so an edit of a
+// declaration leaves the file of each caller as it is. No operation on the
+// files of the model reaches these files.
 type propReceiver struct {
 	// Field is the type of the field set of Holder, Set or Other, or ""
 	// for no field.
@@ -178,7 +179,16 @@ type propReceiver struct {
 	Roots bool
 	// Var declares the variable shared of the package.
 	Var bool
+	// Multi declares the type Multi, and Over the parameter types of its
+	// methods M in each of two other files. One file holds each parameter
+	// type at most once, so a copy of a signature is in the other file.
+	Multi bool
+	Over  [2][]string
 }
+
+// propOverTypes are the parameter types that an entry of
+// propReceiver.Over draws from.
+var propOverTypes = []string{"int", "string", "bool"}
 
 // propRecvDir is the directory of the receiver part. propRecvCallers are
 // its functions that call through a field of Holder.
@@ -208,6 +218,19 @@ func (r propReceiver) sources() map[string]string {
 		propRecvDir + "use_promoted.go": pkg + "func usePromoted(h *Holder) { h.deep.Inc() }\n",
 		propRecvDir + "use_root.go":     pkg + "func useRoot(h *Holder) { h.set.Deep() }\n",
 		propRecvDir + "use_var.go":      pkg + "func useVar() { shared.Inc() }\n",
+	}
+	if r.Multi {
+		out[propRecvDir+"multi.go"] = pkg + "type Multi struct{}\n"
+	}
+	for i, params := range r.Over {
+		if len(params) == 0 {
+			continue
+		}
+		src := pkg
+		for _, p := range params {
+			src += "func (Multi) M(a " + p + ") {}\n"
+		}
+		out[fmt.Sprintf("%sover%d.go", propRecvDir, i)] = src
 	}
 	if r.Var {
 		out[propRecvDir+"vars.go"] = pkg + "var shared *Set\n"
@@ -674,6 +697,25 @@ var propRecvOps = []func(t *rapid.T, m *propModel) string{
 	},
 }
 
+// propOverloadOps are the operations on the type Multi and its overloads.
+var propOverloadOps = []func(t *rapid.T, m *propModel) string{
+	func(t *rapid.T, m *propModel) string { // add or remove the type of the overloads, whose methods stay
+		m.recv.Multi = !m.recv.Multi
+		return fmt.Sprintf("set the type Multi to %v", m.recv.Multi)
+	},
+	func(t *rapid.T, m *propModel) string { // add or remove an overload in one of two files
+		i := rapid.IntRange(0, len(m.recv.Over)-1).Draw(t, "overFile")
+		p := rapid.SampledFrom(propOverTypes).Draw(t, "overType")
+		over := &m.recv.Over[i]
+		if j := slices.Index(*over, p); j >= 0 {
+			*over = slices.Concat((*over)[:j], (*over)[j+1:])
+			return fmt.Sprintf("remove M(%s) from over%d.go", p, i)
+		}
+		*over = append(slices.Clone(*over), p)
+		return fmt.Sprintf("add M(%s) to over%d.go", p, i)
+	},
+}
+
 // propRustOps are the operations on the Rust files of the model.
 var propRustOps = []func(t *rapid.T, m *propModel) string{
 	func(t *rapid.T, m *propModel) string { // add a declaration, and the file when there is none
@@ -871,7 +913,12 @@ func newPropRun(t *rapid.T, base string) (dir, root string, m *propModel) {
 			"a.go": {{Name: "alpha"}},
 			"x.ts": {{Name: "alpha"}},
 		},
-		recv:       propReceiver{Field: "Set", Embeds: true, Roots: true, Var: true},
+		recv: propReceiver{
+			Field: "Set", Embeds: true, Roots: true, Var: true,
+			// One file holds both copies of the method, so one edit of the
+			// other file gives the type a third one.
+			Multi: true, Over: [2][]string{{"int", "string"}, nil},
+		},
 		builds:     propBuilds{Gone: map[string]bool{}},
 		constraint: map[string]string{propBuildsDir + "one.go": "cgo", propBuildsDir + "two.go": "!cgo"},
 		system:     map[string]string{},
@@ -1004,14 +1051,14 @@ func TestSyncEqualsFreshIndex(t *testing.T) {
 		}
 		checkStore(t, storeDir, len(m.files))
 
-		ops := slices.Concat(propOps, propRecvOps, propRustOps, propBuildOps)
-		firstRecvOp := len(propOps)
+		ops := slices.Concat(propOps, propOverloadOps, propRecvOps, propRustOps, propBuildOps)
+		firstRecvOp := len(propOps) + len(propOverloadOps)
 		firstRustOp := firstRecvOp + len(propRecvOps)
 		firstBuildOp := firstRustOp + len(propRustOps)
 		firstOp, lastOp := 0, len(ops)-1
 		switch rapid.SampledFrom([]string{"all", "receiver", "rust", "builds"}).Draw(t, "edits") {
 		case "receiver":
-			firstOp, lastOp = firstRecvOp, firstRustOp-1
+			firstOp, lastOp = len(propOps), firstRustOp-1
 		case "rust":
 			firstOp, lastOp = firstRustOp, firstBuildOp-1
 		case "builds":

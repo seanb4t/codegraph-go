@@ -1,6 +1,8 @@
 package graphstore
 
 import (
+	"errors"
+	"slices"
 	"testing"
 
 	"github.com/seanb4t/codegraph-go/internal/schema"
@@ -197,6 +199,66 @@ func TestFileIndexDeleteFileSubgraphPrunesXNamespace(t *testing.T) {
 	gotBak := collectFileIndex(t, itBak)
 	if len(gotBak) != 1 || !gotBak[0].isNode || gotBak[0].nodeID != nodeBar.Id {
 		t.Fatalf("pkg/foo.go.bak file-index entries = %+v, want exactly [node %s]", gotBak, nodeBar.Id)
+	}
+}
+
+// TestDeleteFileIndexNodeLeavesTheNode stores a node again with no path.
+// PutNode leaves the entry of the earlier path, and DeleteFileIndexNode
+// removes that entry only: the node and the entry of a sibling stay.
+func TestDeleteFileIndexNodeLeavesTheNode(t *testing.T) {
+	store, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer store.Close()
+	write := func(stage func(w Writer) error) {
+		t.Helper()
+		w, err := store.NewWriter()
+		if err != nil {
+			t.Fatalf("NewWriter: %v", err)
+		}
+		if err := stage(w); err != nil {
+			t.Fatalf("stage: %v", err)
+		}
+		if err := w.Commit(); err != nil {
+			t.Fatalf("Commit: %v", err)
+		}
+	}
+	indexed := func() []string {
+		t.Helper()
+		snap, err := store.Snapshot()
+		if err != nil {
+			t.Fatalf("Snapshot: %v", err)
+		}
+		defer snap.Close()
+		if _, err := snap.GetNode("set"); err != nil {
+			t.Fatalf("GetNode(set): %v", err)
+		}
+		it, err := snap.IterateFileIndex("a.go")
+		if err != nil {
+			t.Fatalf("IterateFileIndex: %v", err)
+		}
+		defer it.Close()
+		var ids []string
+		for it.Next() {
+			ids = append(ids, it.Entry().NodeID)
+		}
+		if err := it.Err(); err != nil {
+			t.Fatalf("file index: %v", err)
+		}
+		return ids
+	}
+
+	write(func(w Writer) error {
+		return errors.Join(w.PutNode(&schema.Node{Id: "member", FilePath: "a.go"}), w.PutNode(&schema.Node{Id: "set", FilePath: "a.go"}))
+	})
+	write(func(w Writer) error { return w.PutNode(&schema.Node{Id: "set"}) })
+	if got := indexed(); !slices.Contains(got, "set") {
+		t.Fatalf("the index of a.go = %v after the set lost its path, want the earlier entry", got)
+	}
+	write(func(w Writer) error { return w.DeleteFileIndexNode("a.go", "set") })
+	if got := indexed(); !slices.Equal(got, []string{"member"}) {
+		t.Fatalf("the index of a.go = %v after DeleteFileIndexNode, want only member", got)
 	}
 }
 

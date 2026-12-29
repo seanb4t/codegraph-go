@@ -317,11 +317,10 @@ func TestSyncPartialTypeMatchesIndex(t *testing.T) {
 
 // TestSyncCountsAnOverloadSetOnceWhenItsFileGoes pins the node count of a
 // sync that removes an overload set which changed from one file to
-// several. The set is stored first with the path of its one file, so that
-// file's index names it. A later sync stores it with no path, and the
-// entry in the file index stays. When the file goes, the prune of the file
-// and the removal of sets that no file declares both reach the set. The
-// sync must count the node once.
+// several. The set is stored first with the path of its one file, and a
+// later sync stores it with no path. When the file goes, the prune of the
+// file does not reach the set, and the sync must still remove the node and
+// count it once.
 func TestSyncCountsAnOverloadSetOnceWhenItsFileGoes(t *testing.T) {
 	part := func(iface string, methods ...string) string {
 		var b strings.Builder

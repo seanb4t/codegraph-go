@@ -734,20 +734,30 @@ func syncIncremental(repoRoot, storeDir string, opts Options, start time.Time) (
 		nodeFilePath[n.Id] = n.FilePath
 	}
 
-	// An overload set whose members span files has no file of its own,
-	// so no prune reaches it. A stored set that this resolve does not
-	// declare is deleted here (design D14).
-	for _, id := range view.StoredSetIDs() {
-		if _, live := nodeFilePath[id]; live {
-			continue
-		}
-		// A set that was stored with a file path keeps its entry in that
-		// file's index after a later sync stores it with no path. The
-		// prune of that file then deleted and counted it already.
+	// The path of an overload set follows its members: it is their file, or
+	// "" when they span files. So an edit of one file can move or dissolve a
+	// set that the index of another file names, and no prune reaches that
+	// entry when the other file did not change (design D14). The sync
+	// removes here the entry of each path that a stored set leaves, and each
+	// stored set that this resolve does not declare.
+	for _, id := range slices.Sorted(maps.Keys(stored.setPaths)) {
+		// The prune of the file of the set deleted and counted it already,
+		// with the whole index of that file.
 		if _, pruned := goneIDs[id]; pruned {
 			continue
 		}
-		if n := view.Node(id); n != nil && n.FilePath == "" {
+		oldPath := stored.setPaths[id]
+		newPath, live := nodeFilePath[id]
+		if live && newPath == oldPath {
+			continue
+		}
+		if oldPath != "" {
+			if err := w.DeleteFileIndexNode(oldPath, id); err != nil {
+				w.Close()
+				return Stats{}, err
+			}
+		}
+		if !live {
 			if err := w.DeleteNode(id); err != nil {
 				w.Close()
 				return Stats{}, err
@@ -835,6 +845,17 @@ func syncIncremental(repoRoot, storeDir string, opts Options, start time.Time) (
 			continue
 		}
 		if err := deleteOwnedEdge(w, stored.synthesized[k], k); err != nil {
+			w.Close()
+			return Stats{}, err
+		}
+		edgesRemoved++
+	}
+
+	// A type has a contains edge to each member that no overload set holds.
+	// When an edit of one file adds an overload, the set takes the place of
+	// the edges to the members in the unchanged files too.
+	for _, e := range replacedMemberEdges(view.StoredEdges(), edges) {
+		if err := deleteOwnedEdge(w, g.OwnerPath(e), resolve.EdgeTriple{Source: e.Source, Kind: e.Kind, Target: e.Target}); err != nil {
 			w.Close()
 			return Stats{}, err
 		}
@@ -1320,6 +1341,34 @@ func deleteOwnedEdge(w graphstore.Writer, owner string, k resolve.EdgeTriple) er
 	return w.DeleteFileIndexEdge(owner, k.Source, k.Kind, k.Target)
 }
 
+// replacedMemberEdges returns the contains edges of stored that go from the
+// owner of an overload set to a member of the set. edges are the edges of
+// the resolve, which hold the edges of every set. The owner contains such a
+// member through its set only.
+func replacedMemberEdges(stored, edges []*schema.Edge) []*schema.Edge {
+	ownerOf := make(map[string]string)
+	setOf := make(map[string]string)
+	for _, e := range edges {
+		switch {
+		case e.Kind != goextract.RefKindContains || !isSynthesizedEdge(e):
+		case nodeid.KindOf(e.Target) == goextract.KindOverloadSet:
+			ownerOf[e.Target] = e.Source
+		default:
+			setOf[e.Target] = e.Source
+		}
+	}
+	var out []*schema.Edge
+	for _, e := range stored {
+		if e.Kind != goextract.RefKindContains {
+			continue
+		}
+		if set, ok := setOf[e.Target]; ok && ownerOf[set] == e.Source {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
 // sortedTriples returns m's keys sorted by (source, kind, target).
 func sortedTriples(m map[resolve.EdgeTriple]string) []resolve.EdgeTriple {
 	keys := make([]resolve.EdgeTriple, 0, len(m))
@@ -1353,8 +1402,8 @@ const anyRustModule = "\x00rust"
 // goneRustNames adds to names each function and type of a Rust file that
 // this sync removes: the ids of gone that results do not declare again. A
 // name that two glob imports gave has one declaration after that, and the
-// file that waits on the name has no edge to the one that went away. The
-// index of a file can name a node that r0 does not hold.
+// file that waits on the name has no edge to the one that went away. An id
+// that r0 does not hold has no name to add.
 func goneRustNames(r0 graphstore.Reader, gone map[string]struct{}, results []goextract.FileResult, names map[unresolvedKey]struct{}) error {
 	kept := make(map[string]bool)
 	for _, r := range results {

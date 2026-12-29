@@ -2,6 +2,7 @@ package indexer
 
 import (
 	"errors"
+	"fmt"
 	"maps"
 	"strings"
 
@@ -353,7 +354,7 @@ func storedOwnerFacts(idx *storeIndex, path string) (ownerFacts, error) {
 	for _, id := range ids {
 		n, err := r0.GetNode(id)
 		if err != nil {
-			return f, err
+			return f, fmt.Errorf("read node %s of the file index of %s: %w", id, path, err)
 		}
 		f.add(n)
 		if !symbols.IsTypeKind(n.Kind) || !resolve.TracksOwners(n.Language) {

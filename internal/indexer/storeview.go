@@ -10,14 +10,20 @@ import (
 	"github.com/seanb4t/codegraph-go/internal/schema"
 )
 
-// storeView is what a sync's resolution needs from the files it does not
-// reparse, beyond the declarations loadStoreView adds to the Builder.
+// storeView is what a sync needs from the store beyond the declarations
+// loadStoreView adds to the Builder. Except for setPaths, it covers only
+// the files that the sync does not reparse.
 type storeView struct {
 	// synthesized maps each structural implements, override or overload
 	// set edge an unchanged file owns to that file. The sync synthesizes
 	// these again over the whole graph and keeps, adds or deletes each
 	// one.
 	synthesized map[resolve.EdgeTriple]string
+
+	// setPaths maps the id of each stored overload set to its path, which is
+	// "" for a set whose members span files. It holds the sets of the files
+	// in exclude too.
+	setPaths map[string]string
 
 	// outsideMembers are the stored contains edges from a type in a file
 	// that the sync reparses to a member in a file that it does not: a Go
@@ -41,7 +47,8 @@ func (v *storeView) addOutsideMembers(b *symbols.Builder) {
 
 // loadStoreView reads r's files, nodes and edges once each, skipping what
 // files in exclude own: the files the sync reparses or deleted, whose
-// symbols the batch supersedes or removes. It also skips each node in
+// symbols the batch supersedes or removes. Only setPaths takes the overload
+// sets of these files too. It also skips each node in
 // shared, the shared ids of the cycle, and their edges without an owner
 // file: every file that emits one of them is in the reparse. It adds what the other files
 // declare to b, so that kind checks and implements, override and
@@ -59,7 +66,7 @@ func (v *storeView) addOutsideMembers(b *symbols.Builder) {
 // declaration and an overload set stay out, and collisions route
 // through the same symbols.Pick tie-break (WR-01).
 func loadStoreView(r graphstore.Reader, discovered map[string]discover.DiscoveredFile, exclude map[string]bool, shared map[string]bool, b *symbols.Builder) (*storeView, error) {
-	v := &storeView{synthesized: make(map[resolve.EdgeTriple]string)}
+	v := &storeView{synthesized: make(map[resolve.EdgeTriple]string), setPaths: make(map[string]string)}
 
 	declared := make(map[string]string)
 	fit, err := r.IterateFiles()
@@ -96,6 +103,9 @@ func loadStoreView(r graphstore.Reader, discovered map[string]discover.Discovere
 	for nit.Next() {
 		n := nit.Node()
 		fileOf[n.Id] = n.FilePath
+		if n.Kind == goextract.KindOverloadSet {
+			v.setPaths[n.Id] = n.FilePath
+		}
 		if exclude[n.FilePath] || n.Kind == resolve.KindPackage {
 			continue
 		}
@@ -225,8 +235,9 @@ func recordSetEdge(b *symbols.Builder, sets map[string]symbols.StoredSet, e *sch
 	}
 }
 
-// isSynthesizedEdge reports whether e comes from structural implements or
-// override synthesis, not from resolving a reference in its owner's file.
+// isSynthesizedEdge reports whether e comes from structural implements,
+// override or overload set synthesis, not from resolving a reference in its
+// owner's file.
 func isSynthesizedEdge(e *schema.Edge) bool {
 	switch e.Kind {
 	case goextract.EdgeKindOverrides:
