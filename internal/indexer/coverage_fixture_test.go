@@ -2,7 +2,6 @@ package indexer
 
 import (
 	"errors"
-	"go/build"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -17,7 +16,7 @@ import (
 
 // coverageFixtureRoot is the committed Phase 10 D-13 fixture: one file of
 // every kind — vendor/x.go (DIR_VENDOR), .hidden/y.go (DIR_DOTPREFIX),
-// notes.md (UNSUPPORTED_EXTENSION), tagged.go (BUILD_TAG). The oversize
+// notes.md (UNSUPPORTED_EXTENSION), _tagged.go (IGNORED_NAME). The oversize
 // SIZE_LIMIT file and the dangling-symlink extraction-failure file are
 // generated at test time (never committed — D-13's own prohibition).
 const coverageFixtureRoot = "testdata/coverage"
@@ -59,8 +58,7 @@ func writeDanglingSymlink(t *testing.T, dir, name string) {
 // BEFORE the committed coverage fixture depends on the dangling-symlink
 // technique for its extraction-failure file. A dangling symlink with a
 // non-Go extension (.py) is discovered normally (d.Info() is lstat-based,
-// so DiscoverAll never follows the link at walk time, and Go's build-tag
-// MatchFile is only consulted for the "go" language) but fails at
+// so DiscoverAll never follows the link at walk time) but fails at
 // Extract's os.ReadFile step.
 //
 // This probe PASSED on its first run (verified 2026-09-13, darwin/arm64) —
@@ -194,12 +192,12 @@ func TestCoverageFixtureCountsAndReasons(t *testing.T) {
 
 	wantSizeDetail := strconv.FormatInt(hugeSize, 10) + " bytes > " + strconv.Itoa(parser.MaxSourceBytes)
 	wantByPath := map[string]excludedRow{
-		".hidden":   {path: ".hidden", reason: schema.ExclusionReason_EXCLUSION_REASON_DIR_DOTPREFIX, detail: ".hidden"},
-		"go.mod":    {path: "go.mod", reason: schema.ExclusionReason_EXCLUSION_REASON_UNSUPPORTED_EXTENSION, detail: ".mod"},
-		"huge.go":   {path: "huge.go", reason: schema.ExclusionReason_EXCLUSION_REASON_SIZE_LIMIT, detail: wantSizeDetail},
-		"notes.md":  {path: "notes.md", reason: schema.ExclusionReason_EXCLUSION_REASON_UNSUPPORTED_EXTENSION, detail: ".md"},
-		"tagged.go": {path: "tagged.go", reason: schema.ExclusionReason_EXCLUSION_REASON_BUILD_TAG, detail: build.Default.GOOS + "/" + build.Default.GOARCH},
-		"vendor":    {path: "vendor", reason: schema.ExclusionReason_EXCLUSION_REASON_DIR_VENDOR, detail: "vendor"},
+		".hidden":    {path: ".hidden", reason: schema.ExclusionReason_EXCLUSION_REASON_DIR_DOTPREFIX, detail: ".hidden"},
+		"go.mod":     {path: "go.mod", reason: schema.ExclusionReason_EXCLUSION_REASON_UNSUPPORTED_EXTENSION, detail: ".mod"},
+		"huge.go":    {path: "huge.go", reason: schema.ExclusionReason_EXCLUSION_REASON_SIZE_LIMIT, detail: wantSizeDetail},
+		"notes.md":   {path: "notes.md", reason: schema.ExclusionReason_EXCLUSION_REASON_UNSUPPORTED_EXTENSION, detail: ".md"},
+		"_tagged.go": {path: "_tagged.go", reason: schema.ExclusionReason_EXCLUSION_REASON_IGNORED_NAME, detail: "_tagged.go"},
+		"vendor":     {path: "vendor", reason: schema.ExclusionReason_EXCLUSION_REASON_DIR_VENDOR, detail: "vendor"},
 	}
 	seen := make(map[string]bool, len(rows))
 	for _, got := range rows {
@@ -290,7 +288,7 @@ func TestCoverageFixtureCountsAndReasons(t *testing.T) {
 
 // TestCoverageReasonsSurviveDiskMutationWithoutReindex is D-14a / HLT-05
 // criterion 2: after indexing the fixture, mutate the disk WITHOUT
-// re-indexing (strip tagged.go's build tag, delete notes.md) and assert
+// re-indexing (rename _tagged.go to tagged.go, delete notes.md) and assert
 // the STORED reasons for both paths are unchanged — a query-time re-walk
 // would report neither. This is the behavioural half of D-14's two
 // guards (the structural half, the file-scoped source scan, lives in
@@ -306,13 +304,12 @@ func TestCoverageReasonsSurviveDiskMutationWithoutReindex(t *testing.T) {
 	}
 
 	// mutation: re-derive rows from a walk → RED
-	// Strip tagged.go's build tag and delete notes.md WITHOUT re-indexing
+	// Rename _tagged.go and delete notes.md WITHOUT re-indexing
 	// — if the store re-derived reasons from a fresh walk instead of
 	// reading its own committed records, this mutation would make it
-	// report tagged.go as no longer excluded and notes.md as absent.
-	taggedPath := filepath.Join(dir, "tagged.go")
-	if err := os.WriteFile(taggedPath, []byte("package main\n\nfunc Tagged() {}\n"), 0o644); err != nil {
-		t.Fatalf("rewrite tagged.go: %v", err)
+	// report _tagged.go as absent and notes.md as absent.
+	if err := os.Rename(filepath.Join(dir, "_tagged.go"), filepath.Join(dir, "tagged.go")); err != nil {
+		t.Fatalf("rename _tagged.go: %v", err)
 	}
 	if err := os.Remove(filepath.Join(dir, "notes.md")); err != nil {
 		t.Fatalf("remove notes.md: %v", err)
@@ -345,8 +342,8 @@ func TestCoverageReasonsSurviveDiskMutationWithoutReindex(t *testing.T) {
 	}
 	xit.Close()
 
-	if got := byPath["tagged.go"]; got != schema.ExclusionReason_EXCLUSION_REASON_BUILD_TAG {
-		t.Errorf("stale tagged.go reason = %v, want BUILD_TAG to persist despite the on-disk mutation (D-14a)", got)
+	if got := byPath["_tagged.go"]; got != schema.ExclusionReason_EXCLUSION_REASON_IGNORED_NAME {
+		t.Errorf("stale _tagged.go reason = %v, want IGNORED_NAME to persist despite the on-disk mutation (D-14a)", got)
 	}
 	if got := byPath["notes.md"]; got != schema.ExclusionReason_EXCLUSION_REASON_UNSUPPORTED_EXTENSION {
 		t.Errorf("stale notes.md reason = %v, want UNSUPPORTED_EXTENSION to persist despite deletion (D-14a)", got)
@@ -366,11 +363,11 @@ func TestCoverageReasonsSurviveDiskMutationWithoutReindex(t *testing.T) {
 		}
 	}
 	if !taggedNowDiscovered {
-		t.Error("fresh DiscoverAll: tagged.go not in Files, want it discovered now that its build tag is gone")
+		t.Error("fresh DiscoverAll: tagged.go not in Files, want it discovered under its new name")
 	}
 	for _, x := range fresh.Excluded {
-		if x.GetPath() == "tagged.go" {
-			t.Errorf("fresh DiscoverAll still excludes tagged.go (%v), want it gone from Excluded now", x)
+		if x.GetPath() == "_tagged.go" {
+			t.Errorf("fresh DiscoverAll still excludes _tagged.go (%v), want it gone from Excluded now", x)
 		}
 		if x.GetPath() == "notes.md" {
 			t.Errorf("fresh DiscoverAll still reports notes.md (%v), want it absent (deleted from disk)", x)

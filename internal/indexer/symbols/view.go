@@ -13,28 +13,64 @@ import (
 // View is the read-only declaration universe of one resolution, from
 // Builder.Freeze. It has no method that writes. The slices it returns
 // belong to the View, and callers must not change them.
+//
+// The whole view holds each declaration. In gives the view of one file,
+// whose lookups by name leave out the Go declarations that the build of
+// that file does not have.
 type View struct {
 	d *data
+	// file is the file that the view is of, or "" for the whole view.
+	file string
 }
 
-// CandidatesIn returns every candidate named name in moduleKey, in the
-// order the Builder received them.
+// In returns the view of file.
+func (v View) In(file string) View { return View{d: v.d, file: file} }
+
+// Sees reports whether the build of the file of v has file. A file always
+// sees itself, also when no build satisfies its constraint. The whole view
+// sees each file.
+func (v View) Sees(file string) bool {
+	if v.file == "" || v.file == file {
+		return true
+	}
+	return v.d.builds.Sees(v.d.constraintOf[v.file], v.d.constraintOf[file])
+}
+
+// SeesNode reports whether v sees the file of the node id. It is true for
+// an id that is no node.
+func (v View) SeesNode(id string) bool { return v.Sees(v.d.nodes[id].GetFilePath()) }
+
+// HasCommonBuild reports whether some build has the files of both nodes.
+func (v View) HasCommonBuild(a, b string) bool {
+	return v.d.builds.Common(v.d.constraintOf[v.d.nodes[a].GetFilePath()], v.d.constraintOf[v.d.nodes[b].GetFilePath()])
+}
+
+// narrow returns the items that seen takes. It returns items itself when
+// that is all of them, which is the common case.
+func narrow[T any](items []T, seen func(T) bool) []T {
+	hidden := func(item T) bool { return !seen(item) }
+	if !slices.ContainsFunc(items, hidden) {
+		return items
+	}
+	return slices.DeleteFunc(slices.Clone(items), hidden)
+}
+
+func (v View) seesCandidate(c Candidate) bool { return v.Sees(c.FilePath) }
+
+// CandidatesIn returns every candidate named name in moduleKey that v
+// sees, in the order the Builder received them.
 func (v View) CandidatesIn(moduleKey, name string) []Candidate {
-	return v.d.candidates[moduleKey][name]
+	return narrow(v.d.candidates[moduleKey][name], v.seesCandidate)
 }
 
 // HasModule reports whether moduleKey holds a declaration.
 func (v View) HasModule(moduleKey string) bool { return len(v.d.candidates[moduleKey]) > 0 }
 
 // TypeIn returns the type named name in moduleKey: a struct, interface or
-// type alias, chosen by Pick when there are several.
+// type alias, chosen by Pick when v sees several.
 func (v View) TypeIn(moduleKey, name string) (Candidate, bool) {
-	return v.d.typeIn(moduleKey, name)
-}
-
-func (d *data) typeIn(moduleKey, name string) (Candidate, bool) {
 	var types []Candidate
-	for _, c := range d.candidates[moduleKey][name] {
+	for _, c := range v.CandidatesIn(moduleKey, name) {
 		if IsTypeKind(c.Kind) {
 			types = append(types, c)
 		}
@@ -51,9 +87,10 @@ func (d *data) typeIn(moduleKey, name string) (Candidate, bool) {
 	panic("symbols: Pick chose an id outside its candidates")
 }
 
-// Members returns the candidates named name that ownerID contains.
+// Members returns the candidates named name that ownerID contains and v
+// sees.
 func (v View) Members(ownerID, name string) []Candidate {
-	return v.d.membersByOwner[ownerID][name]
+	return narrow(v.d.membersByOwner[ownerID][name], v.seesCandidate)
 }
 
 // HasMembers reports whether ownerID contains a member.
@@ -91,9 +128,11 @@ func (v View) IsTypeName(name string) bool { return v.d.typeNames[name] }
 // TypesNamed returns the ids of the type nodes named name, in id order.
 func (v View) TypesNamed(name string) []string { return v.d.typesByName[name] }
 
-// GoFieldsNamed returns the ids of the Go field nodes named name, in id
-// order.
-func (v View) GoFieldsNamed(name string) []string { return v.d.goFieldsByName[name] }
+// GoFieldsNamed returns the ids of the Go field nodes named name that v
+// sees, in id order.
+func (v View) GoFieldsNamed(name string) []string {
+	return narrow(v.d.goFieldsByName[name], v.SeesNode)
+}
 
 // CDefinitionsNamed returns the ids of the C and C++ free function
 // definitions named name that are not static, in id order.

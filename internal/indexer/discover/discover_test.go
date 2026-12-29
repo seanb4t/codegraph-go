@@ -4,7 +4,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"runtime"
 	"sort"
 	"strings"
 	"testing"
@@ -31,9 +30,8 @@ const mixedLangFixtureRoot = "../testdata/mixedlangfixture"
 // Descriptors genuinely fall back to path-based identity the same way).
 
 // TestDiscover_Fixture asserts Discover returns the fixture's .go files in a
-// stable, deterministic RelPath-sorted order, with skip_linux.go included
-// or excluded depending on the current build context's GOOS (Pitfall 5:
-// MatchFile is consulted per-file with its own parent directory).
+// stable, deterministic RelPath-sorted order. skip_linux.go is among them
+// on every machine.
 func TestDiscover_Fixture(t *testing.T) {
 	files, modulePath, err := Discover(fixtureRoot)
 	if err != nil {
@@ -43,11 +41,7 @@ func TestDiscover_Fixture(t *testing.T) {
 		t.Fatalf("modulePath = %q, want %q", modulePath, "example.com/gofixture")
 	}
 
-	want := []string{"main.go", "pkga/embed.go", "pkga/pkga.go", "pkgb/pkgb.go"}
-	if runtime.GOOS == "linux" {
-		want = append(want, "skip_linux.go")
-	}
-	sort.Strings(want)
+	want := []string{"main.go", "pkga/embed.go", "pkga/pkga.go", "pkgb/pkgb.go", "skip_linux.go"}
 
 	var got []string
 	for _, f := range files {

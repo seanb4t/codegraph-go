@@ -3,13 +3,13 @@ CodeGraph Status
 Project: <FIXTURE>
 
 Index Statistics:
-  Files:     4
-  Nodes:     23
+  Files:     5
+  Nodes:     24
   Edges:     28
   DB Size:   <SIZE> MB
   Backend:   pebble
 Nodes by Kind:
-  file            4
+  file            5
   function        4
   field           3
   struct          3
@@ -28,6 +28,6 @@ Edges by Kind:
   extends         1
   instantiates    1
 Files by Language:
-  go              4
+  go              5
 
 Index is up to date.

@@ -65,6 +65,7 @@ func includeEdge(view symbols.View, r goextract.FileResult, ref goextract.Unreso
 // on r and view, it changes neither, and it starts no goroutine. So
 // several goroutines can call it at once over one view.
 func Types(view symbols.View, modulePath string, r goextract.FileResult) TypeOutput {
+	view = view.In(r.RelPath)
 	rs := newResolver(view, symbols.Hierarchy{})
 	var out TypeOutput
 	r, waiting := bindGlobs(view, r)
@@ -278,6 +279,7 @@ func Types(view symbols.View, modulePath string, r goextract.FileResult) TypeOut
 			SizeBytes:       r.SizeBytes,
 			UnresolvedNames: waiting,
 			SyntaxErrors:    r.SyntaxErrors,
+			BuildConstraint: r.BuildConstraint,
 		}
 		if r.ModuleKeyDeclared {
 			out.file.DeclaredModuleKey = r.ImportPath

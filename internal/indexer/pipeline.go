@@ -1,11 +1,13 @@
 package indexer
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"time"
 
+	"github.com/seanb4t/codegraph-go/internal/indexer/gobuild"
 	"github.com/seanb4t/codegraph-go/internal/indexer/goextract"
 )
 
@@ -31,6 +33,16 @@ type Options struct {
 	// store with a higher revision than this binary. Sync sets it for
 	// the full index that it starts.
 	refuseNewerStore bool
+
+	// platform is the platform of the default build. The zero value means
+	// the platform of the running binary. Only a test sets another one, so
+	// that it does not depend on its machine.
+	platform gobuild.Platform
+}
+
+// defaultPlatform returns the platform of the default build of a run.
+func (o Options) defaultPlatform() gobuild.Platform {
+	return cmp.Or(o.platform, gobuild.Host())
 }
 
 // ErrTooManyChanges is the error Sync returns when more files changed than

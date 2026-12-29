@@ -5,10 +5,12 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	tree_sitter "github.com/tree-sitter/go-tree-sitter"
 
 	"github.com/seanb4t/codegraph-go/internal/indexer/discover"
+	"github.com/seanb4t/codegraph-go/internal/indexer/gobuild"
 	"github.com/seanb4t/codegraph-go/internal/indexer/goextract"
 	"github.com/seanb4t/codegraph-go/internal/indexer/nodeid"
 	"github.com/seanb4t/codegraph-go/internal/indexer/routes"
@@ -23,7 +25,7 @@ import (
 // for that language's Walk over the resulting root node exactly once,
 // converting each resolved routes.Route into a schema.Node/schema.Edge
 // pair.
-func detectRoutesInFile(p parser.Parser, f discover.DiscoveredFile, src []byte, res *goextract.FileResult, globalIndex map[string]string, dets []routes.Detector) ([]*schema.Node, []*schema.Edge, error) {
+func detectRoutesInFile(p parser.Parser, f discover.DiscoveredFile, src []byte, res *goextract.FileResult, handlers *globalHandlers, dets []routes.Detector) ([]*schema.Node, []*schema.Edge, error) {
 	tree, err := p.Parse(src, nil)
 	if err != nil {
 		// A parse failure here mirrors every extractor's own skip
@@ -43,7 +45,7 @@ func detectRoutesInFile(p parser.Parser, f discover.DiscoveredFile, src []byte, 
 		return nil, nil, nil
 	}
 
-	resolver := newFileHandlerIndex(res, globalIndex)
+	resolver := newFileHandlerIndex(res, handlers)
 
 	var nodes []*schema.Node
 	var edges []*schema.Edge
@@ -111,19 +113,21 @@ func routeResultFrom(nodes []*schema.Node, edges []*schema.Edge) goextract.FileR
 
 // fileHandlerIndex implements routes.HandlerResolver against one file's
 // own already-extracted function/method nodes (byLine/byName), falling
-// back to a whole-language global index (built once per detection run by
-// buildGlobalHandlerIndex) for a handler declared in a DIFFERENT file —
+// back to the whole-language index of globalHandlers for a handler
+// declared in a DIFFERENT file —
 // the common case for Django's `path("x", views.some_view)` and any
 // framework whose route-registration file is split from its handler
 // module.
 type fileHandlerIndex struct {
+	res    *goextract.FileResult
 	byLine map[int32]string
 	byName map[string]string
-	global map[string]string
+	global *globalHandlers
 }
 
-func newFileHandlerIndex(res *goextract.FileResult, global map[string]string) *fileHandlerIndex {
+func newFileHandlerIndex(res *goextract.FileResult, global *globalHandlers) *fileHandlerIndex {
 	idx := &fileHandlerIndex{
+		res:    res,
 		byLine: make(map[int32]string),
 		byName: make(map[string]string),
 		global: global,
@@ -144,7 +148,7 @@ func (h *fileHandlerIndex) ResolveByName(name string) (string, bool) {
 	if id, ok := h.byName[name]; ok {
 		return id, true
 	}
-	id, ok := h.global[name]
+	id, ok := h.global.index(h.res.Language, h.res.BuildConstraint)[name]
 	return id, ok
 }
 
@@ -153,17 +157,37 @@ func (h *fileHandlerIndex) ResolveByLine(line int32) (string, bool) {
 	return id, ok
 }
 
+// globalHandlers finds the handlers that other files declare, for the
+// files of one detection run. Several goroutines can use it at once.
+type globalHandlers struct {
+	decls  []symbols.Declarations
+	builds *gobuild.Builds
+	// made maps a language and a build constraint to the function that
+	// gives their index, which runs once.
+	made sync.Map
+}
+
+// index returns the index of buildGlobalHandlerIndex for a file of language
+// with the build constraint from.
+func (g *globalHandlers) index(language, from string) map[string]string {
+	once, _ := g.made.LoadOrStore([2]string{language, from}, sync.OnceValue(func() map[string]string {
+		return buildGlobalHandlerIndex(g.decls, g.builds, language, from)
+	}))
+	return once.(func() map[string]string)()
+}
+
 // buildGlobalHandlerIndex composes a (name -> node id) index over every
-// function/method node this language's own results declare, ANY file —
+// function/method node this language's own results declare, in ANY file that
+// the build of a file with the constraint from has —
 // the cross-file fallback fileHandlerIndex.ResolveByName consults. A
 // same-name collision resolves deterministically (lowest node id wins),
 // mirroring pickSymbol's own WR-01 tie-break — never last-write-wins, so
 // the resolved handler is stable across runs regardless of
 // file-processing order.
-func buildGlobalHandlerIndex(decls []symbols.Declarations, language string) map[string]string {
+func buildGlobalHandlerIndex(decls []symbols.Declarations, builds *gobuild.Builds, language, from string) map[string]string {
 	out := make(map[string]string)
 	for _, d := range decls {
-		if d.Err != nil || d.Language != language {
+		if d.Err != nil || d.Language != language || !builds.Sees(from, d.BuildConstraint) {
 			continue
 		}
 		for _, n := range d.Nodes {

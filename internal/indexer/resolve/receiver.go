@@ -164,7 +164,8 @@ func (rs *resolver) fillMember(r goextract.FileResult, ref goextract.UnresolvedR
 // struct ownerID: a field, or a struct that the value embeds. It follows
 // the embedded structs one depth at a time, and the least deep one
 // decides. At one depth, the fields of the structs come before the
-// structs that they embed. It returns nil and "" when there is none.
+// structs that they embed. It skips a struct that the build of the calling
+// file does not have. It returns nil and "" when there is none.
 func (rs *resolver) goSelector(ownerID, name string) (field *schema.Node, embedded string) {
 	seen := map[string]bool{ownerID: true}
 	for level := []string{ownerID}; len(level) > 0; {
@@ -180,7 +181,7 @@ func (rs *resolver) goSelector(ownerID, name string) (field *schema.Node, embedd
 		var next []string
 		for _, id := range level {
 			for _, sup := range rs.h.Supertypes(id) {
-				if seen[sup] {
+				if seen[sup] || !rs.view.SeesNode(sup) {
 					continue
 				}
 				seen[sup] = true

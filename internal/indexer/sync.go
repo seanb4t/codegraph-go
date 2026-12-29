@@ -694,6 +694,7 @@ func syncIncremental(repoRoot, storeDir string, opts Options, start time.Time) (
 	}
 
 	builder := symbols.NewBuilder()
+	builder.SetPlatform(opts.defaultPlatform())
 	stored, err := loadStoreView(r0, discovered, excludePaths, shared, builder)
 	if err != nil {
 		w.Close()

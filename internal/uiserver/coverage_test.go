@@ -20,19 +20,19 @@ import (
 	"github.com/seanb4t/codegraph-go/internal/uiproto/uiv1/uiv1connect"
 )
 
-// uiserverBuildTagFixture writes a temp repo with go.mod, main.go, and a
-// //go:build ignore file, indexes it via a real indexer.Run, and returns
+// uiserverIgnoredNameFixture writes a temp repo with go.mod, main.go, and a
+// file that the go command ignores, indexes it via a real indexer.Run, and returns
 // its root — the same minimal tracer fixture as
-// internal/query/coverage_test.go's buildTagRepoFixture (reproduced here
+// internal/query/coverage_test.go's ignoredNameFixture (reproduced here
 // rather than imported, since it is unexported test code in another
 // package — server_test.go's copyGofixture/indexGofixture doc comment
 // records the same rationale for its own fixture helpers).
-func uiserverBuildTagFixture(t *testing.T) string {
+func uiserverIgnoredNameFixture(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
 	writeCoverageFixtureFile(t, root, "go.mod", "module example.com/uiservercoverage\n\ngo 1.24\n")
 	writeCoverageFixtureFile(t, root, "main.go", "package main\n\nfunc main() {}\n")
-	writeCoverageFixtureFile(t, root, "tagged.go", "//go:build ignore\n\npackage main\n\nfunc Tagged() {}\n")
+	writeCoverageFixtureFile(t, root, "_tagged.go", "package main\n\nfunc Tagged() {}\n")
 
 	// Phase 10 Plan 2: storeDir is deliberately NOT pre-created —
 	// indexer.Run's own DiscoverAll walk runs BEFORE graphstore.Open
@@ -107,12 +107,12 @@ func TestExclusionReasonEnumsAgree(t *testing.T) {
 	}
 }
 
-// TestGetHealthCarriesCoverageForBuildTagExclusion proves GetHealth
+// TestGetHealthCarriesCoverageForIgnoredNameExclusion proves GetHealth
 // carries the coverage summary (Phase 10 HLT-05/HLT-06) and GetCoverage
 // pages the matching row, both over a real Connect client against a real
 // listener.
-func TestGetHealthCarriesCoverageForBuildTagExclusion(t *testing.T) {
-	dir := uiserverBuildTagFixture(t)
+func TestGetHealthCarriesCoverageForIgnoredNameExclusion(t *testing.T) {
+	dir := uiserverIgnoredNameFixture(t)
 	srv := startedServer(t, dir)
 	client := uiv1connect.NewUIServiceClient(connect.NewClient(connecthttp.NewTransport(http.DefaultClient, srv.URL(), connecthttp.WithReadMaxBytes(0))))
 
@@ -127,8 +127,8 @@ func TestGetHealthCarriesCoverageForBuildTagExclusion(t *testing.T) {
 	if cov.GetIndexed() != 1 {
 		t.Errorf("coverage.indexed = %d, want 1", cov.GetIndexed())
 	}
-	if got := cov.GetExcludedByReason()["EXCLUSION_REASON_BUILD_TAG"]; got != 1 {
-		t.Errorf("coverage.excluded_by_reason[BUILD_TAG] = %d, want 1", got)
+	if got := cov.GetExcludedByReason()["EXCLUSION_REASON_IGNORED_NAME"]; got != 1 {
+		t.Errorf("coverage.excluded_by_reason[IGNORED_NAME] = %d, want 1", got)
 	}
 	if cov.GetDiscovered() != cov.GetIndexed()+cov.GetExtractionFailed()+cov.GetExcluded() {
 		t.Errorf("discovered (%d) != indexed (%d) + extraction_failed (%d) + excluded (%d)", cov.GetDiscovered(), cov.GetIndexed(), cov.GetExtractionFailed(), cov.GetExcluded())
@@ -143,7 +143,7 @@ func TestGetHealthCarriesCoverageForBuildTagExclusion(t *testing.T) {
 	}
 	// Phase 10 Plan 2 also records go.mod itself as an
 	// UNSUPPORTED_EXTENSION exclusion (decision point 2) — this fixture
-	// now yields both records, not just tagged.go's.
+	// now yields both records, not just _tagged.go's.
 	rows := covResp.GetRows()
 	if len(rows) != 2 {
 		t.Fatalf("GetCoverage rows = %+v, want exactly 2", rows)
@@ -152,15 +152,15 @@ func TestGetHealthCarriesCoverageForBuildTagExclusion(t *testing.T) {
 	for _, r := range rows {
 		byPath[r.GetPath()] = r
 	}
-	row, ok := byPath["tagged.go"]
+	row, ok := byPath["_tagged.go"]
 	if !ok {
-		t.Fatalf("GetCoverage rows = %+v, want a tagged.go row", rows)
+		t.Fatalf("GetCoverage rows = %+v, want a _tagged.go row", rows)
 	}
 	if row.GetKind() != uiv1.CoverageRowKind_COVERAGE_ROW_KIND_EXCLUDED {
 		t.Errorf("row.Kind = %v, want COVERAGE_ROW_KIND_EXCLUDED", row.GetKind())
 	}
-	if row.GetReason() != uiv1.ExclusionReason_EXCLUSION_REASON_BUILD_TAG {
-		t.Errorf("row.Reason = %v, want EXCLUSION_REASON_BUILD_TAG", row.GetReason())
+	if row.GetReason() != uiv1.ExclusionReason_EXCLUSION_REASON_IGNORED_NAME {
+		t.Errorf("row.Reason = %v, want EXCLUSION_REASON_IGNORED_NAME", row.GetReason())
 	}
 	if goModRow, ok := byPath["go.mod"]; !ok || goModRow.GetReason() != uiv1.ExclusionReason_EXCLUSION_REASON_UNSUPPORTED_EXTENSION {
 		t.Fatalf("GetCoverage rows = %+v, want a go.mod UNSUPPORTED_EXTENSION row too", rows)
@@ -177,7 +177,7 @@ func TestGetHealthCarriesCoverageForBuildTagExclusion(t *testing.T) {
 // real `codegraph init` production path uses (internal/cli/init.go):
 // storeDir is pre-created via os.MkdirAll BEFORE indexer.Run, so
 // DiscoverAll's walk sees ".codegraph" already on disk and records it as
-// its own DIR_DOTPREFIX exclusion — unlike uiserverBuildTagFixture above
+// its own DIR_DOTPREFIX exclusion — unlike uiserverIgnoredNameFixture above
 // (and internal/query/coverage_test.go's indexCoverageFixtureExternal),
 // which deliberately avoid that phantom for a cleaner unit-level count.
 // This is "the real listener" scenario the plan's fixture numbers are
@@ -287,7 +287,7 @@ func TestGetHealthCoverageMatchesFixture(t *testing.T) {
 		"EXCLUSION_REASON_UNSUPPORTED_EXTENSION": 2,
 		"EXCLUSION_REASON_DIR_DOTPREFIX":         2,
 		"EXCLUSION_REASON_DIR_VENDOR":            1,
-		"EXCLUSION_REASON_BUILD_TAG":             1,
+		"EXCLUSION_REASON_IGNORED_NAME":          1,
 		"EXCLUSION_REASON_SIZE_LIMIT":            1,
 	}
 	byReason := cov.GetExcludedByReason()
@@ -599,7 +599,7 @@ func TestGetCoverageReasonFilterOnTheWire(t *testing.T) {
 // answers known=false with every count zero and no error — never 0/0,
 // never CodeInternal.
 func TestGetCoverageAndGetHealthOnOldGraphAreKnownFalse(t *testing.T) {
-	dir := uiserverBuildTagFixture(t)
+	dir := uiserverIgnoredNameFixture(t)
 
 	// Fabricate a pre-Phase-10 graph by flipping has_coverage back off
 	// and clearing the c/ namespace on the ALREADY-INDEXED store — a

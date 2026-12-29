@@ -3,6 +3,7 @@ package discover
 import (
 	"fmt"
 	"path/filepath"
+	"strings"
 
 	"github.com/seanb4t/codegraph-go/internal/indexdir"
 )
@@ -20,6 +21,8 @@ const (
 	// SkipIgnored means a git ignore rule of the work tree excludes the
 	// path.
 	SkipIgnored
+	// SkipGoName means the go command ignores the Go file for its name.
+	SkipGoName
 )
 
 // DirFilter is the path rule of a walk under one repository root. It skips
@@ -75,23 +78,35 @@ func (f DirFilter) DirVerdict(path string) Skip {
 }
 
 // SkipFile reports whether a walk skips the file at path, a path under the
-// root of f. It applies no name rule, so a watcher can call it for an
-// event path of any kind.
+// root of f. Of the name rules it applies only the one for Go files, so a
+// watcher can call it for an event path of any kind.
 func (f DirFilter) SkipFile(path string) bool {
 	return f.FileVerdict(path) != Keep
 }
 
 // FileVerdict tells whether and why a walk skips the file at path: the
-// index rule first, then the ignore rules.
+// index rule first, then the ignore rules, then the rule of goIgnoresName.
 func (f DirFilter) FileVerdict(path string) Skip {
 	switch {
 	case f.index.Skip(path):
 		return SkipIndex
 	case f.ignore != nil && f.ignore.match(path, false):
 		return SkipIgnored
+	case goIgnoresName(filepath.Base(path)):
+		return SkipGoName
 	default:
 		return Keep
 	}
+}
+
+// goIgnoresName reports whether the go command ignores the file name: a Go
+// file whose name starts with an underscore or a dot is in no package.
+func goIgnoresName(name string) bool {
+	if !strings.HasPrefix(name, "_") && !strings.HasPrefix(name, ".") {
+		return false
+	}
+	spec, ok := SourceSpec(name)
+	return ok && spec.ID == "go"
 }
 
 // ForgetIgnoreRules drops the cached ignore rules of dir and of every

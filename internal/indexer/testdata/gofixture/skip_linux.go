@@ -1,4 +1,3 @@
-// skip_linux.go is excluded from a non-linux build context by its GOOS
-// filename suffix; discovery tests use it to prove go/build.MatchFile
-// filtering is honored.
+// The GOOS suffix of the name of skip_linux.go is a build constraint. The
+// index holds the file on every machine.
 package main

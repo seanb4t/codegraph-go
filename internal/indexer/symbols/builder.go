@@ -3,6 +3,7 @@ package symbols
 import (
 	"sort"
 
+	"github.com/seanb4t/codegraph-go/internal/indexer/gobuild"
 	"github.com/seanb4t/codegraph-go/internal/indexer/goextract"
 	"github.com/seanb4t/codegraph-go/internal/schema"
 )
@@ -46,6 +47,11 @@ type data struct {
 	// moduleOf maps each file to its module key. A deferred type is
 	// written in the callee's file, so it resolves in that module first.
 	moduleOf map[string]string
+
+	// constraintOf maps each Go file with a build constraint to it, and
+	// builds answers which files the build of such a file has.
+	constraintOf map[string]string
+	builds       *gobuild.Builds
 
 	// storedSets are the overload sets the store holds for the files a
 	// sync does not reparse, and storedEdges the contains, embeds,
@@ -92,7 +98,8 @@ type Builder struct {
 	frozen bool
 }
 
-// NewBuilder returns an empty Builder.
+// NewBuilder returns an empty Builder, whose default build has the platform
+// of the running binary.
 func NewBuilder() *Builder {
 	return &Builder{d: &data{
 		candidates:       make(map[string]map[string][]Candidate),
@@ -105,6 +112,8 @@ func NewBuilder() *Builder {
 		declared:         make(map[string]*schema.Node),
 		interfaceMethods: make(map[string][]goextract.MethodSpec),
 		moduleOf:         make(map[string]string),
+		constraintOf:     make(map[string]string),
+		builds:           gobuild.NewBuilds(gobuild.Host()),
 		storedSets:       make(map[string]StoredSet),
 		writtenIncludes:  make(map[string][]string),
 		failedFiles:      make(map[string]bool),
@@ -177,6 +186,20 @@ func (b *Builder) SetModule(file, moduleKey string) {
 	b.write().moduleOf[file] = moduleKey
 }
 
+// SetPlatform sets the platform of the default build. Call it before
+// AddResults, which finds the type of a method in the build of its file.
+func (b *Builder) SetPlatform(p gobuild.Platform) {
+	b.write().builds = gobuild.NewBuilds(p)
+}
+
+// SetBuildConstraint records the build constraint of file. A file with an
+// empty one has none.
+func (b *Builder) SetBuildConstraint(file, constraint string) {
+	if d := b.write(); constraint != "" {
+		d.constraintOf[file] = constraint
+	}
+}
+
 // MarkSyntaxErrors records that the parser recovered from a syntax error
 // in file.
 func (b *Builder) MarkSyntaxErrors(file string) {
@@ -225,6 +248,7 @@ func (b *Builder) AddResults(decls []Declarations) {
 			b.SetArity(id, arity)
 		}
 		b.SetModule(decl.RelPath, decl.ImportPath)
+		b.SetBuildConstraint(decl.RelPath, decl.BuildConstraint)
 		if decl.SyntaxErrors {
 			b.MarkSyntaxErrors(decl.RelPath)
 		}
@@ -239,14 +263,14 @@ func (b *Builder) AddResults(decls []Declarations) {
 			b.addSymbols(decl)
 		}
 	}
-	// The type of an outside member can be in any file, so this loop needs
-	// the symbols of all of them.
+	// The type of an outside member can be in any file that the build of
+	// its own file has, so this loop needs the symbols of all of them.
 	for _, decl := range decls {
 		if decl.Err != nil {
 			continue
 		}
 		for _, m := range decl.OutsideMembers {
-			owner, ok := d.typeIn(decl.ImportPath, m.TypeName)
+			owner, ok := View{d: d}.In(decl.RelPath).TypeIn(decl.ImportPath, m.TypeName)
 			if member := d.nodes[m.ID]; ok && member != nil {
 				b.AddMember(owner.ID, member)
 			}

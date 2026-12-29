@@ -26,6 +26,9 @@ type Declarations struct {
 	// in the file.
 	SyntaxErrors bool
 
+	// BuildConstraint is the build constraint of a Go file, or "".
+	BuildConstraint string
+
 	// Nodes are the nodes of the result, in the order the file emits them.
 	// The view holds these nodes, not copies.
 	Nodes []*schema.Node
@@ -63,6 +66,7 @@ func DeclarationsOf(r goextract.FileResult, defaultVisibility string) Declaratio
 		Language:          r.Language,
 		Err:               r.Err,
 		SyntaxErrors:      r.SyntaxErrors,
+		BuildConstraint:   r.BuildConstraint,
 		MethodArity:       r.MethodArity,
 		DefaultVisibility: defaultVisibility,
 	}

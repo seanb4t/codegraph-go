@@ -12,14 +12,15 @@ import (
 	"github.com/seanb4t/codegraph-go/internal/schema"
 )
 
-const buildTagFixture = "//go:build ignore\n\npackage tmp\n\nfunc Tagged() {}\n"
+// draftFixture is a Go file for a name that the go command ignores.
+const draftFixture = "package tmp\n\nfunc Draft() {}\n"
 
-// TestSyncRecordsANewBuildTagExclusionWithoutAnyIndexedFileChange proves
+// TestSyncRecordsANewNameExclusionWithoutAnyIndexedFileChange proves
 // the coverageDirty gate: a Sync whose ONLY on-disk change is a new
-// build-tag-excluded file must not take the fully-no-op early return —
+// file that its name excludes must not take the fully-no-op early return —
 // the tracer's carry-forward left this RED (the no-op path returned
 // before any write ever staged the new record).
-func TestSyncRecordsANewBuildTagExclusionWithoutAnyIndexedFileChange(t *testing.T) {
+func TestSyncRecordsANewNameExclusionWithoutAnyIndexedFileChange(t *testing.T) {
 	repoRoot := writeFixture(t, map[string]string{
 		"main.go": "package main\n\nfunc main() {}\n",
 	})
@@ -37,7 +38,7 @@ func TestSyncRecordsANewBuildTagExclusionWithoutAnyIndexedFileChange(t *testing.
 	seedLastSync := seedMeta.GetLastSyncUnixMs()
 	closeSeed()
 
-	writeFixtureFile(t, repoRoot, "tagged.go", buildTagFixture)
+	writeFixtureFile(t, repoRoot, "_draft.go", draftFixture)
 
 	stats, err := Sync(repoRoot, storeDir, Options{})
 	if err != nil {
@@ -47,12 +48,12 @@ func TestSyncRecordsANewBuildTagExclusionWithoutAnyIndexedFileChange(t *testing.
 	r, closeAll := openSnapshot(t, storeDir)
 	defer closeAll()
 
-	found := findExcluded(t, r, "tagged.go")
+	found := findExcluded(t, r, "_draft.go")
 	if found == nil {
-		t.Fatalf("expected a c/ record for tagged.go after Sync")
+		t.Fatalf("expected a c/ record for _draft.go after Sync")
 	}
-	if found.GetReason() != schema.ExclusionReason_EXCLUSION_REASON_BUILD_TAG {
-		t.Fatalf("tagged.go reason = %v, want BUILD_TAG", found.GetReason())
+	if found.GetReason() != schema.ExclusionReason_EXCLUSION_REASON_IGNORED_NAME {
+		t.Fatalf("_draft.go reason = %v, want IGNORED_NAME", found.GetReason())
 	}
 
 	meta, err := r.GetMeta()
@@ -66,26 +67,26 @@ func TestSyncRecordsANewBuildTagExclusionWithoutAnyIndexedFileChange(t *testing.
 		t.Fatalf("LastSyncUnixMs did not advance: seed=%d after=%d", seedLastSync, meta.GetLastSyncUnixMs())
 	}
 	if stats.Files != 1 {
-		t.Fatalf("Stats.Files = %d, want 1 (tagged.go is excluded, not extraction-bound)", stats.Files)
+		t.Fatalf("Stats.Files = %d, want 1 (_draft.go is excluded, not extraction-bound)", stats.Files)
 	}
 }
 
 // TestSyncPrunesAnExclusionThatBecameIndexable proves the per-path prune
-// side of the diff: a file that loses its build tag stops being excluded
-// and its stale c/ record is removed in the same Sync that indexes it.
+// side of the diff: a file that gets below the size limit stops being
+// excluded and its stale c/ record is removed in the same Sync that indexes
+// it.
 func TestSyncPrunesAnExclusionThatBecameIndexable(t *testing.T) {
 	repoRoot := writeFixture(t, map[string]string{
 		"main.go": "package main\n\nfunc main() {}\n",
 	})
-	writeFixtureFile(t, repoRoot, "tagged.go", buildTagFixture)
+	writeOversizeGoFile(t, repoRoot, "huge.go")
 	storeDir := t.TempDir()
 
 	if _, err := Run(repoRoot, storeDir, Options{}); err != nil {
 		t.Fatalf("Run (seed): %v", err)
 	}
 
-	// Rewrite tagged.go WITHOUT the build tag: it is now indexable.
-	writeFixtureFile(t, repoRoot, "tagged.go", "package tmp\n\nfunc Tagged() {}\n")
+	writeFixtureFile(t, repoRoot, "huge.go", "package tmp\n\nfunc Huge() {}\n")
 
 	stats, err := Sync(repoRoot, storeDir, Options{})
 	if err != nil {
@@ -95,11 +96,11 @@ func TestSyncPrunesAnExclusionThatBecameIndexable(t *testing.T) {
 	r, closeAll := openSnapshot(t, storeDir)
 	defer closeAll()
 
-	if found := findExcluded(t, r, "tagged.go"); found != nil {
-		t.Fatalf("expected tagged.go's c/ record to be pruned, found %v", found)
+	if found := findExcluded(t, r, "huge.go"); found != nil {
+		t.Fatalf("expected huge.go's c/ record to be pruned, found %v", found)
 	}
-	if _, err := r.GetFile("tagged.go"); err != nil {
-		t.Fatalf("expected a File record for tagged.go now that it is indexable: %v", err)
+	if _, err := r.GetFile("huge.go"); err != nil {
+		t.Fatalf("expected a File record for huge.go now that it is indexable: %v", err)
 	}
 	if stats.FilesReparsed < 1 {
 		t.Fatalf("Stats.FilesReparsed = %d, want >= 1", stats.FilesReparsed)
@@ -120,14 +121,14 @@ func TestSyncPrunesAnExclusionWhoseFileWasDeleted(t *testing.T) {
 	repoRoot := writeFixture(t, map[string]string{
 		"main.go": "package main\n\nfunc main() {}\n",
 	})
-	writeFixtureFile(t, repoRoot, "tagged.go", buildTagFixture)
+	writeFixtureFile(t, repoRoot, "_draft.go", draftFixture)
 	storeDir := t.TempDir()
 
 	if _, err := Run(repoRoot, storeDir, Options{}); err != nil {
 		t.Fatalf("Run (seed): %v", err)
 	}
 
-	if err := os.Remove(filepath.Join(repoRoot, "tagged.go")); err != nil {
+	if err := os.Remove(filepath.Join(repoRoot, "_draft.go")); err != nil {
 		t.Fatalf("os.Remove: %v", err)
 	}
 
@@ -139,11 +140,11 @@ func TestSyncPrunesAnExclusionWhoseFileWasDeleted(t *testing.T) {
 	r, closeAll := openSnapshot(t, storeDir)
 	defer closeAll()
 
-	if found := findExcluded(t, r, "tagged.go"); found != nil {
-		t.Fatalf("expected tagged.go's c/ record to be gone after deletion, found %v", found)
+	if found := findExcluded(t, r, "_draft.go"); found != nil {
+		t.Fatalf("expected _draft.go's c/ record to be gone after deletion, found %v", found)
 	}
 	if stats.FilesPruned != 0 {
-		t.Fatalf("Stats.FilesPruned = %d, want 0 (tagged.go was never a File record)", stats.FilesPruned)
+		t.Fatalf("Stats.FilesPruned = %d, want 0 (_draft.go was never a File record)", stats.FilesPruned)
 	}
 }
 
@@ -224,9 +225,9 @@ func TestCoverageGenerationIncrementsByExactlyOnePerCommit(t *testing.T) {
 		t.Fatalf("CoverageGeneration after Run = 0, want a stamped nonzero generation")
 	}
 
-	// Commit 2: a coverage-only Sync (new build-tag exclusion, no indexed
+	// Commit 2: a coverage-only Sync (new exclusion, no indexed
 	// file changes) — the small-commit write site in sync.go.
-	writeFixtureFile(t, repoRoot, "tagged.go", buildTagFixture)
+	writeFixtureFile(t, repoRoot, "_draft.go", draftFixture)
 	if _, err := Sync(repoRoot, storeDir, Options{}); err != nil {
 		t.Fatalf("Sync (commit 2): %v", err)
 	}
@@ -240,7 +241,7 @@ func TestCoverageGenerationIncrementsByExactlyOnePerCommit(t *testing.T) {
 	// commits may well land within the same wall-clock millisecond. The
 	// counter must still advance by exactly 1: it has no dependency on
 	// time.Now() at all.
-	writeFixtureFile(t, repoRoot, "tagged2.go", buildTagFixture)
+	writeFixtureFile(t, repoRoot, "_draft2.go", draftFixture)
 	if _, err := Sync(repoRoot, storeDir, Options{}); err != nil {
 		t.Fatalf("Sync (commit 3): %v", err)
 	}
@@ -274,7 +275,7 @@ func TestSyncBackfillsCoverageOnAGraphThatHasFileIndexButNoCoverage(t *testing.T
 	repoRoot := writeFixture(t, map[string]string{
 		"main.go": "package main\n\nfunc main() {}\n",
 	})
-	writeFixtureFile(t, repoRoot, "tagged.go", buildTagFixture)
+	writeFixtureFile(t, repoRoot, "_draft.go", draftFixture)
 	storeDir := t.TempDir()
 
 	if _, err := Run(repoRoot, storeDir, Options{}); err != nil {
@@ -292,7 +293,7 @@ func TestSyncBackfillsCoverageOnAGraphThatHasFileIndexButNoCoverage(t *testing.T
 	if preMeta.GetHasCoverage() {
 		t.Fatalf("fabrication failed: HasCoverage already true")
 	}
-	if found := findExcluded(t, rPre, "tagged.go"); found != nil {
+	if found := findExcluded(t, rPre, "_draft.go"); found != nil {
 		t.Fatalf("fabrication failed: c/ namespace not empty, found %v", found)
 	}
 	closePre()
@@ -313,9 +314,9 @@ func TestSyncBackfillsCoverageOnAGraphThatHasFileIndexButNoCoverage(t *testing.T
 		t.Fatalf("expected HasCoverage true after backfill Sync")
 	}
 
-	found := findExcluded(t, r, "tagged.go")
-	if found == nil || found.GetReason() != schema.ExclusionReason_EXCLUSION_REASON_BUILD_TAG {
-		t.Fatalf("expected tagged.go BUILD_TAG record after backfill, got %v", found)
+	found := findExcluded(t, r, "_draft.go")
+	if found == nil || found.GetReason() != schema.ExclusionReason_EXCLUSION_REASON_IGNORED_NAME {
+		t.Fatalf("expected _draft.go IGNORED_NAME record after backfill, got %v", found)
 	}
 
 	if stats.FilesReparsed != 0 {
@@ -331,7 +332,7 @@ func TestSyncMtimeRefreshOnlyPathKeepsCoverageRecorded(t *testing.T) {
 	repoRoot := writeFixture(t, map[string]string{
 		"main.go": "package main\n\nfunc main() {}\n",
 	})
-	writeFixtureFile(t, repoRoot, "tagged.go", buildTagFixture)
+	writeFixtureFile(t, repoRoot, "_draft.go", draftFixture)
 	storeDir := t.TempDir()
 
 	if _, err := Run(repoRoot, storeDir, Options{}); err != nil {
@@ -358,8 +359,8 @@ func TestSyncMtimeRefreshOnlyPathKeepsCoverageRecorded(t *testing.T) {
 	if !meta.GetHasCoverage() {
 		t.Fatalf("expected HasCoverage true after mtime-only refresh")
 	}
-	if found := findExcluded(t, r, "tagged.go"); found == nil {
-		t.Fatalf("expected tagged.go's c/ record to still be present")
+	if found := findExcluded(t, r, "_draft.go"); found == nil {
+		t.Fatalf("expected _draft.go's c/ record to still be present")
 	}
 	if stats.FilesReparsed != 0 {
 		t.Fatalf("Stats.FilesReparsed = %d, want 0 (mtime-only refresh reparses nothing)", stats.FilesReparsed)
@@ -375,7 +376,7 @@ func TestSyncFullBackfillStampsBothFlags(t *testing.T) {
 	repoRoot := writeFixture(t, map[string]string{
 		"main.go": "package main\n\nfunc main() {}\n",
 	})
-	writeFixtureFile(t, repoRoot, "tagged.go", buildTagFixture)
+	writeFixtureFile(t, repoRoot, "_draft.go", draftFixture)
 	storeDir := t.TempDir()
 
 	if _, err := Run(repoRoot, storeDir, Options{}); err != nil {
@@ -409,7 +410,7 @@ func TestSyncFullBackfillStampsBothFlags(t *testing.T) {
 	}
 	defer it.Close()
 	for it.Next() {
-		if it.ExcludedFile().GetPath() == "tagged.go" {
+		if it.ExcludedFile().GetPath() == "_draft.go" {
 			count++
 		}
 	}
@@ -417,7 +418,7 @@ func TestSyncFullBackfillStampsBothFlags(t *testing.T) {
 		t.Fatalf("iterate err: %v", err)
 	}
 	if count != 1 {
-		t.Fatalf("expected exactly one tagged.go exclusion record after full backfill, got %d", count)
+		t.Fatalf("expected exactly one _draft.go exclusion record after full backfill, got %d", count)
 	}
 }
 

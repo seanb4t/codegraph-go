@@ -50,11 +50,9 @@ func readCoverageGeneration(t *testing.T, codegraphDir string) int64 {
 func TestIndexForceRebuildBumpsCoverageGeneration(t *testing.T) {
 	dir := copyFixture(t)
 
-	// gofixture alone may not carry two coverage-gap rows on every
-	// platform (skip_linux.go is only excluded on non-linux runners), so
-	// add an OS-independent second one: a vendor/ directory is always
-	// recorded as one EXCLUSION_REASON_DIR_VENDOR row regardless of
-	// platform, and .codegraph/ itself (created by init below) is always
+	// gofixture alone carries only one coverage-gap row, go.mod, so add
+	// more: a vendor/ directory is always recorded as one
+	// EXCLUSION_REASON_DIR_VENDOR row, and .codegraph/ itself (created by init below) is always
 	// recorded as one EXCLUSION_REASON_DIR_DOTPREFIX row — together that
 	// guarantees >= 2 coverage rows, so PageSize:1 always yields a real
 	// NextPageToken.

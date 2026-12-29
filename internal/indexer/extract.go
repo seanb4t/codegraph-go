@@ -4,10 +4,12 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path"
 	"runtime"
 
 	"github.com/seanb4t/codegraph-go/internal/indexer/discover"
 	"github.com/seanb4t/codegraph-go/internal/indexer/extract"
+	"github.com/seanb4t/codegraph-go/internal/indexer/gobuild"
 	"github.com/seanb4t/codegraph-go/internal/indexer/goextract"
 	"github.com/seanb4t/codegraph-go/internal/parser"
 )
@@ -170,5 +172,10 @@ func extractOne(parsers *parserCache, f discover.DiscoveredFile) (goextract.File
 	}
 	r.MtimeUnixNs = f.MtimeUnixNs
 	r.SizeBytes = f.SizeBytes
+	if f.Language == "go" {
+		// No file can give the import of C another name.
+		_, importsC := r.Imports["C"]
+		r.BuildConstraint = gobuild.Constraint(path.Base(f.RelPath), src, importsC)
+	}
 	return r, nil
 }

@@ -145,9 +145,10 @@ func (h *hierarchy) declareSets() {
 // redefinitions, not overloads, except in the languages where a
 // repeated signature can only be a conditional-compilation alternative
 // (D16), and a language that replaces a definition at run time has no
-// overloads at all.
+// overloads at all. Go has none either: two methods of one name are copies
+// for two builds, and a caller sees the copy of its own build.
 func (h *hierarchy) overloadGroup(cands []Candidate) (string, bool) {
-	if len(cands) < 2 || LastWins(cands[0].Node.Language) {
+	if len(cands) < 2 || cands[0].Node.Language == "go" || LastWins(cands[0].Node.Language) {
 		return "", false
 	}
 	owner, ok := h.groupOwner(cands)
