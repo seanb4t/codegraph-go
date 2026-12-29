@@ -497,6 +497,20 @@ func nodeLocation(n *schema.Node) Location {
 	}
 }
 
+// buildConstraint returns the build constraint of the file at path. It is
+// "" for a file with none, and for a path that has no file record, such as
+// the empty path of a package.
+func (e *Engine) buildConstraint(path string) (string, error) {
+	f, err := e.reader.GetFile(path)
+	if errors.Is(err, graphstore.ErrNotFound) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	return f.BuildConstraint, nil
+}
+
 // buildAccessIndex keys each references edge with an access role by its
 // target, the data symbol that the edge reads or writes. It sits behind
 // a package var, as buildReverseAdjacency does, so a test can count its
@@ -948,7 +962,11 @@ func (e *Engine) Affected(files []string, depth int) (AffectedResult, error) {
 				}
 				visited[edge.Source] = true
 				if isTestSymbol(dep) {
-					tests = append(tests, nodeLocation(dep))
+					test := nodeLocation(dep)
+					if test.Build, err = e.buildConstraint(dep.FilePath); err != nil {
+						return AffectedResult{}, err
+					}
+					tests = append(tests, test)
 					if endsWalk(dep.FilePath) {
 						continue
 					}

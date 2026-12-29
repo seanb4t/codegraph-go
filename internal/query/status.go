@@ -15,6 +15,7 @@ import (
 	"github.com/seanb4t/codegraph-go/internal/graphstore"
 	"github.com/seanb4t/codegraph-go/internal/indexdir"
 	"github.com/seanb4t/codegraph-go/internal/indexer/discover"
+	"github.com/seanb4t/codegraph-go/internal/indexer/gobuild"
 	"github.com/seanb4t/codegraph-go/internal/schema"
 )
 
@@ -38,7 +39,7 @@ import (
 //	index.builtWithVersion            | fmt.Sprintf("%d", schema.SchemaVersion)     | Same Go analog as top-level version — no separate release/build-version concept
 //	index.builtWithExtractionVersion | meta.GetExtractorRevision()                 | The indexer revision that the store records. 0 for a store that records none, and for a store with no Meta
 //	index.currentExtractionVersion   | schema.ExtractorRevision                    | The indexer revision of this build
-//	index.reindexRecommended          | another schema version or indexer revision  | Derived, not a literal placeholder — true when the stored Meta has another schema version or another indexer revision than this build, and with no Meta
+//	index.reindexRecommended          | another schema version, indexer revision or system | Derived, not a literal placeholder — true when the stored Meta has another schema version, another indexer revision or another system than this build, and with no Meta
 //	index.state                      | "complete" if Meta exists, else "not_indexed" | Best-effort Go analog of TS's index lifecycle state
 //	index.pendingRefs                | 0 (always)                                  | Phase 2 resolves all refs at index time (no unresolved-ref persistence in Go v1); inert placeholder matching the golden's own steady-state 0
 //	dbSizeBytes                      | filepath.WalkDir byte sum over .codegraph/store/ | D-07 — Pebble has no single-file page-count analog to SQLite; a recursive byte sum over the store dir (SSTables+WAL+MANIFEST) is the honest Go-truthful reading. Best-effort: an Engine with no repoRoot (New, not OpenAt) or an unreadable/missing store dir degrades to 0 rather than failing Status(). Reverses the golden-corpus strip on the Go side only — see D-08 and testdata/golden/README.md's volatile-fields table
@@ -84,8 +85,12 @@ type IndexHealth struct {
 	BuiltWithExtractionVersion uint32 `json:"builtWithExtractionVersion"`
 	CurrentExtractionVersion   uint32 `json:"currentExtractionVersion"`
 	ReindexRecommended         bool   `json:"reindexRecommended"`
-	State                      string `json:"state"`
-	PendingRefs                int    `json:"pendingRefs"`
+	// OtherSystem reports that a binary of another system wrote the index, or
+	// that the index records no system, as one of an older codegraph.
+	// It chooses the text of the advisory, and no output shape holds it.
+	OtherSystem bool   `json:"-"`
+	State       string `json:"state"`
+	PendingRefs int    `json:"pendingRefs"`
 }
 
 // staleSidecarName is the watcher/daemon's pending-sync touch-file (D-04a,
@@ -335,13 +340,14 @@ func (e *Engine) Status(ctx context.Context) (StatusResult, error) {
 	version := fmt.Sprintf("%d", schema.SchemaVersion)
 	var edgeCount int64
 	state := "not_indexed"
-	reindexRecommended := true
+	reindexRecommended, otherSystem := true, false
 	var builtRevision uint32
 	if meta != nil {
 		edgeCount = meta.GetEdgeCount()
 		state = "complete"
 		builtRevision = meta.GetExtractorRevision()
-		reindexRecommended = !schema.IsCurrentSchemaVersion(meta) || !schema.IsCurrentExtractorRevision(meta)
+		otherSystem = !schema.IsForPlatform(meta, gobuild.Host().String())
+		reindexRecommended = !schema.IsCurrentSchemaVersion(meta) || !schema.IsCurrentExtractorRevision(meta) || otherSystem
 	}
 
 	stale, err := e.computeStale(meta)
@@ -386,6 +392,7 @@ func (e *Engine) Status(ctx context.Context) (StatusResult, error) {
 			BuiltWithExtractionVersion: builtRevision,
 			CurrentExtractionVersion:   schema.ExtractorRevision,
 			ReindexRecommended:         reindexRecommended,
+			OtherSystem:                otherSystem,
 			State:                      state,
 			PendingRefs:                0,
 		},

@@ -2,7 +2,6 @@ package discover
 
 import (
 	"fmt"
-	"go/build"
 	"os"
 	"path/filepath"
 	"slices"
@@ -16,25 +15,34 @@ import (
 	"github.com/seanb4t/codegraph-go/internal/schema"
 )
 
-// TestDiscoverAll_RecordsBuildTagExclusion proves DiscoverAll's Discover
-// decision point 3 (the Go build-tag MatchFile miss) now records an
-// ExcludedFile with reason BUILD_TAG (Phase 10 HLT-05, D-01/D-08),
-// alongside its unchanged Files/ModulePath result — the same walk result
-// feeds both (D-01).
-func TestDiscoverAll_RecordsBuildTagExclusion(t *testing.T) {
+// TestDiscoverAll_RecordsIgnoredNameExclusion proves that decision point 3
+// of DiscoverAll records an ExcludedFile with the reason IGNORED_NAME for a
+// Go file whose name starts with an underscore or a dot, and that a build
+// constraint and such a name in another language keep no file out.
+func TestDiscoverAll_RecordsIgnoredNameExclusion(t *testing.T) {
 	root := t.TempDir()
 
 	writeFixtureFile(t, root, "go.mod", "module example.com/tmp\n\ngo 1.24\n")
 	writeFixtureFile(t, root, "real.go", "package tmp\n\nfunc Real() {}\n")
 	writeFixtureFile(t, root, "tagged.go", "//go:build ignore\n\npackage tmp\n\nfunc Tagged() {}\n")
+	writeFixtureFile(t, root, "_draft.go", "package tmp\n\nfunc Draft() {}\n")
+	writeFixtureFile(t, root, ".draft.go", "package tmp\n\nfunc Draft() {}\n")
+	writeFixtureFile(t, root, "_draft.py", "def draft(): pass\n")
 
 	d, err := DiscoverAll(root)
 	if err != nil {
 		t.Fatalf("DiscoverAll: %v", err)
 	}
 
-	if len(d.Files) != 1 || d.Files[0].RelPath != "real.go" {
-		t.Fatalf("Files = %+v, want exactly [real.go]", d.Files)
+	paths := func(files []DiscoveredFile) (out []string) {
+		for _, f := range files {
+			out = append(out, f.RelPath)
+		}
+		return out
+	}
+	wantFiles := []string{"_draft.py", "real.go", "tagged.go"}
+	if got := paths(d.Files); !slices.Equal(got, wantFiles) {
+		t.Fatalf("Files = %v, want %v", got, wantFiles)
 	}
 	if d.ModulePath != "example.com/tmp" {
 		t.Fatalf("ModulePath = %q, want %q", d.ModulePath, "example.com/tmp")
@@ -42,27 +50,19 @@ func TestDiscoverAll_RecordsBuildTagExclusion(t *testing.T) {
 
 	// Plan 02 also records go.mod itself as an UNSUPPORTED_EXTENSION
 	// exclusion (decision point 2, since ".mod" is not a registered
-	// language extension) — this test pins only the BUILD_TAG record's
+	// language extension) — this test pins only the IGNORED_NAME records'
 	// own shape, so look it up by path rather than assuming it is the
 	// walk's only record.
 	byPath := make(map[string]*schema.ExcludedFile, len(d.Excluded))
 	for _, x := range d.Excluded {
 		byPath[x.GetPath()] = x
 	}
-	got, ok := byPath["tagged.go"]
-	if !ok {
-		t.Fatalf("Excluded = %+v, want a record for tagged.go", d.Excluded)
-	}
-	if got.GetReason() != schema.ExclusionReason_EXCLUSION_REASON_BUILD_TAG {
-		t.Fatalf("tagged.go Reason = %v, want EXCLUSION_REASON_BUILD_TAG", got.GetReason())
-	}
-	wantDetail := build.Default.GOOS + "/" + build.Default.GOARCH
-	if got.GetDetail() != wantDetail {
-		t.Fatalf("tagged.go Detail = %q, want %q (build.Default, never runtime.GOOS which a GOOS override would desynchronise)", got.GetDetail(), wantDetail)
-	}
-	wantSize := int64(len("//go:build ignore\n\npackage tmp\n\nfunc Tagged() {}\n"))
-	if got.GetSizeBytes() != wantSize {
-		t.Fatalf("tagged.go SizeBytes = %d, want %d", got.GetSizeBytes(), wantSize)
+	for _, name := range []string{"_draft.go", ".draft.go"} {
+		size := int64(len("package tmp\n\nfunc Draft() {}\n"))
+		want := newExcludedFile(name, schema.ExclusionReason_EXCLUSION_REASON_IGNORED_NAME, name, size)
+		if got := byPath[name]; !proto.Equal(got, want) {
+			t.Fatalf("the record of %s is %v, want %v", name, got, want)
+		}
 	}
 	if modGot, ok := byPath["go.mod"]; !ok || modGot.GetReason() != schema.ExclusionReason_EXCLUSION_REASON_UNSUPPORTED_EXTENSION {
 		t.Fatalf("Excluded = %+v, want a go.mod UNSUPPORTED_EXTENSION record too", d.Excluded)
@@ -75,8 +75,8 @@ func TestDiscoverAll_RecordsBuildTagExclusion(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Discover: %v", err)
 	}
-	if len(files) != 1 || files[0].RelPath != "real.go" {
-		t.Fatalf("Discover Files = %+v, want exactly [real.go]", files)
+	if got := paths(files); !slices.Equal(got, wantFiles) {
+		t.Fatalf("Discover Files = %v, want %v", got, wantFiles)
 	}
 	if modulePath != "example.com/tmp" {
 		t.Fatalf("Discover modulePath = %q, want %q", modulePath, "example.com/tmp")
@@ -96,11 +96,9 @@ func writeFixtureFile(t *testing.T, root, relPath, contents string) {
 	}
 }
 
-// writeExactSizeGoFile writes a syntactically valid, build-tag-free Go
-// source file at exactly size bytes: a package clause and one trivial
-// function (so go/build.Context.MatchFile — decision point 3 — finds no
-// import section to scan and stops immediately), padded to the exact
-// requested length with a single trailing line comment.
+// writeExactSizeGoFile writes a syntactically valid Go source file at
+// exactly size bytes: a package clause and one trivial function, padded to
+// the exact requested length with a single trailing line comment.
 func writeExactSizeGoFile(t *testing.T, path string, size int64) {
 	t.Helper()
 	header := []byte("package tmp\n\nfunc Placeholder() {}\n\n// ")
@@ -192,7 +190,7 @@ func TestDiscoverAll_RecordsAllFourReasons(t *testing.T) {
 	writeFixtureFile(t, root, "real.go", "package tmp\n\nfunc Real() {}\n")
 	writeFixtureFile(t, root, "notes.md", "# notes\n")
 	writeFixtureFile(t, root, "data.JSON", "{}\n")
-	writeFixtureFile(t, root, "tagged.go", "//go:build ignore\n\npackage tmp\n\nfunc Tagged() {}\n")
+	writeFixtureFile(t, root, "_draft.go", "package tmp\n\nfunc Draft() {}\n")
 	writeFixtureFile(t, root, "vendor/x.go", "package x\n")
 	writeFixtureFile(t, root, ".hidden/y.go", "package y\n")
 	writeFixtureFile(t, root, ".hidden/deep/z.go", "package deep\n")
@@ -213,11 +211,11 @@ func TestDiscoverAll_RecordsAllFourReasons(t *testing.T) {
 	wantSizeDetail := strconv.FormatInt(hugeSize, 10) + " bytes > " + strconv.Itoa(parser.MaxSourceBytes)
 	want := []*schema.ExcludedFile{
 		newExcludedFile(".hidden", schema.ExclusionReason_EXCLUSION_REASON_DIR_DOTPREFIX, ".hidden", 0),
+		newExcludedFile("_draft.go", schema.ExclusionReason_EXCLUSION_REASON_IGNORED_NAME, "_draft.go", 0),
 		newExcludedFile("data.JSON", schema.ExclusionReason_EXCLUSION_REASON_UNSUPPORTED_EXTENSION, ".json", 0),
 		newExcludedFile("go.mod", schema.ExclusionReason_EXCLUSION_REASON_UNSUPPORTED_EXTENSION, ".mod", 0),
 		newExcludedFile("huge.go", schema.ExclusionReason_EXCLUSION_REASON_SIZE_LIMIT, wantSizeDetail, hugeSize),
 		newExcludedFile("notes.md", schema.ExclusionReason_EXCLUSION_REASON_UNSUPPORTED_EXTENSION, ".md", 0),
-		newExcludedFile("tagged.go", schema.ExclusionReason_EXCLUSION_REASON_BUILD_TAG, build.Default.GOOS+"/"+build.Default.GOARCH, 0),
 		newExcludedFile("vendor", schema.ExclusionReason_EXCLUSION_REASON_DIR_VENDOR, "vendor", 0),
 	}
 
@@ -291,7 +289,7 @@ func TestDiscoverAll_ExcludedSortedAndDeterministic(t *testing.T) {
 	writeFixtureFile(t, root, "go.mod", "module example.com/tmp\n\ngo 1.26\n")
 	writeFixtureFile(t, root, "real.go", "package tmp\n")
 	writeFixtureFile(t, root, "notes.md", "# notes\n")
-	writeFixtureFile(t, root, "tagged.go", "//go:build ignore\n\npackage tmp\n")
+	writeFixtureFile(t, root, "_draft.go", "package tmp\n")
 	writeFixtureFile(t, root, "vendor/x.go", "package x\n")
 	writeFixtureFile(t, root, ".hidden/y.go", "package y\n")
 

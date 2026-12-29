@@ -136,6 +136,7 @@ func TestStaleWalkVisitsOnlyDiscoveredFiles(t *testing.T) {
 	writeFixture(t, root, "go.mod", "module example.com/stale\n\ngo 1.24\n")
 	writeFixture(t, root, "main.go", "package main\n\nfunc main() {}\n")
 	writeFixture(t, root, "tagged.go", "//go:build ignore\n\npackage main\n")
+	writeFixture(t, root, "_draft.go", "package main\n")
 	writeOversizeGoFileForQuery(t, root, "big.go")
 
 	d, err := discover.DiscoverAll(root)
@@ -147,8 +148,7 @@ func TestStaleWalkVisitsOnlyDiscoveredFiles(t *testing.T) {
 		want[f.RelPath] = true
 	}
 	for _, e := range d.Excluded {
-		switch e.GetReason() {
-		case schema.ExclusionReason_EXCLUSION_REASON_BUILD_TAG, schema.ExclusionReason_EXCLUSION_REASON_SIZE_LIMIT:
+		if e.GetReason() == schema.ExclusionReason_EXCLUSION_REASON_SIZE_LIMIT {
 			want[e.GetPath()] = true
 		}
 	}
@@ -156,6 +156,9 @@ func TestStaleWalkVisitsOnlyDiscoveredFiles(t *testing.T) {
 		if !want[p] {
 			t.Fatalf("DiscoverAll did not return or record %s, so the fixture does not test it: %v", p, want)
 		}
+	}
+	if want["_draft.go"] {
+		t.Fatal("DiscoverAll returned _draft.go, which the go command ignores")
 	}
 
 	got := map[string]bool{}

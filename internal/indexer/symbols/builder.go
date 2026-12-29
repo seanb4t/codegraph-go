@@ -3,6 +3,7 @@ package symbols
 import (
 	"sort"
 
+	"github.com/seanb4t/codegraph-go/internal/indexer/gobuild"
 	"github.com/seanb4t/codegraph-go/internal/indexer/goextract"
 	"github.com/seanb4t/codegraph-go/internal/schema"
 )
@@ -47,6 +48,11 @@ type data struct {
 	// written in the callee's file, so it resolves in that module first.
 	moduleOf map[string]string
 
+	// constraintOf maps each Go file with a build constraint to it, and
+	// builds answers which files the build of such a file has.
+	constraintOf map[string]string
+	builds       *gobuild.Builds
+
 	// storedSets are the overload sets the store holds for the files a
 	// sync does not reparse, and storedEdges the contains, embeds,
 	// extends, declared implements and binding edges those files own.
@@ -57,10 +63,9 @@ type data struct {
 	// a syntax error.
 	syntaxErrorFiles map[string]bool
 
-	// typeNames are the names of the type nodes, for the known-type rule
-	// of the type filter, and typesByName the ids of the type nodes under
-	// each name, for the subtype walk. Freeze fills both.
-	typeNames   map[string]bool
+	// typesByName holds the ids of the type nodes under each name, for the
+	// known-type rule of the type filter and the subtype walk. Freeze fills
+	// it.
 	typesByName map[string][]string
 	// goFieldsByName holds the ids of the Go field nodes under each
 	// name, for a write through a receiver of unknown type. Freeze fills
@@ -92,7 +97,8 @@ type Builder struct {
 	frozen bool
 }
 
-// NewBuilder returns an empty Builder.
+// NewBuilder returns an empty Builder, whose default build has the platform
+// of the running binary.
 func NewBuilder() *Builder {
 	return &Builder{d: &data{
 		candidates:       make(map[string]map[string][]Candidate),
@@ -105,6 +111,8 @@ func NewBuilder() *Builder {
 		declared:         make(map[string]*schema.Node),
 		interfaceMethods: make(map[string][]goextract.MethodSpec),
 		moduleOf:         make(map[string]string),
+		constraintOf:     make(map[string]string),
+		builds:           gobuild.NewBuilds(gobuild.Host()),
 		storedSets:       make(map[string]StoredSet),
 		writtenIncludes:  make(map[string][]string),
 		failedFiles:      make(map[string]bool),
@@ -177,6 +185,20 @@ func (b *Builder) SetModule(file, moduleKey string) {
 	b.write().moduleOf[file] = moduleKey
 }
 
+// SetPlatform sets the platform of the default build. Call it before
+// AddResults, which finds the type of a method in the build of its file.
+func (b *Builder) SetPlatform(p gobuild.Platform) {
+	b.write().builds = gobuild.NewBuilds(p)
+}
+
+// SetBuildConstraint records the build constraint of file. A file with an
+// empty one has none.
+func (b *Builder) SetBuildConstraint(file, constraint string) {
+	if d := b.write(); constraint != "" {
+		d.constraintOf[file] = constraint
+	}
+}
+
 // MarkSyntaxErrors records that the parser recovered from a syntax error
 // in file.
 func (b *Builder) MarkSyntaxErrors(file string) {
@@ -225,6 +247,7 @@ func (b *Builder) AddResults(decls []Declarations) {
 			b.SetArity(id, arity)
 		}
 		b.SetModule(decl.RelPath, decl.ImportPath)
+		b.SetBuildConstraint(decl.RelPath, decl.BuildConstraint)
 		if decl.SyntaxErrors {
 			b.MarkSyntaxErrors(decl.RelPath)
 		}
@@ -239,14 +262,14 @@ func (b *Builder) AddResults(decls []Declarations) {
 			b.addSymbols(decl)
 		}
 	}
-	// The type of an outside member can be in any file, so this loop needs
-	// the symbols of all of them.
+	// The type of an outside member can be in any file that the build of
+	// its own file has, so this loop needs the symbols of all of them.
 	for _, decl := range decls {
 		if decl.Err != nil {
 			continue
 		}
 		for _, m := range decl.OutsideMembers {
-			owner, ok := d.typeIn(decl.ImportPath, m.TypeName)
+			owner, ok := View{d: d}.In(decl.RelPath).TypeIn(decl.ImportPath, m.TypeName)
 			if member := d.nodes[m.ID]; ok && member != nil {
 				b.AddMember(owner.ID, member)
 			}
@@ -301,7 +324,6 @@ func (b *Builder) Collisions() int { return b.d.collisions }
 func (b *Builder) Freeze() View {
 	d := b.write()
 	b.frozen = true
-	d.typeNames = make(map[string]bool)
 	d.typesByName = make(map[string][]string)
 	d.goFieldsByName = make(map[string][]string)
 	d.cDefinitionsByName = make(map[string][]string)
@@ -314,7 +336,6 @@ func (b *Builder) Freeze() View {
 			d.interfaceMethods[id] = specs
 		}
 		if IsTypeKind(n.Kind) {
-			d.typeNames[n.Name] = true
 			d.typesByName[n.Name] = append(d.typesByName[n.Name], id)
 		}
 		if n.Kind == goextract.KindField && n.Language == "go" {

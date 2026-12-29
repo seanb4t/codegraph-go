@@ -1,7 +1,6 @@
 package discover
 
 import (
-	"go/build"
 	"io/fs"
 	"path/filepath"
 	"sort"
@@ -33,14 +32,6 @@ func newExcludedFile(relPath string, reason schema.ExclusionReason, detail strin
 		Detail:    detail,
 		SizeBytes: sizeBytes,
 	}
-}
-
-// buildTagDetail renders the build context Discover's Go build-tag check
-// (decision point 3) matched against — the SAME context, never
-// runtime.GOOS/GOARCH, which a GOOS/GOARCH environment override would
-// desynchronise from what MatchFile actually evaluated.
-func buildTagDetail(ctx build.Context) string {
-	return ctx.GOOS + "/" + ctx.GOARCH
 }
 
 // dirExclusionReason returns the exclusion reason of a directory that a
@@ -124,14 +115,13 @@ func sizeLimitDetail(sizeBytes int64) string {
 // the next check. A directory or a file that a git ignore rule of the
 // root's work tree excludes gets one record, DIR_GITIGNORED for a
 // directory and GITIGNORED for a file, and the walk does not visit the
-// contents of the directory. (2) a file
+// contents of the directory. (2) A file
 // whose extension is not registered in the extension->language registry
-// (languages.go) gets an UNSUPPORTED_EXTENSION record (D-03). (3) a Go
-// source file that go/build.Context.MatchFile reports does not belong to
-// the default build context (GOOS/GOARCH, build tags) — the same
-// primitive the go toolchain itself uses, gated to Language=="go" only
-// since no other registered language has a build-tag concept — gets a
-// BUILD_TAG record. (4) a file whose stat size is strictly greater than
+// (languages.go) gets an UNSUPPORTED_EXTENSION record (D-03). (3) A Go
+// file whose name starts with an underscore or a dot, which the go command
+// ignores, gets an IGNORED_NAME record. The walk does not read the build
+// constraint of a Go file: pass 1 does, and each such file is in the index.
+// (4) A file whose stat size is strictly greater than
 // parser.MaxSourceBytes gets a SIZE_LIMIT record (D-04); its bytes are
 // never read at discovery time — parser.ErrSourceTooLarge remains the
 // backstop for a file that grows between this stat and Extract's later
@@ -153,7 +143,6 @@ func sizeLimitDetail(sizeBytes int64) string {
 // DiscoverAll returns the error of NewDirFilter before it walks, such as
 // one that wraps indexdir.ErrIndexRefused for an index outside root.
 func DiscoverAll(root string) (Discovery, error) {
-	ctx := build.Default
 	var pending []pendingFile
 	var excluded []*schema.ExcludedFile
 
@@ -204,7 +193,7 @@ func DiscoverAll(root string) (Discovery, error) {
 		relPath = filepath.ToSlash(relPath)
 
 		// Phase 10 D-01: stat every regular file the walker visits BEFORE
-		// the extension/build-tag/size checks — the size is needed for
+		// the extension/name/size checks — the size is needed for
 		// every record kind this walk can produce (a discovered file's
 		// own SizeBytes, or any excluded-file record), so computing it
 		// once here, up front, avoids a second lstat at any exclusion
@@ -214,8 +203,13 @@ func DiscoverAll(root string) (Discovery, error) {
 			return err
 		}
 
-		if verdict == SkipIgnored {
+		switch verdict {
+		case SkipIgnored:
 			excluded = append(excluded, newExcludedFile(relPath, schema.ExclusionReason_EXCLUSION_REASON_GITIGNORED, d.Name(), info.Size()))
+			return nil
+		case SkipGoName:
+			// Decision point 3.
+			excluded = append(excluded, newExcludedFile(relPath, schema.ExclusionReason_EXCLUSION_REASON_IGNORED_NAME, d.Name(), info.Size()))
 			return nil
 		}
 
@@ -230,22 +224,6 @@ func DiscoverAll(root string) (Discovery, error) {
 		abs, err := filepath.Abs(p)
 		if err != nil {
 			return err
-		}
-
-		// Decision point 3.
-		if spec.ID == "go" {
-			// Pitfall 5: MatchFile must be given the file's OWN parent
-			// directory, never a hoisted/cached value, or build-tag
-			// evaluation silently mis-fires. No other registered language
-			// has a build-tag concept, so this stays Go-only.
-			match, err := ctx.MatchFile(filepath.Dir(abs), filepath.Base(abs))
-			if err != nil {
-				return err
-			}
-			if !match {
-				excluded = append(excluded, newExcludedFile(relPath, schema.ExclusionReason_EXCLUSION_REASON_BUILD_TAG, buildTagDetail(ctx), info.Size()))
-				return nil
-			}
 		}
 
 		// Decision point 4 (NEW, D-04): the bytes are never read here —

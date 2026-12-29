@@ -1144,7 +1144,7 @@ message GetEditorLinkResponse {
 }
 
 // ExclusionReason (Phase 10, plan 10-01) is a UI-LOCAL closed enum with
-// the same eight values, numbered IDENTICALLY to
+// the same nine values, numbered IDENTICALLY to
 // internal/schema/graph.proto's codegraph.v1.ExclusionReason (D-08).
 // ui.proto imports nothing today and its TS generator is scoped to this
 // one file (buf.gen.ts.yaml) — importing graph.proto would break
@@ -1161,6 +1161,7 @@ enum ExclusionReason {
   EXCLUSION_REASON_SIZE_LIMIT = 5;
   EXCLUSION_REASON_DIR_GITIGNORED = 6;
   EXCLUSION_REASON_GITIGNORED = 7;
+  EXCLUSION_REASON_IGNORED_NAME = 8;
 }
 
 // CoverageRowKind (Phase 10, plan 10-01) distinguishes a CoverageRow's

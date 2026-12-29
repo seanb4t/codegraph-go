@@ -3,13 +3,13 @@
   "id": "go/source-boundaries",
   "language": "go",
   "partition": "development",
-  "expectationRevision": 1,
+  "expectationRevision": 2,
   "labeling": "complete",
   "dimension": "source-boundaries",
   "construct": "unicode, repeated names, build tags, vendored and generated files",
   "status": "supported",
   "targetSpec": "openspec/specs/graph-index/spec.md@a7b9050f",
-  "evidence": "scip-go definitions and enclosing ranges; reviewed call annotations",
+  "evidence": "scip-go definitions and enclosing ranges; reviewed call annotations and the declaration of tagged.go, which scip-go does not read",
   "buildContext": "default tags",
   "scope": {
     "roles": [
@@ -203,6 +203,29 @@
           "col": 33
         }
       }
+    },
+    {
+      "id": "Tagged",
+      "path": "tagged.go",
+      "owner": "",
+      "role": "function",
+      "name": "Tagged",
+      "at": {
+        "line": 5,
+        "col": 5
+      },
+      "spanRule": "go-func-decl",
+      "span": {
+        "start": {
+          "line": 5,
+          "col": 0
+        },
+        "end": {
+          "line": 5,
+          "col": 39
+        }
+      },
+      "evidence": "reviewed"
     }
   ],
   "relationships": [
@@ -225,7 +248,6 @@
     "vendor/example.com/dep/dep.go"
   ],
   "excluded": {
-    "tagged.go": "EXCLUSION_REASON_BUILD_TAG",
     "vendor/example.com/dep/dep.go": "EXCLUSION_REASON_DIR_VENDOR"
   }
 }

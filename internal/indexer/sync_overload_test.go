@@ -2,6 +2,7 @@ package indexer
 
 import (
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/seanb4t/codegraph-go/internal/indexer/goextract"
@@ -16,19 +17,14 @@ import (
 // index of each file must name what the file owns.
 func TestSyncOverloadSetFollowsItsMembers(t *testing.T) {
 	const (
-		goMod  = "module example.com/m\n\ngo 1.27\n"
-		goType = "package m\n\ntype T struct{}\n"
-		goPair = "package m\n\nfunc (T) M(a int) {}\nfunc (T) M(a string) {}\n"
-		goBool = "package m\n\nfunc (T) M(a bool) {}\n"
-		goInt  = "package m\n\nfunc (T) M(a int) {}\n"
-
 		csPair  = "namespace P;\n\npublic partial class T\n{\n    public void M(int a) { }\n    public void M(string a) { }\n}\n"
+		csInt   = "namespace P;\n\npublic partial class T\n{\n    public void M(int a) { }\n}\n"
 		csBool  = "namespace P;\n\npublic partial class T\n{\n    public void M(bool a) { }\n}\n"
 		csEmpty = "namespace P;\n\npublic partial class T\n{\n}\n"
 	)
-	// use.go keeps an edge in the graph when the type is gone.
-	goTree := map[string]string{"go.mod": goMod, "t.go": goType, "a.go": goPair, "use.go": "package m\n\nfunc f() { g() }\nfunc g() {}\n"}
-	csTree := map[string]string{"A.cs": csPair, "B.cs": csEmpty}
+	// The parts of a C# type declare members of one owner in several files.
+	// The methods of a Go type do too, but Go has no overload set.
+	tree := func(a, b string) map[string]string { return map[string]string{"A.cs": a, "B.cs": b} }
 
 	for _, tc := range []struct {
 		name  string
@@ -36,32 +32,20 @@ func TestSyncOverloadSetFollowsItsMembers(t *testing.T) {
 		// Each step is what one sync takes.
 		steps [][]syncStep
 	}{
-		{"Go, a copy of a signature dissolves a set of two files", goTree, [][]syncStep{
-			{edit("b.go", goBool)}, {edit("b.go", goInt)}, {edit("a.go", goPair+"\n// edit\n")},
-		}},
-		{"Go, an edit of the file of a set dissolves it", goTree, [][]syncStep{
-			{edit("a.go", goInt)},
-		}},
-		{"Go, a copy of a signature dissolves a set of one file", goTree, [][]syncStep{
-			{edit("b.go", goInt)}, {edit("a.go", goPair+"\n// edit\n")},
-		}},
-		{"Go, the type of a set of two files goes away", goTree, [][]syncStep{
-			{edit("b.go", goBool)}, {edit("t.go", "package m\n")}, {edit("a.go", goPair+"\n// edit\n")},
-		}},
-		{"Go, the type of a set of one file goes away", goTree, [][]syncStep{
-			{edit("t.go", "package m\n")}, {edit("a.go", goPair+"\n// edit\n")},
-		}},
-		{"Go, a second overload in another file makes a set", map[string]string{"go.mod": goMod, "t.go": goType, "b.go": goBool}, [][]syncStep{
-			{edit("a.go", goInt)}, {edit("b.go", goBool+"\n// edit\n")}, {drop("a.go")},
-		}},
-		{"Go, a set spans two files and returns to one", goTree, [][]syncStep{
-			{edit("b.go", goBool)}, {drop("b.go")}, {edit("b.go", goBool)}, {drop("a.go")}, {edit("a.go", goPair)},
-		}},
-		{"Go, the type moves to another file", goTree, [][]syncStep{
-			{edit("b.go", goBool)}, {drop("t.go"), edit("u.go", goType)}, {edit("a.go", goPair+"\n// edit\n")},
-		}},
-		{"C#, a set spans two parts and returns to one", csTree, [][]syncStep{
+		{"a set spans two parts and returns to one", tree(csPair, csEmpty), [][]syncStep{
 			{edit("B.cs", csBool)}, {edit("B.cs", csEmpty)}, {edit("B.cs", csBool)}, {drop("A.cs")}, {edit("A.cs", csPair)},
+		}},
+		{"an edit of the file of a set dissolves it", tree(csPair, csEmpty), [][]syncStep{
+			{edit("A.cs", csInt)}, {edit("B.cs", csEmpty+"\n// edit\n")},
+		}},
+		{"a second overload in another part makes a set", tree(csEmpty, csBool), [][]syncStep{
+			{edit("A.cs", csInt)}, {edit("B.cs", csBool+"\n// edit\n")}, {drop("A.cs")},
+		}},
+		{"a part with members of a set leaves the type", tree(csPair, csBool), [][]syncStep{
+			{edit("B.cs", strings.Replace(csBool, "class T", "class U", 1))}, {edit("A.cs", csPair+"\n// edit\n")},
+		}},
+		{"a set of two parts dissolves", tree(csInt, csBool), [][]syncStep{
+			{edit("B.cs", csEmpty)}, {edit("A.cs", csInt+"\n// edit\n")},
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

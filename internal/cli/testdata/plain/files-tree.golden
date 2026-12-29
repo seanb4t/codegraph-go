@@ -4,3 +4,4 @@ pkga/
 pkgb/
   pkgb.go (go)
 main.go (go)
+skip_linux.go (go)

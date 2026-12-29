@@ -27,9 +27,9 @@ import (
 
 // ProductionFileCount is the default corpus size for the PERF-02/INDX-06
 // CI gate: comfortably above the literal "100k+ files" requirement so
-// internal/indexer's own Discover skip logic (build-tag-excluded files,
-// vendor/ and dot-prefixed directories) can never push the effective
-// indexed file count back under 100k.
+// internal/indexer's own Discover skip logic (vendor/ and dot-prefixed
+// directories) can never push the effective indexed file count back under
+// 100k.
 const ProductionFileCount = 120000
 
 // Language population weights. Go dominates (this project's first-priority

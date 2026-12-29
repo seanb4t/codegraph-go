@@ -130,11 +130,14 @@ func joinNodeRefs(nodes []*schema.Node, suffix func(i int) string) string {
 }
 
 // nodeFacts returns the lines that follow the location of a definition:
-// its module, when it has one, and the owner and the language of a field.
-// The owner line names the qualified name of the node that contains the
-// field.
+// the build constraint of its file and its module, when it has them, and the
+// owner and the language of a field. The owner line names the qualified name
+// of the node that contains the field.
 func nodeFacts(d *DefinitionDetail) []string {
 	var lines []string
+	if d.Build != "" {
+		lines = append(lines, fmt.Sprintf("**Build:** `%s`", d.Build))
+	}
 	if d.Node.Module != "" {
 		lines = append(lines, "**Module:** "+d.Node.Module)
 	}
@@ -151,8 +154,8 @@ func nodeFacts(d *DefinitionDetail) []string {
 // in its fixed regions (D-05b): "**name** (kind)", a blank line,
 // "**Location:**", "**Signature:**", the fixed Trail line, "**Calls →**"
 // (forward edges), and "**Called by ←**" (reverse edges) — each entry
-// list comma-joined via joinNodeRefs. A module, and the owner and language
-// of a field, follow the location (nodeFacts). A data kind adds "**Accessed by ←**"
+// list comma-joined via joinNodeRefs. The build constraint of the file, a module,
+// and the owner and language of a field follow the location (nodeFacts). A data kind adds "**Accessed by ←**"
 // and "**Initialized to →**", also for an empty list.
 func RenderNode(d *DefinitionDetail) string {
 	n := d.Node
@@ -218,17 +221,8 @@ const (
 	nodeMultiDefListCap    = 20
 )
 
-// nodeSectionFetch resolves the full-body render inputs (verbatim
-// on-disk source, the forward/reverse call trail and a field's owner)
-// for one multi-def candidate. RenderNodeMultiDef calls this LAZILY, in matches order,
-// and stops calling it once HARD_CAP renders have been produced —
-// mirroring the documented loop (RESEARCH §8) so a symbol with far more
-// definitions than the budget allows never pays the I/O cost of
-// resolving bodies past HARD_CAP.
-type nodeSectionFetch func(n *schema.Node) (*DefinitionDetail, error)
-
 // renderNodeSection renders one multi-def candidate's full detail
-// (name/kind, Location, Module when there is one, Signature, verbatim source, and — only when
+// (name/kind, Location, Build and Module when there is one, Signature, verbatim source, and — only when
 // non-empty — the Trail/Calls/CalledBy lines): the documented
 // renderNodeSection(cg, n, true) (RESEARCH §8). d.Source is the
 // definition's ENCLOSING FILE's full content — renderNodeSection slices
@@ -281,16 +275,16 @@ func renderNodeSection(d *DefinitionDetail) string {
 // definitions overflow the cap or budget, a "**Other definitions**"
 // list follows — capped at LIST_CAP entries with a trailing "+K more"
 // line beyond that — plus a closing "Need one of these in full?" hint.
-func RenderNodeMultiDef(symbol string, matches []*schema.Node, fetch nodeSectionFetch) (string, error) {
+func RenderNodeMultiDef(m *MultiDefDetail) (string, error) {
 	var rendered []string
 	var listed []*schema.Node
 	used := 0
-	for _, n := range matches {
+	for _, n := range m.Matches {
 		if len(rendered) >= nodeMultiDefHardCap {
 			listed = append(listed, n)
 			continue
 		}
-		d, err := fetch(n)
+		d, err := m.Definition(n)
 		if err != nil {
 			return "", err
 		}
@@ -304,7 +298,7 @@ func RenderNodeMultiDef(symbol string, matches []*schema.Node, fetch nodeSection
 	}
 
 	var b strings.Builder
-	fmt.Fprintf(&b, "**%s**\n", DefinitionsHeading(len(matches), symbol))
+	fmt.Fprintf(&b, "**%s**\n", DefinitionsHeading(len(m.Matches), m.Symbol))
 	overflowClause := ""
 	if len(listed) > 0 {
 		overflowClause = fmt.Sprintf("; %d more listed below", len(listed))
@@ -318,7 +312,11 @@ func RenderNodeMultiDef(symbol string, matches []*schema.Node, fetch nodeSection
 		b.WriteString("**Other definitions**\n")
 		capped, more := CapDefinitions(listed)
 		for _, n := range capped {
-			fmt.Fprintf(&b, "- `%s` (%s) — %s:%d\n", n.Name, KindLabel(n.Kind, n.Module), n.FilePath, n.StartLine)
+			location, err := m.ListedLocation(n)
+			if err != nil {
+				return "", err
+			}
+			fmt.Fprintf(&b, "- `%s` (%s) — %s\n", n.Name, KindLabel(n.Kind, n.Module), location)
 		}
 		if more > 0 {
 			fmt.Fprintf(&b, "- … +%d more\n", more)

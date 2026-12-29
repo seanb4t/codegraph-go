@@ -48,6 +48,7 @@ type pendingRef struct {
 // type. An undecidable call reaches its overload set (D14). Calls depends
 // only on r, view and h, and it starts no goroutine.
 func Calls(view symbols.View, h symbols.Hierarchy, r goextract.FileResult) CallOutput {
+	view = view.In(r.RelPath)
 	rs := newResolver(view, h)
 	// Types records the waits of the glob names.
 	r, _ = bindGlobs(view, r)

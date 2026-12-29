@@ -16,6 +16,7 @@ import (
 const (
 	buildTag       = schema.ExclusionReason_EXCLUSION_REASON_BUILD_TAG
 	sizeLimit      = schema.ExclusionReason_EXCLUSION_REASON_SIZE_LIMIT
+	ignoredName    = schema.ExclusionReason_EXCLUSION_REASON_IGNORED_NAME
 	unsupportedExt = schema.ExclusionReason_EXCLUSION_REASON_UNSUPPORTED_EXTENSION
 	gitignored     = schema.ExclusionReason_EXCLUSION_REASON_GITIGNORED
 	dirVendor      = schema.ExclusionReason_EXCLUSION_REASON_DIR_VENDOR

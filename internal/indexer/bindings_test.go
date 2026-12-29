@@ -328,6 +328,10 @@ func TestBindingsWithheldBySyntaxErrors(t *testing.T) {
 		"broken.py":  pyCall + pyDamage,
 		"target.py":  pyCall,
 		"patcher.py": "import target\nfrom lib import run\n\n\ndef patch():\n    target.handler = run\n" + pyDamage,
+		"own.py":     "def work():\n    return 0\n\n\ndef call():\n    work()\n",
+		"restore.py": "import own\n\n\ndef restore():\n    own.work = own.work\n" + pyDamage,
+		"kept.py":    "def work():\n    return 0\n\n\ndef call():\n    work()\n",
+		"keeper.py":  "import kept\n\n\ndef keep():\n    kept.work = kept.work\n",
 	}))
 	// A write from a file with a syntax error withholds the call, even
 	// when it assigns the same function.
@@ -336,6 +340,13 @@ func TestBindingsWithheldBySyntaxErrors(t *testing.T) {
 	}
 	if calls := dataEdges(t, r, "target.py", goextract.KindFunction, "call", goextract.RefKindCalls); len(calls) != 0 {
 		t.Errorf("target.py: call calls %v, want none: patcher.py writes handler and has a syntax error", calls)
+	}
+	// The same holds for a function that a file assigns to itself.
+	for path, want := range map[string]bool{"own.py": false, "kept.py": true} {
+		calls := dataEdges(t, r, path, goextract.KindFunction, "call", goextract.RefKindCalls)
+		if _, ok := calls["function work"]; ok != want {
+			t.Errorf("%s: call calls %v, want a call of work = %v", path, calls, want)
+		}
 	}
 	for _, c := range []struct {
 		path, kind string

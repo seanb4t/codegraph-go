@@ -394,7 +394,7 @@ func (e *Engine) NodeSelected(sel Selector, file string, line *int) (string, err
 	case NodeDetailModeSingleDef:
 		return RenderNode(d.Definition), nil
 	default:
-		return RenderNodeMultiDef(d.Multi.Symbol, d.Multi.Matches, d.Multi.Definition)
+		return RenderNodeMultiDef(d.Multi)
 	}
 }
 

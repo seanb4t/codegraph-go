@@ -36,7 +36,7 @@ func (f *traverseFakeReader) GetNode(id string) (*schema.Node, error) {
 }
 
 func (f *traverseFakeReader) GetFile(string) (*schema.File, error) {
-	return nil, errors.New("traverseFakeReader: GetFile not implemented")
+	return nil, graphstore.ErrNotFound
 }
 
 // GetMeta answers as a store with no Meta record does.

@@ -726,9 +726,7 @@ func assertFilesPathSet(t *testing.T, got []FileEntry, want []string) {
 // file's rawFilePaths already establishes for TestFiles (comparing against
 // the graph's own IterateFiles rather than re-implementing Files'
 // filtering), applied here so each subtest's expected set is derived from
-// what the indexer actually produced (which varies by build tags/platform
-// -- e.g. skip_linux.go is excluded on darwin but present on linux) rather
-// than a hardcoded, platform-fragile literal list.
+// what the indexer actually produced rather than from a hardcoded list.
 func expectedGlobMatches(t *testing.T, raw []string, pattern string) []string {
 	t.Helper()
 	var want []string

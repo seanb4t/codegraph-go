@@ -36,6 +36,14 @@ func IsCurrentExtractorRevision(m *Meta) bool {
 	return m.GetExtractorRevision() == ExtractorRevision
 }
 
+// IsForPlatform reports whether a binary of platform, such as darwin/arm64,
+// wrote m. The edges of a Go reference go to the copy of a declaration that
+// this platform has, so a store of another one needs a full index. A nil m,
+// and a m with no platform, are of no platform.
+func IsForPlatform(m *Meta, platform string) bool {
+	return m.GetPlatform() == platform
+}
+
 // NewerIndexAdvice names the two exits from an index that a newer
 // codegraph wrote. The sync error and the status advisory both end with
 // it.

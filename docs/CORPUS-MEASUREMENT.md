@@ -22,8 +22,8 @@ Do NOT hand-edit this file.
 |------|-----------|---------------------|---------------|
 | calls | 29406 | google/guava | 92059 |
 | extends | 1265 | google/guava | 2553 |
-| implements | 509 | gohugoio/hugo | 1068 |
-| imports | 1080 | gohugoio/hugo | 2163 |
+| implements | 509 | gohugoio/hugo | 1072 |
+| imports | 1080 | gohugoio/hugo | 2187 |
 | instantiates | 938 | google/guava | 6270 |
 | overrides | 2329 | google/guava | 9687 |
 | references | 6531 | google/guava | 29959 |
@@ -34,7 +34,7 @@ Do NOT hand-edit this file.
 
 | Language | Total Files | Supplying Repositories |
 |----------|-------------|----------------------|
-| go | 889 (PASS) | gohugoio/hugo |
+| go | 906 (PASS) | gohugoio/hugo |
 | java | 3229 (PASS) | google/guava |
 | csharp | 216 (PASS) | serilog/serilog |
 | python | 37 (PASS) | psf/requests |
@@ -65,20 +65,20 @@ Do NOT hand-edit this file.
 - **License:** Apache-2.0
 - **Tracked files:** 2547
 - **Edges by kind:**
-  - calls: 12091
-  - contains: 14961
+  - calls: 12228
+  - contains: 15103
   - embeds: 155
   - extends: 131
-  - implements: 1068
-  - imports: 2163
-  - instantiates: 1124
+  - implements: 1072
+  - imports: 2187
+  - instantiates: 1133
   - overrides: 25
-  - references: 13542
-  - returns: 1096
+  - references: 13743
+  - returns: 1098
   - type_of: 30
 - **Files by language:**
   - c: 4
-  - go: 889
+  - go: 906
   - javascript: 25
 ### google/guava (94f39958)
 

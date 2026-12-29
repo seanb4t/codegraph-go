@@ -201,7 +201,8 @@ export const REASON_LABELS: Record<string, string> = {
 	EXCLUSION_REASON_BUILD_TAG: 'Excluded by build constraints',
 	EXCLUSION_REASON_SIZE_LIMIT: 'Over the size limit',
 	EXCLUSION_REASON_DIR_GITIGNORED: 'Directory ignored by git (pruned)',
-	EXCLUSION_REASON_GITIGNORED: 'Ignored by git'
+	EXCLUSION_REASON_GITIGNORED: 'Ignored by git',
+	EXCLUSION_REASON_IGNORED_NAME: 'Name ignored by the go command'
 };
 
 // reasonLabel falls back to "Unknown reason (<key>)" for

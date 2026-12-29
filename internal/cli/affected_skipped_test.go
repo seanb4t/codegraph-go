@@ -22,7 +22,7 @@ func TestAffectedNotesSkippedTests(t *testing.T) {
 		testOfA        = "1 affected test(s):\n  TestA (function) a_test.go:5\n"
 		skipped329Note = "the index skipped 329 test files, so a test can be missing; see codegraph status --skipped"
 	)
-	goTests := skipped(329, "t/a%d_test.go", buildTag)
+	goTests := skipped(329, "t/a%d_test.go", sizeLimit)
 
 	for _, tc := range []struct {
 		name    string
@@ -55,11 +55,17 @@ func TestAffectedNotesSkippedTests(t *testing.T) {
 		{
 			name: "a skipped file that is no test",
 			records: []*schema.ExcludedFile{
-				{Path: "lib/open_windows.go", Reason: buildTag, Detail: "darwin/arm64"},
+				{Path: "lib/tables.go", Reason: sizeLimit, SizeBytes: 5242880},
 				{Path: "ignored_test.go", Reason: gitignored},
 			},
 			file: "a.go",
 			want: testOfA,
+		},
+		{
+			name:    "a test file with an ignored name",
+			records: []*schema.ExcludedFile{{Path: "_old_test.go", Reason: ignoredName}},
+			file:    "a.go",
+			want:    testOfA,
 		},
 		{
 			name:    "the note in JSON",

@@ -10,8 +10,8 @@ import "testing"
 // defined value, including UNSPECIFIED.
 func TestIsDirectoryExclusionCoversTheClosedEnum(t *testing.T) {
 	desc := ExclusionReason(0).Descriptor().Values()
-	if got := desc.Len(); got != 8 {
-		t.Fatalf("ExclusionReason has %d values, want 8 — this test's exhaustive switch must be revisited if the enum grows", got)
+	if got := desc.Len(); got != 9 {
+		t.Fatalf("ExclusionReason has %d values, want 9 — this test's exhaustive switch must be revisited if the enum grows", got)
 	}
 
 	wantDirectory := map[ExclusionReason]bool{
@@ -23,9 +23,10 @@ func TestIsDirectoryExclusionCoversTheClosedEnum(t *testing.T) {
 		ExclusionReason_EXCLUSION_REASON_SIZE_LIMIT:            false,
 		ExclusionReason_EXCLUSION_REASON_DIR_GITIGNORED:        true,
 		ExclusionReason_EXCLUSION_REASON_GITIGNORED:            false,
+		ExclusionReason_EXCLUSION_REASON_IGNORED_NAME:          false,
 	}
-	if len(wantDirectory) != 8 {
-		t.Fatalf("test fixture wantDirectory has %d entries, want 8 — this guard would be vacuous over the missing values", len(wantDirectory))
+	if len(wantDirectory) != 9 {
+		t.Fatalf("test fixture wantDirectory has %d entries, want 9 — this guard would be vacuous over the missing values", len(wantDirectory))
 	}
 
 	inspected := 0
@@ -40,8 +41,8 @@ func TestIsDirectoryExclusionCoversTheClosedEnum(t *testing.T) {
 		}
 		inspected++
 	}
-	if inspected != 8 {
-		t.Fatalf("inspected %d enum values, want 8 — this guard is vacuous otherwise", inspected)
+	if inspected != 9 {
+		t.Fatalf("inspected %d enum values, want 9 — this guard is vacuous otherwise", inspected)
 	}
 }
 
@@ -62,6 +63,7 @@ func TestExclusionReasonsAreClassified(t *testing.T) {
 		ExclusionReason_EXCLUSION_REASON_SIZE_LIMIT:            {"size-limit", true},
 		ExclusionReason_EXCLUSION_REASON_DIR_GITIGNORED:        {"dir-gitignored", false},
 		ExclusionReason_EXCLUSION_REASON_GITIGNORED:            {"gitignored", false},
+		ExclusionReason_EXCLUSION_REASON_IGNORED_NAME:          {"ignored-name", true},
 	}
 	values := ExclusionReason(0).Descriptor().Values()
 	if values.Len() != len(want) {

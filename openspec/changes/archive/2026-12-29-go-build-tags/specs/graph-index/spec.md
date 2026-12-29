@@ -43,7 +43,7 @@ The record of a Go file SHALL hold its whole build constraint as one expression:
 
 ### Requirement: A Go reference reaches only a declaration in the build of its file
 
-A call, a type reference, a read, a write, a method owner or a route in a Go file SHALL reach only a declaration whose constraint holds in the build of that file, or a declaration of that file itself. If no declaration of the name does, the reference SHALL get no edge. The build of a file SHALL be the default build of the index with the fewest changes of the system, the architecture and the tags that its constraint needs.
+A call, a type reference, a read, a write, a method owner or a route in a Go file SHALL reach only a declaration whose constraint holds in the build of that file, or a declaration of that file itself. If none does, the reference SHALL get no edge. The build of a file SHALL be the default build of the index with the fewest changes that its constraint needs. It SHALL have a system and an architecture that Go supports together, if such a build satisfies the constraint.
 
 #### Scenario: Two copies and a caller with no constraint
 
@@ -64,6 +64,11 @@ A call, a type reference, a read, a write, a method owner or a route in a Go fil
 
 - **WHEN** a test has `//go:build integration && !windows` and calls `Stat()`, which `stat_linux.go`, `stat_darwin.go` and `stat_windows.go` declare, and the index is made on macOS
 - **THEN** the only edge of the call goes to `Stat` of `stat_darwin.go`
+
+#### Scenario: A system with one architecture
+
+- **WHEN** a file with `//go:build js` calls `now()`, which `now_wasm.go` and `now_amd64.go` declare, and the index is made on macOS with the architecture `amd64`
+- **THEN** the only edge of the call goes to `now` of `now_wasm.go`
 
 #### Scenario: No declaration in the build
 
@@ -150,21 +155,31 @@ WHEN a sync finds a store that another system or another architecture wrote, the
 
 ### Requirement: A Go type implements only an interface of a common build
 
-An `implements` edge SHALL connect a Go type and an interface only if some build has the files of both.
+An `implements` edge SHALL connect a Go type and an interface only if some build has the files of both. A struct that embeds an interface names it, so that edge SHALL follow the requirement on references instead.
 
 #### Scenario: Two systems
 
 - **WHEN** `a_linux.go` declares an interface `Closer` with `Close()`, `b_windows.go` declares a struct `File` with a method `Close()`, and `c.go` with no constraint declares a struct `Sock` with a method `Close()`
 - **THEN** the index holds an `implements` edge from `Sock` to `Closer`, and none from `File`
 
+#### Scenario: An embedded interface in a file that no build has
+
+- **WHEN** `never.go` with `//go:build linux && windows` declares `type Wrap struct { Opener }` and a struct `Plain` with a method `Open()`, and `i.go` with no constraint declares the interface `Opener` with `Open()`
+- **THEN** the index holds an `implements` edge from `Wrap` to `Opener`, and none from `Plain`
+
 ### Requirement: A Go method overrides only a method in the build of its file
 
-An `overrides` edge from a Go method SHALL go only to a method whose constraint holds in the build of the file of the first method.
+An `overrides` edge from a Go method SHALL go only to a method whose constraint holds in the build of the file of the first method, or to a method of that file itself.
 
 #### Scenario: The embedded type has a method for each system
 
 - **WHEN** `c.go` declares `type Conn struct` and `type W struct { Conn }` with a method `Close` of `W`, `close_linux.go` and `close_darwin.go` each declare `Close` of `Conn`, and a user indexes the module on macOS
 - **THEN** the only `overrides` edge from `Close` of `W` goes to `close_darwin.go`
+
+#### Scenario: Two methods in a file that no build has
+
+- **WHEN** `never.go` with `//go:build linux && windows` declares a type `N` and `type O struct { N }`, each with a method `Stop`
+- **THEN** the index holds an `overrides` edge from `Stop` of `O` to `Stop` of `N`
 
 ### Requirement: A sync follows a change of a build constraint
 

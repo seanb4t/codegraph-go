@@ -2,6 +2,7 @@ package query
 
 import (
 	"errors"
+	"fmt"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -64,6 +65,8 @@ type FileDetail struct {
 // normalise these values (ENG-01): this type is a transcription of the
 // fetchers' output, not a reinterpretation of it.
 //
+// Build is the build constraint of the file of Node, or "" for none.
+//
 // Owner is the node that contains a field, found through its "contains"
 // edge. It is nil for every other kind and for a field with no owner.
 //
@@ -73,6 +76,7 @@ type FileDetail struct {
 // InitializedTo holds the targets of the node's binding=init edges.
 type DefinitionDetail struct {
 	Node          *schema.Node
+	Build         string
 	Owner         *schema.Node
 	Source        []byte
 	Calls         []*schema.Node
@@ -92,7 +96,7 @@ type DataAccess struct {
 
 // MultiDefDetail is Node()'s multi-definition shape, modelled as what it
 // actually is: a LAZY per-candidate protocol, not a flat struct (D-02).
-// RenderNodeMultiDef takes a fetch callback and invokes it lazily, only
+// RenderNodeMultiDef calls Definition lazily, only
 // for matches below nodeMultiDefHardCap, with the body-budget decision
 // interleaved into the same loop — a flat struct with one Node, one
 // Calls and one CalledBy cannot represent that, and an eager gather over
@@ -109,6 +113,9 @@ type MultiDefDetail struct {
 	Symbol     string
 	Matches    []*schema.Node
 	definition func(*schema.Node) (*DefinitionDetail, error)
+	// build returns the build constraint of the file at a path. A nil build
+	// knows no constraint.
+	build func(path string) (string, error)
 }
 
 // NewMultiDefDetail is MultiDefDetail's exported constructor, so a
@@ -124,6 +131,20 @@ func NewMultiDefDetail(symbol string, matches []*schema.Node, definition func(*s
 // lazy design exists to preserve.
 func (m *MultiDefDetail) Definition(n *schema.Node) (*DefinitionDetail, error) {
 	return m.definition(n)
+}
+
+// ListedLocation returns the location of n for the list of the definitions
+// that are not shown in full: its path and line, then the build constraint
+// of its file in brackets when it has one. It reads no source.
+func (m *MultiDefDetail) ListedLocation(n *schema.Node) (string, error) {
+	loc := Location{FilePath: n.FilePath, StartLine: n.StartLine}
+	if m.build != nil {
+		var err error
+		if loc.Build, err = m.build(n.FilePath); err != nil {
+			return "", err
+		}
+	}
+	return fmt.Sprintf("%s:%d%s", loc.FilePath, loc.StartLine, BuildSuffix(loc)), nil
 }
 
 // buildFileNodeDetail reads file fresh from disk through the existing
@@ -164,8 +185,8 @@ func (e *Engine) buildSingleDefDetail(node *schema.Node) (*DefinitionDetail, err
 	return e.gatherDefinition(node, rev, owners, access)
 }
 
-// gatherDefinition returns the trail of n from prebuilt indexes: its
-// calls, its callers from rev, the owner of a field from owners and the
+// gatherDefinition returns the build constraint of the file of n, and the
+// trail of n from prebuilt indexes: its calls, its callers from rev, the owner of a field from owners and the
 // data lines of a data kind from access. The single and the
 // multi-definition paths both gather through it, and the caller sets
 // Source.
@@ -178,13 +199,17 @@ func (e *Engine) gatherDefinition(n *schema.Node, rev map[string][]*schema.Edge,
 	if err != nil {
 		return nil, err
 	}
+	build, err := e.buildConstraint(n.FilePath)
+	if err != nil {
+		return nil, err
+	}
 	var owner *schema.Node
 	if n.Kind == goextract.KindField {
 		if owner, err = e.fieldOwner(n, owners); err != nil {
 			return nil, err
 		}
 	}
-	d := &DefinitionDetail{Node: n, Owner: owner, Calls: calls, CalledBy: sourceNodes(callers)}
+	d := &DefinitionDetail{Node: n, Build: build, Owner: owner, Calls: calls, CalledBy: sourceNodes(callers)}
 	if goextract.IsDataKind(n.Kind) {
 		if err := e.fillDataLines(d, access); err != nil {
 			return nil, err
@@ -281,7 +306,9 @@ func (e *Engine) buildMultiDefDetail(symbol string, matches []*schema.Node) (*Mu
 		return d, nil
 	}
 
-	return NewMultiDefDetail(symbol, matches, definition), nil
+	m := NewMultiDefDetail(symbol, matches, definition)
+	m.build = e.buildConstraint
+	return m, nil
 }
 
 // buildNodeDetail reproduces Node()'s branch structure exactly — the

@@ -16,6 +16,7 @@ import (
 	"github.com/seanb4t/codegraph-go/internal/indexdir"
 	"github.com/seanb4t/codegraph-go/internal/indexer/discover"
 	"github.com/seanb4t/codegraph-go/internal/indexer/extract"
+	"github.com/seanb4t/codegraph-go/internal/indexer/gobuild"
 	"github.com/seanb4t/codegraph-go/internal/indexer/goextract"
 	"github.com/seanb4t/codegraph-go/internal/indexer/resolve"
 	"github.com/seanb4t/codegraph-go/internal/indexer/routes"
@@ -200,7 +201,7 @@ func run(ctx context.Context, repoRoot, storeDir string, opts Options) (stats St
 	if err != nil {
 		return stats, err
 	}
-	built, buildErr := buildStore(ctx, staging, spillFile, repoRoot, discovery, workers, headCommitSHA, priorGeneration+1)
+	built, buildErr := buildStore(ctx, staging, spillFile, repoRoot, discovery, workers, opts.defaultPlatform(), headCommitSHA, priorGeneration+1)
 	// The Close of a staging store flushes it, so it comes before the
 	// exchange, and its error fails the run.
 	if err := errors.Join(buildErr, staging.Close()); err != nil {
@@ -252,7 +253,7 @@ type built struct {
 // every goroutine ended.
 func buildStore(
 	ctx context.Context, store graphstore.GraphStore, spillFile *spill.File,
-	repoRoot string, discovery discover.Discovery, workers int, commitSHA string, generation int64,
+	repoRoot string, discovery discover.Discovery, workers int, platform gobuild.Platform, commitSHA string, generation int64,
 ) (built, error) {
 	files := discovery.Files
 	st := &runState{
@@ -300,7 +301,7 @@ func buildStore(
 	out.skipped = int(skipped.Load())
 
 	// Route detection.
-	if err := detectRoutes(ctx, st, repoRoot, files, workers, setup); err != nil {
+	if err := detectRoutes(ctx, st, repoRoot, files, workers, platform, setup); err != nil {
 		return out, err
 	}
 	records := len(st.offsets)
@@ -308,6 +309,7 @@ func buildStore(
 	// Barrier 1: the declarations go into the builder in record order,
 	// because the builder keeps candidates in the order it gets them.
 	builder := symbols.NewBuilder()
+	builder.SetPlatform(platform)
 	builder.AddResults(st.decls)
 	view := builder.Freeze()
 	// The view holds the nodes now. The rest of the declarations, such as
@@ -349,7 +351,7 @@ func buildStore(
 	st.units = make(chan stagedUnit, min(workers, records))
 	st.noFile = make([]resolve.NoFileEdges, records)
 	tail := func(w graphstore.Writer, staged *stagedCounts) error {
-		return stageTail(w, staged, view, h, global, st.noFile, discovery.Excluded, commitSHA, generation)
+		return stageTail(w, staged, view, h, global, st.noFile, discovery.Excluded, commitSHA, generation, platform)
 	}
 	var counts stagedCounts
 	g, gctx := errgroup.WithContext(ctx)
@@ -436,16 +438,13 @@ func declarationOf(r goextract.FileResult) symbols.Declarations {
 // those of a file.
 func detectRoutes(
 	ctx context.Context, st *runState, repoRoot string, files []discover.DiscoveredFile, workers int,
-	setup func() (*parserCache, func(), error),
+	platform gobuild.Platform, setup func() (*parserCache, func(), error),
 ) error {
 	active := activeRouteDetectors(repoRoot, files)
 	if len(active) == 0 {
 		return nil
 	}
-	globalByLang := make(map[string]map[string]string, len(active))
-	for lang := range active {
-		globalByLang[lang] = buildGlobalHandlerIndex(st.decls, lang)
-	}
+	handlers := newGlobalHandlers(st.decls, active, gobuild.NewBuilds(platform))
 	var targets []int
 	for i, f := range files {
 		if len(active[f.Language]) > 0 && st.decls[i].Err == nil {
@@ -473,7 +472,7 @@ func detectRoutes(
 			if err != nil {
 				return err
 			}
-			st.routeNodes[i], st.routeEdges[i], err = detectRoutesInFile(p, f, src, &res, globalByLang[f.Language], active[f.Language])
+			st.routeNodes[i], st.routeEdges[i], err = detectRoutesInFile(p, f, src, &res, handlers, active[f.Language])
 			return err
 		})
 	if err != nil {
@@ -594,7 +593,7 @@ func writeUnits(
 // record.
 func stageTail(
 	w graphstore.Writer, staged *stagedCounts, view symbols.View, h symbols.Hierarchy, global *resolve.Global,
-	noFile []resolve.NoFileEdges, excluded []*schema.ExcludedFile, commitSHA string, generation int64,
+	noFile []resolve.NoFileEdges, excluded []*schema.ExcludedFile, commitSHA string, generation int64, platform gobuild.Platform,
 ) error {
 	sets := h.SetNodes()
 	noFileEdges := global.CollapseNoFile(noFile)
@@ -624,7 +623,7 @@ func stageTail(
 	meta := schema.NewMeta()
 	meta.NodeCount = int64(staged.nodes)
 	meta.EdgeCount = int64(staged.edges)
-	stampCapabilities(meta)
+	stampCapabilities(meta, platform)
 	// A full index writes the excluded-file records itself, so the store
 	// has its coverage data (D-14).
 	meta.HasCoverage = true

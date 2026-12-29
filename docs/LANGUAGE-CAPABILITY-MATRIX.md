@@ -123,7 +123,8 @@ A test that reaches a changed file only through an interface value is not in the
 - In TypeScript, JavaScript, Ruby and PHP, the index records no caller for a call that no named function makes. The call in `it("runs", () => { run(); })` is an example, and so is each call in an RSpec block or in `test "runs" do` of Rails. If a test calls a function only there, neither command lists it. The same holds for Kotest in Kotlin, Catch2 in C++ and Ginkgo in Go.
 - In PHP, the index misses calls from another namespace, such as `App\Tests`. In Ruby, it misses many calls into another file. In Python, it misses a call on a value without a known type, such as `client.get()` on a parameter that a pytest fixture fills.
 - In Rust, neither command lists a unit test inside a source file. It also lists no test in a module of an integration test, such as `tests/suite/login.rs`.
-- In every language, the index can skip a test file for its build constraint or its size. `affected` then prints a note with the number of such files. `codegraph status --skipped` lists them.
+- In every language, the index can skip a test file for its size. `affected` then prints a note with the number of such files. `codegraph status --skipped` lists them.
+- In Go, `affected` ends the row of a test in a file with a build constraint with the constraint. A plain `go test` does not run a test with a tag of the project, such as `[integration]`: `go test -tags=integration` does.
 - In every language but Go, `affected` also prints a note that names a limit of the language that can hide a test. `explore` prints it when a caller of a symbol is in a file that is no test file. At a symbol with no caller, `explore` says nothing about tests.
 
 ## Semantic Evaluation Evidence
@@ -154,7 +155,7 @@ A call through a data symbol becomes a read of that symbol. It also becomes a ca
 - Every write must name the same function. Two different functions, or a value that is not a resolved name, withhold the call.
 - A symbol can hold another data symbol. The index follows such a chain for a bounded number of steps and stops at a cycle.
 - A field that a subclass can write establishes no function, because the index does not know all of its writes.
-- A data symbol in a module with a syntax error establishes no function, and a write from such a module writes an unknown value. In Go the module is the package. In Python, TypeScript and JavaScript it is the file.
+- A data symbol in a module with a syntax error establishes no function, and a write from such a module writes an unknown value. In Go the module is the package, without the files that the build of the reader leaves out. In Python, TypeScript and JavaScript it is the file.
 - A function that code reassigns, as `let f = function () {}` and then `f = g`, holds every value written to it. A call into it is a read of it until every write assigns the function itself.
 - A field that two base classes supply from different declaring types does not resolve.
 - In Go, a call outside a `_test.go` file uses only the writes outside test files. A call inside a test file also uses the writes of test files. A test that replaces a function variable therefore does not change the production callers.
@@ -179,6 +180,14 @@ The limits of each language are under Per-Language Gaps below. Record components
 - A call on the result of a call whose return type has a package qualifier resolves only when the calling file imports that package under the same name.
 - A package name can differ from the last element of its import path, as in `example.com/dep/v2`. Without a name in the import, a type of such a package records no type. A call on a value of that type stays unresolved.
 - A read or a write of a field of a struct with no name gets no edge in the file that declares the struct. `d.mu.versions = x` is such a write.
+- The index holds each Go file, whatever its build constraint says. A reference reaches only a declaration in the build of its own file: the default build of the machine that made the index, with the fewest changes that the constraint of the file needs, and with a system and an architecture that Go supports together. So a call in a file with no constraint reaches the copy of that machine, such as `open_darwin.go`, and a call in a file with the tag `integration` reaches the declarations behind that tag too. A reference with no declaration in its build gets no edge. A sync on another system builds the index again.
+- A type can have one copy for each system and its methods in a file with no constraint. The methods then belong to the copy of the default build. A call on the type in a file of another system finds none of them and gets no edge. The same holds for a method that the type gets from a struct that the build of the caller does not have.
+- A type whose methods are in files of different systems implements an interface when its methods together have the names. The check reads the build constraint of the file of the type, and not of each method.
+- The experiments that a Go release turns on, such as `goexperiment.jsonv2`, count as off.
+- A file whose constraint has more than 10 custom tags sees the default build and its own declarations. Two files whose constraints have more than 10 custom tags together give no `implements` edge, unless the default build has both.
+- A `//go:build` line that is not valid, a second such line, and a constraint that is too long for the parser of Go count as no line. In a repository with thousands of different constraints, the check that one build can hold a type and an interface stops after a fixed amount of work. After that, only two files of the default build give an `implements` edge.
+- When a file sees two declarations of one name, such as `main` in two scripts with `//go:build ignore`, a reference reaches one of them. A file sees its own declarations first.
+- When two systems write one index in a shared folder, each sync that follows a write by the other system builds it again.
 - A slice, an array, a map, a channel, a function, a tuple, a union or an intersection names no owner as a recorded type. `Counter | null` is such a union. So a call through an element of a field of another file, such as `x.items[0].m()`, stays unresolved.
 - A method that depends on the type argument of a generic field type does not resolve through the field.
 - A local name with no known type hides a variable of the module, and a method call on it stays unresolved. A parameter, a name of a pattern and a name that a function around the call declares are such names.

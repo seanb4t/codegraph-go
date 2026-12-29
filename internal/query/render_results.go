@@ -142,6 +142,15 @@ func RowSuffix(l Location) string {
 	return s
 }
 
+// BuildSuffix is the text that follows a location to show the build
+// constraint of its file: a space and the constraint in brackets, or "".
+func BuildSuffix(l Location) string {
+	if l.Build == "" {
+		return ""
+	}
+	return " [" + l.Build + "]"
+}
+
 // DefinitionsHeading is the heading of a list of the definitions of one
 // name. `node` and the definitions line of callers, callees and impact
 // share it.
@@ -160,8 +169,8 @@ func CapDefinitions[T any](items []T) (shown []T, more int) {
 }
 
 // DefinitionsLine is the line that lists the definitions of a query that
-// spans them: the heading, then the label of each definition, at most
-// nodeMultiDefListCap of them. It is "" when defs is empty, which is the
+// spans them: the heading, then the label of each definition with the build
+// constraint of its file, at most nodeMultiDefListCap of them. It is "" when defs is empty, which is the
 // case for every query over one definition or one overload set.
 func DefinitionsLine(symbol string, defs []Location) string {
 	if len(defs) == 0 {
@@ -170,7 +179,7 @@ func DefinitionsLine(symbol string, defs []Location) string {
 	shown, more := CapDefinitions(defs)
 	labels := make([]string, len(shown))
 	for i, d := range shown {
-		labels[i] = d.Definition
+		labels[i] = d.Definition + BuildSuffix(d)
 	}
 	line := DefinitionsHeading(len(defs), symbol) + ": " + strings.Join(labels, ", ")
 	if more > 0 {

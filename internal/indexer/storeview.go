@@ -78,7 +78,11 @@ func loadStoreView(r graphstore.Reader, discovered map[string]discover.Discovere
 		if f.GetDeclaredModuleKey() != "" {
 			declared[f.GetPath()] = f.GetDeclaredModuleKey()
 		}
-		if f.GetSyntaxErrors() && !exclude[f.GetPath()] {
+		if exclude[f.GetPath()] {
+			continue
+		}
+		b.SetBuildConstraint(f.GetPath(), f.GetBuildConstraint())
+		if f.GetSyntaxErrors() {
 			b.MarkSyntaxErrors(f.GetPath())
 		}
 	}

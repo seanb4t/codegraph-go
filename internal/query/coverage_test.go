@@ -17,16 +17,16 @@ import (
 	"github.com/seanb4t/codegraph-go/internal/schema"
 )
 
-// buildTagRepoFixture writes a temp repo with go.mod, main.go, and
-// tagged.go (a //go:build ignore file) and returns its root — the
+// ignoredNameFixture writes a temp repo with go.mod, main.go, and
+// _tagged.go (a file that the go command ignores) and returns its root — the
 // tracer's own minimal fixture, one file of exactly the ONE reason this
-// plan records (BUILD_TAG).
-func buildTagRepoFixture(t *testing.T) string {
+// plan records (IGNORED_NAME).
+func ignoredNameFixture(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
 	writeFixture(t, root, "go.mod", "module example.com/coveragefixture\n\ngo 1.24\n")
 	writeFixture(t, root, "main.go", "package main\n\nfunc main() {}\n")
-	writeFixture(t, root, "tagged.go", "//go:build ignore\n\npackage main\n\nfunc Tagged() {}\n")
+	writeFixture(t, root, "_tagged.go", "package main\n\nfunc Tagged() {}\n")
 	return root
 }
 
@@ -67,11 +67,11 @@ func indexCoverageFixture(t *testing.T, root string) (*Engine, func()) {
 	return NewWithRoot(snap, root), closer
 }
 
-// TestCoverageSummaryAfterRunOnBuildTagRepo indexes a temp repo with one
-// //go:build ignore file via a real indexer.Run and proves
+// TestCoverageSummaryAfterRunOnIgnoredNameRepo indexes a temp repo with one
+// file that the go command ignores via a real indexer.Run and proves
 // (*Engine).CoverageSummary reports it (Phase 10 HLT-05).
-func TestCoverageSummaryAfterRunOnBuildTagRepo(t *testing.T) {
-	root := buildTagRepoFixture(t)
+func TestCoverageSummaryAfterRunOnIgnoredNameRepo(t *testing.T) {
+	root := ignoredNameFixture(t)
 	eng, closer := indexCoverageFixture(t, root)
 	defer closer()
 
@@ -88,8 +88,8 @@ func TestCoverageSummaryAfterRunOnBuildTagRepo(t *testing.T) {
 	if summary.ExtractionFailed != 0 {
 		t.Errorf("ExtractionFailed = %d, want 0", summary.ExtractionFailed)
 	}
-	if got := summary.ExcludedByReason["EXCLUSION_REASON_BUILD_TAG"]; got != 1 {
-		t.Errorf("ExcludedByReason[BUILD_TAG] = %d, want 1", got)
+	if got := summary.ExcludedByReason["EXCLUSION_REASON_IGNORED_NAME"]; got != 1 {
+		t.Errorf("ExcludedByReason[IGNORED_NAME] = %d, want 1", got)
 	}
 	// Invariant assertion (never a hard-coded total, since later plans
 	// add more reasons to the same walk): Discovered == Indexed +
@@ -179,7 +179,7 @@ func assertUnknownCoverageSummary(t *testing.T, summary CoverageSummary) {
 
 // TestCoverageRowsUnknownGraphAndSingleRow proves CoverageRows follows
 // the same Known contract as CoverageSummary, and returns exactly one row
-// for the tagged repo.
+// for the repo with an ignored name.
 func TestCoverageRowsUnknownGraphAndSingleRow(t *testing.T) {
 	t.Run("old graph", func(t *testing.T) {
 		store, err := graphstore.Open(t.TempDir())
@@ -209,8 +209,8 @@ func TestCoverageRowsUnknownGraphAndSingleRow(t *testing.T) {
 		}
 	})
 
-	t.Run("tagged repo two rows", func(t *testing.T) {
-		root := buildTagRepoFixture(t)
+	t.Run("two rows", func(t *testing.T) {
+		root := ignoredNameFixture(t)
 		eng, closer := indexCoverageFixture(t, root)
 		defer closer()
 
@@ -223,7 +223,7 @@ func TestCoverageRowsUnknownGraphAndSingleRow(t *testing.T) {
 		}
 		// Phase 10 Plan 2 also records go.mod itself as an
 		// UNSUPPORTED_EXTENSION exclusion (decision point 2) — this
-		// fixture now yields both records, not just tagged.go's.
+		// fixture now yields both records, not just _tagged.go's.
 		if len(page.Rows) != 2 {
 			t.Fatalf("Rows = %+v, want exactly 2", page.Rows)
 		}
@@ -231,15 +231,15 @@ func TestCoverageRowsUnknownGraphAndSingleRow(t *testing.T) {
 		for _, r := range page.Rows {
 			byPath[r.Path] = r
 		}
-		taggedRow, ok := byPath["tagged.go"]
+		taggedRow, ok := byPath["_tagged.go"]
 		if !ok {
-			t.Fatalf("Rows = %+v, want a tagged.go row", page.Rows)
+			t.Fatalf("Rows = %+v, want a _tagged.go row", page.Rows)
 		}
 		if taggedRow.Kind != CoverageRowExcluded {
-			t.Errorf("tagged.go Kind = %v, want CoverageRowExcluded", taggedRow.Kind)
+			t.Errorf("_tagged.go Kind = %v, want CoverageRowExcluded", taggedRow.Kind)
 		}
-		if taggedRow.Reason != schema.ExclusionReason_EXCLUSION_REASON_BUILD_TAG {
-			t.Errorf("tagged.go Reason = %v, want EXCLUSION_REASON_BUILD_TAG", taggedRow.Reason)
+		if taggedRow.Reason != schema.ExclusionReason_EXCLUSION_REASON_IGNORED_NAME {
+			t.Errorf("_tagged.go Reason = %v, want EXCLUSION_REASON_IGNORED_NAME", taggedRow.Reason)
 		}
 		goModRow, ok := byPath["go.mod"]
 		if !ok {
@@ -425,7 +425,7 @@ func TestCoverageSummaryMatchesFixture(t *testing.T) {
 		"EXCLUSION_REASON_UNSUPPORTED_EXTENSION": 2,
 		"EXCLUSION_REASON_DIR_DOTPREFIX":         1,
 		"EXCLUSION_REASON_DIR_VENDOR":            1,
-		"EXCLUSION_REASON_BUILD_TAG":             1,
+		"EXCLUSION_REASON_IGNORED_NAME":          1,
 		"EXCLUSION_REASON_SIZE_LIMIT":            1,
 	}
 	if len(summary.ExcludedByReason) != len(wantByReason) {
@@ -1298,8 +1298,8 @@ func TestCoverageRowsSurvivesCursorMutationBetweenPages(t *testing.T) {
 // mutation: filter rows by present-tense disk state → RED — and the
 // STORED reasons for both affected paths must still be reported
 // unchanged by CoverageRows/CoverageSummary. A reader that re-derived
-// reasons from a fresh walk at query time would report tagged.go as no
-// longer excluded and drop notes.md entirely.
+// reasons from a fresh walk at query time would drop _tagged.go and
+// notes.md entirely.
 func TestCoverageRowsSurviveDiskMutationWithoutReindex(t *testing.T) {
 	root := copyCoverageFixtureForQuery(t)
 	writeOversizeGoFileForQuery(t, root, "huge.go")
@@ -1310,8 +1310,8 @@ func TestCoverageRowsSurviveDiskMutationWithoutReindex(t *testing.T) {
 		t.Fatalf("index fixture: %v", err)
 	}
 
-	if err := os.WriteFile(filepath.Join(root, "tagged.go"), []byte("package main\n\nfunc Tagged() {}\n"), 0o644); err != nil {
-		t.Fatalf("rewrite tagged.go: %v", err)
+	if err := os.Rename(filepath.Join(root, "_tagged.go"), filepath.Join(root, "tagged.go")); err != nil {
+		t.Fatalf("rename _tagged.go: %v", err)
 	}
 	if err := os.Remove(filepath.Join(root, "notes.md")); err != nil {
 		t.Fatalf("remove notes.md: %v", err)
@@ -1340,12 +1340,12 @@ func TestCoverageRowsSurviveDiskMutationWithoutReindex(t *testing.T) {
 	for _, r := range page.Rows {
 		byPath[r.Path] = r
 	}
-	taggedRow, ok := byPath["tagged.go"]
+	taggedRow, ok := byPath["_tagged.go"]
 	if !ok {
-		t.Fatalf("Rows = %+v, want a stale tagged.go row despite the on-disk mutation (D-14a)", page.Rows)
+		t.Fatalf("Rows = %+v, want a stale _tagged.go row despite the on-disk mutation (D-14a)", page.Rows)
 	}
-	if taggedRow.Reason != schema.ExclusionReason_EXCLUSION_REASON_BUILD_TAG {
-		t.Errorf("stale tagged.go Reason = %v, want BUILD_TAG to persist", taggedRow.Reason)
+	if taggedRow.Reason != schema.ExclusionReason_EXCLUSION_REASON_IGNORED_NAME {
+		t.Errorf("stale _tagged.go Reason = %v, want IGNORED_NAME to persist", taggedRow.Reason)
 	}
 	notesRow, ok := byPath["notes.md"]
 	if !ok {

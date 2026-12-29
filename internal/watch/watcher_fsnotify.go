@@ -194,7 +194,7 @@ func watchLoop(ctx context.Context, w *Watcher, deb *Debouncer) {
 // asked with SkipDir, so a directory-only ignore pattern such as target/
 // matches it. A path that is gone and was never watched, such as an ignored
 // target/ that cargo clean removed, is skipped when SkipFile skips it or the
-// ignore rules match it as a directory. Name rules do not apply to it, so
+// ignore rules match it as a directory. Of the name rules, only the one for Go files applies to it, so
 // the removal of an indexed file such as .eslintrc.js still flushes.
 func skipEvent(w *Watcher, path string, watched bool) bool {
 	if path == w.root {

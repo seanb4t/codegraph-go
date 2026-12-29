@@ -1,14 +1,17 @@
 package indexer
 
 import (
+	"cmp"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	tree_sitter "github.com/tree-sitter/go-tree-sitter"
 
 	"github.com/seanb4t/codegraph-go/internal/indexer/discover"
+	"github.com/seanb4t/codegraph-go/internal/indexer/gobuild"
 	"github.com/seanb4t/codegraph-go/internal/indexer/goextract"
 	"github.com/seanb4t/codegraph-go/internal/indexer/nodeid"
 	"github.com/seanb4t/codegraph-go/internal/indexer/routes"
@@ -23,7 +26,7 @@ import (
 // for that language's Walk over the resulting root node exactly once,
 // converting each resolved routes.Route into a schema.Node/schema.Edge
 // pair.
-func detectRoutesInFile(p parser.Parser, f discover.DiscoveredFile, src []byte, res *goextract.FileResult, globalIndex map[string]string, dets []routes.Detector) ([]*schema.Node, []*schema.Edge, error) {
+func detectRoutesInFile(p parser.Parser, f discover.DiscoveredFile, src []byte, res *goextract.FileResult, handlers *globalHandlers, dets []routes.Detector) ([]*schema.Node, []*schema.Edge, error) {
 	tree, err := p.Parse(src, nil)
 	if err != nil {
 		// A parse failure here mirrors every extractor's own skip
@@ -43,7 +46,7 @@ func detectRoutesInFile(p parser.Parser, f discover.DiscoveredFile, src []byte, 
 		return nil, nil, nil
 	}
 
-	resolver := newFileHandlerIndex(res, globalIndex)
+	resolver := newFileHandlerIndex(res, handlers)
 
 	var nodes []*schema.Node
 	var edges []*schema.Edge
@@ -111,19 +114,22 @@ func routeResultFrom(nodes []*schema.Node, edges []*schema.Edge) goextract.FileR
 
 // fileHandlerIndex implements routes.HandlerResolver against one file's
 // own already-extracted function/method nodes (byLine/byName), falling
-// back to a whole-language global index (built once per detection run by
-// buildGlobalHandlerIndex) for a handler declared in a DIFFERENT file —
+// back to globalHandlers for a handler declared in a DIFFERENT file —
 // the common case for Django's `path("x", views.some_view)` and any
 // framework whose route-registration file is split from its handler
 // module.
 type fileHandlerIndex struct {
+	res    *goextract.FileResult
+	build  *gobuild.FileBuild
 	byLine map[int32]string
 	byName map[string]string
-	global map[string]string
+	global *globalHandlers
 }
 
-func newFileHandlerIndex(res *goextract.FileResult, global map[string]string) *fileHandlerIndex {
+func newFileHandlerIndex(res *goextract.FileResult, global *globalHandlers) *fileHandlerIndex {
 	idx := &fileHandlerIndex{
+		res:    res,
+		build:  global.builds.In(res.BuildConstraint),
 		byLine: make(map[int32]string),
 		byName: make(map[string]string),
 		global: global,
@@ -144,8 +150,7 @@ func (h *fileHandlerIndex) ResolveByName(name string) (string, bool) {
 	if id, ok := h.byName[name]; ok {
 		return id, true
 	}
-	id, ok := h.global[name]
-	return id, ok
+	return h.global.find(h.res.Language, name, h.build)
 }
 
 func (h *fileHandlerIndex) ResolveByLine(line int32) (string, bool) {
@@ -153,29 +158,58 @@ func (h *fileHandlerIndex) ResolveByLine(line int32) (string, bool) {
 	return id, ok
 }
 
-// buildGlobalHandlerIndex composes a (name -> node id) index over every
-// function/method node this language's own results declare, ANY file —
-// the cross-file fallback fileHandlerIndex.ResolveByName consults. A
-// same-name collision resolves deterministically (lowest node id wins),
-// mirroring pickSymbol's own WR-01 tie-break — never last-write-wins, so
-// the resolved handler is stable across runs regardless of
-// file-processing order.
-func buildGlobalHandlerIndex(decls []symbols.Declarations, language string) map[string]string {
-	out := make(map[string]string)
+// globalHandlers is the cross-file fallback of
+// fileHandlerIndex.ResolveByName: the functions and methods that the
+// results of the languages with routes declare, by language and name, with
+// the lowest id of each build constraint. It does not change after
+// newGlobalHandlers.
+type globalHandlers struct {
+	byName map[string]map[string][]globalHandler
+	builds *gobuild.Builds
+}
+
+// globalHandler is the id of a function or method, and the build constraint
+// of its file.
+type globalHandler struct{ id, constraint string }
+
+// newGlobalHandlers indexes the declarations of each language of active.
+func newGlobalHandlers(decls []symbols.Declarations, active map[string][]routes.Detector, builds *gobuild.Builds) *globalHandlers {
+	g := &globalHandlers{byName: make(map[string]map[string][]globalHandler, len(active)), builds: builds}
+	for lang := range active {
+		g.byName[lang] = make(map[string][]globalHandler)
+	}
 	for _, d := range decls {
-		if d.Err != nil || d.Language != language {
+		names := g.byName[d.Language]
+		if d.Err != nil || names == nil {
 			continue
 		}
 		for _, n := range d.Nodes {
-			if n.Kind != goextract.KindFunction && n.Kind != goextract.KindMethod {
-				continue
-			}
-			if existing, ok := out[n.Name]; !ok || n.Id < existing {
-				out[n.Name] = n.Id
+			if n.Kind == goextract.KindFunction || n.Kind == goextract.KindMethod {
+				names[n.Name] = append(names[n.Name], globalHandler{n.Id, d.BuildConstraint})
 			}
 		}
 	}
-	return out
+	for _, names := range g.byName {
+		for name, handlers := range names {
+			slices.SortFunc(handlers, func(a, b globalHandler) int {
+				return cmp.Or(cmp.Compare(a.constraint, b.constraint), cmp.Compare(a.id, b.id))
+			})
+			names[name] = slices.CompactFunc(handlers, func(a, b globalHandler) bool { return a.constraint == b.constraint })
+		}
+	}
+	return g
+}
+
+// find returns the handler name for a route in a file of language with
+// build: of the handlers in the build, the one with the lowest id. So the
+// answer does not depend on the order of the files, as with symbols.Pick.
+func (g *globalHandlers) find(language, name string, build *gobuild.FileBuild) (id string, ok bool) {
+	for _, h := range g.byName[language][name] {
+		if (!ok || h.id < id) && build.Sees(h.constraint) {
+			id, ok = h.id, true
+		}
+	}
+	return id, ok
 }
 
 // routeManifestText reads language's own manifest file(s) at repoRoot,

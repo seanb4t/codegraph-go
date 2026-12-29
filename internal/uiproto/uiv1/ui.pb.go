@@ -319,7 +319,7 @@ func (EditorTemplateSource) EnumDescriptor() ([]byte, []int) {
 }
 
 // ExclusionReason (Phase 10, plan 10-01) is a UI-LOCAL closed enum with
-// the same eight values, numbered IDENTICALLY to
+// the same nine values, numbered IDENTICALLY to
 // internal/schema/graph.proto's codegraph.v1.ExclusionReason (D-08).
 // ui.proto imports nothing today and its TS generator is scoped to this
 // one file (buf.gen.ts.yaml) — importing graph.proto would break
@@ -338,6 +338,7 @@ const (
 	ExclusionReason_EXCLUSION_REASON_SIZE_LIMIT            ExclusionReason = 5
 	ExclusionReason_EXCLUSION_REASON_DIR_GITIGNORED        ExclusionReason = 6
 	ExclusionReason_EXCLUSION_REASON_GITIGNORED            ExclusionReason = 7
+	ExclusionReason_EXCLUSION_REASON_IGNORED_NAME          ExclusionReason = 8
 )
 
 // Enum value maps for ExclusionReason.
@@ -351,6 +352,7 @@ var (
 		5: "EXCLUSION_REASON_SIZE_LIMIT",
 		6: "EXCLUSION_REASON_DIR_GITIGNORED",
 		7: "EXCLUSION_REASON_GITIGNORED",
+		8: "EXCLUSION_REASON_IGNORED_NAME",
 	}
 	ExclusionReason_value = map[string]int32{
 		"EXCLUSION_REASON_UNSPECIFIED":           0,
@@ -361,6 +363,7 @@ var (
 		"EXCLUSION_REASON_SIZE_LIMIT":            5,
 		"EXCLUSION_REASON_DIR_GITIGNORED":        6,
 		"EXCLUSION_REASON_GITIGNORED":            7,
+		"EXCLUSION_REASON_IGNORED_NAME":          8,
 	}
 )
 
@@ -4816,7 +4819,7 @@ const file_internal_uiproto_uiv1_ui_proto_rawDesc = "" +
 	"\x1aEDITOR_TEMPLATE_SOURCE_ENV\x10\x02\x12%\n" +
 	"!EDITOR_TEMPLATE_SOURCE_DISCOVERED\x10\x03\x12\x1f\n" +
 	"\x1bEDITOR_TEMPLATE_SOURCE_NONE\x10\x04\x12#\n" +
-	"\x1fEDITOR_TEMPLATE_SOURCE_DISABLED\x10\x05*\xab\x02\n" +
+	"\x1fEDITOR_TEMPLATE_SOURCE_DISABLED\x10\x05*\xce\x02\n" +
 	"\x0fExclusionReason\x12 \n" +
 	"\x1cEXCLUSION_REASON_UNSPECIFIED\x10\x00\x12\x1f\n" +
 	"\x1bEXCLUSION_REASON_DIR_VENDOR\x10\x01\x12\"\n" +
@@ -4825,7 +4828,8 @@ const file_internal_uiproto_uiv1_ui_proto_rawDesc = "" +
 	"\x1aEXCLUSION_REASON_BUILD_TAG\x10\x04\x12\x1f\n" +
 	"\x1bEXCLUSION_REASON_SIZE_LIMIT\x10\x05\x12#\n" +
 	"\x1fEXCLUSION_REASON_DIR_GITIGNORED\x10\x06\x12\x1f\n" +
-	"\x1bEXCLUSION_REASON_GITIGNORED\x10\a*}\n" +
+	"\x1bEXCLUSION_REASON_GITIGNORED\x10\a\x12!\n" +
+	"\x1dEXCLUSION_REASON_IGNORED_NAME\x10\b*}\n" +
 	"\x0fCoverageRowKind\x12!\n" +
 	"\x1dCOVERAGE_ROW_KIND_UNSPECIFIED\x10\x00\x12\x1e\n" +
 	"\x1aCOVERAGE_ROW_KIND_EXCLUDED\x10\x01\x12'\n" +

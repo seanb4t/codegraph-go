@@ -50,11 +50,11 @@ func isGoTestFile(n *schema.Node) bool {
 	return n != nil && n.Language == "go" && goextract.IsGoTestFile(n.FilePath)
 }
 
-// bindingWrite is one value assigned to a data symbol. test is true for a
-// write in a Go _test.go file.
+// bindingWrite is one value assigned to a data symbol in file. test is true
+// for a write in a Go _test.go file.
 type bindingWrite struct {
-	value string
-	test  bool
+	value, file string
+	test        bool
 }
 
 // bindings holds the values written to each data symbol, from the binding
@@ -63,62 +63,70 @@ type bindings struct {
 	view   symbols.View
 	h      symbols.Hierarchy
 	writes map[string][]bindingWrite
-	// damaged holds the module keys of the files with syntax errors.
-	damaged map[string]bool
+	// damaged holds the files with syntax errors by module key.
+	damaged map[string][]string
 }
 
 func newBindings(view symbols.View, h symbols.Hierarchy, lists ...[]*schema.Edge) bindings {
-	b := bindings{view: view, h: h, writes: make(map[string][]bindingWrite), damaged: view.SyntaxErrorModules()}
+	b := bindings{view: view, h: h, writes: make(map[string][]bindingWrite), damaged: view.SyntaxErrorFiles()}
 	for _, list := range lists {
 		for _, e := range list {
 			if !IsBindingEdge(e) {
 				continue
 			}
-			test := isGoTestFile(view.Node(e.Source))
+			src := view.Node(e.Source)
+			file, test := src.GetFilePath(), isGoTestFile(src)
 			if goextract.IsInitBinding(e) {
-				b.writes[e.Source] = append(b.writes[e.Source], bindingWrite{e.Target, test})
+				b.writes[e.Source] = append(b.writes[e.Source], bindingWrite{e.Target, file, test})
 				continue
 			}
 			// Every write records its values, or BindsUnknown, so a
 			// read_write edge that merged a read with a write keeps the
 			// write's values.
 			binds := e.Metadata[goextract.MetaBinds]
-			// A file with a syntax error can hold writes that the
-			// parser did not see, so its write establishes no value.
-			if src := view.Node(e.Source); binds == "" || (src != nil && b.damaged[view.ModuleOf(src.FilePath)]) {
+			if binds == "" {
 				binds = goextract.BindsUnknown
 			}
 			for _, v := range strings.Split(binds, ",") {
-				b.writes[e.Target] = append(b.writes[e.Target], bindingWrite{v, test})
+				b.writes[e.Target] = append(b.writes[e.Target], bindingWrite{v, file, test})
 			}
 		}
 	}
 	return b
 }
 
-// target returns the function that the data symbol id holds in the
-// context, and the binding path to it. A symbol holds a function when
+// isDamaged reports whether view sees a file with a syntax error in the
+// module of file. Such a file can hold writes that the parser did not see.
+func (b bindings) isDamaged(view symbols.View, file string) bool {
+	return file != "" && slices.ContainsFunc(b.damaged[view.ModuleOf(file)], view.Sees)
+}
+
+// target returns the function that the data symbol id holds for a call in
+// the file from in the context, and the binding path to it. A write in a
+// file that from does not see does not count, whatever its value is, and a
+// value that from does not see is no target. A symbol holds a function when
 // every write the context counts assigns the same value, and that value
 // is a function or a data symbol that holds one. A write of an unknown
 // value, two values, no value, a cycle, a path longer than
-// maxBindingChain, a data symbol in a package with a syntax error, a
-// write from such a package, or an open field establish no target.
-func (b bindings) target(id string, test bool) (string, []string, bool) {
+// maxBindingChain, a data symbol in a package with a syntax error that from
+// sees, a write from such a package, or an open field establish no target.
+func (b bindings) target(from, id string, test bool) (string, []string, bool) {
+	view := b.view.In(from)
 	var via []string
 	for len(via) < maxBindingChain {
 		if slices.Contains(via, id) {
 			return "", nil, false
 		}
-		if n := b.view.Node(id); n == nil || b.damaged[b.view.ModuleOf(n.FilePath)] || b.open(n) {
+		if n := b.view.Node(id); n == nil || b.isDamaged(view, n.FilePath) || b.open(n) {
 			return "", nil, false
 		}
 		via = append(via, id)
 		value := ""
 		for _, w := range b.writes[id] {
 			switch {
-			case w.test && !test:
+			case w.test && !test, !view.Sees(w.file):
 				continue
-			case w.value == goextract.BindsUnknown:
+			case w.value == goextract.BindsUnknown, b.isDamaged(view, w.file):
 				return "", nil, false
 			case value == "":
 				value = w.value
@@ -127,7 +135,7 @@ func (b bindings) target(id string, test bool) (string, []string, bool) {
 			}
 		}
 		switch k := b.view.Kind(value); {
-		case value == "":
+		case value == "", !view.SeesNode(value):
 			return "", nil, false
 		case k == goextract.KindFunction || k == goextract.KindMethod:
 			return value, via, true
@@ -193,7 +201,7 @@ func (b bindings) throughBindings(list []*schema.Edge) ([]*schema.Edge, int) {
 // id itself. A callable with no write holds only itself.
 func (b bindings) holdsOnlyItself(id string) bool {
 	for _, w := range b.writes[id] {
-		if w.value != id {
+		if w.value != id || b.isDamaged(b.view, w.file) {
 			return false
 		}
 	}
@@ -205,8 +213,9 @@ func (b bindings) holdsOnlyItself(id string) bool {
 func (b bindings) derive(e *schema.Edge) []*schema.Edge {
 	type evidence struct{ via, contexts []string }
 	found := make(map[string]*evidence)
+	src := b.view.Node(e.Source)
 	add := func(test bool, context string) {
-		fn, via, ok := b.target(e.Target, test)
+		fn, via, ok := b.target(src.GetFilePath(), e.Target, test)
 		if !ok {
 			return
 		}
@@ -222,7 +231,7 @@ func (b bindings) derive(e *schema.Edge) []*schema.Edge {
 		}
 		ev.via = append(ev.via, path)
 	}
-	switch src := b.view.Node(e.Source); {
+	switch {
 	case src == nil || src.Language != "go":
 		add(true, "")
 	case isGoTestFile(src):

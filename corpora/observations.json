@@ -63,24 +63,24 @@
       "trackedFiles": 2547,
       "status": {
         "backend": "pebble",
-        "edgeCount": 46386,
+        "edgeCount": 46905,
         "edgesByKind": {
-          "calls": 12091,
-          "contains": 14961,
+          "calls": 12228,
+          "contains": 15103,
           "embeds": 155,
           "extends": 131,
-          "implements": 1068,
-          "imports": 2163,
-          "instantiates": 1124,
+          "implements": 1072,
+          "imports": 2187,
+          "instantiates": 1133,
           "overrides": 25,
-          "references": 13542,
-          "returns": 1096,
+          "references": 13743,
+          "returns": 1098,
           "type_of": 30
         },
-        "fileCount": 918,
+        "fileCount": 935,
         "filesByLanguage": {
           "c": 4,
-          "go": 889,
+          "go": 906,
           "javascript": 25
         },
         "index": {
@@ -95,18 +95,18 @@
           "go",
           "javascript"
         ],
-        "nodeCount": 16062,
+        "nodeCount": 16223,
         "nodesByKind": {
-          "constant": 690,
-          "field": 3681,
-          "file": 918,
-          "function": 4232,
+          "constant": 700,
+          "field": 3712,
+          "file": 935,
+          "function": 4299,
           "interface": 326,
-          "method": 4152,
-          "package": 183,
-          "struct": 974,
-          "type_alias": 206,
-          "variable": 700
+          "method": 4169,
+          "package": 185,
+          "struct": 982,
+          "type_alias": 207,
+          "variable": 708
         },
         "pendingChanges": {
           "added": 0,
@@ -114,10 +114,8 @@
           "removed": 0
         },
         "skipped": {
-          "byReason": {
-            "build-tag": 17
-          },
-          "sourceFiles": 17
+          "byReason": {},
+          "sourceFiles": 0
         },
         "version": "1"
       }

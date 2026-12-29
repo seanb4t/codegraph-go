@@ -488,6 +488,11 @@ type FileResult struct {
 	// this specific file could not be parsed/extracted.
 	Err error
 
+	// BuildConstraint is the whole build constraint of a Go file as one
+	// expression (gobuild.Constraint). It is empty for a file with none and
+	// for every other language.
+	BuildConstraint string
+
 	// SyntaxErrors is true when the parser recovered from a syntax error:
 	// the result holds what the parser could read.
 	SyntaxErrors bool

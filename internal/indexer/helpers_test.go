@@ -32,11 +32,9 @@ func writeFixtureFile(t *testing.T, root, relPath, contents string) {
 	}
 }
 
-// writeExactSizeGoFile writes a syntactically valid, build-tag-free Go
-// source file at exactly size bytes: a package clause and one trivial
-// function (so go/build.Context.MatchFile — decision point 3 — finds no
-// import section to scan and stops immediately), padded to the exact
-// requested length with a single trailing line comment.
+// writeExactSizeGoFile writes a syntactically valid Go source file at
+// exactly size bytes: a package clause and one trivial function, padded to
+// the exact requested length with a single trailing line comment.
 func writeExactSizeGoFile(t *testing.T, path string, size int64) {
 	t.Helper()
 	header := []byte("package tmp\n\nfunc Placeholder() {}\n\n// ")

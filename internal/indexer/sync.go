@@ -17,6 +17,7 @@ import (
 
 	"github.com/seanb4t/codegraph-go/internal/graphstore"
 	"github.com/seanb4t/codegraph-go/internal/indexer/discover"
+	"github.com/seanb4t/codegraph-go/internal/indexer/gobuild"
 	"github.com/seanb4t/codegraph-go/internal/indexer/goextract"
 	"github.com/seanb4t/codegraph-go/internal/indexer/nodeid"
 	"github.com/seanb4t/codegraph-go/internal/indexer/resolve"
@@ -65,15 +66,16 @@ func refuseNewerStore(meta *schema.Meta) error {
 	return nil
 }
 
-// errStoreNeedsRebuild is what syncIncremental returns for a store that
-// needs a full index when the writer lock is held.
+// errStoreNeedsRebuild is what syncIncremental returns when it needs a full
+// index: for a store that it cannot use when the writer lock is held, and
+// for a file with a new build constraint.
 var errStoreNeedsRebuild = errors.New("the store needs a full index")
 
 // needsRebuild reports whether an incremental sync cannot use the store
-// that meta describes: an older indexer wrote it, or it lacks a flag that
-// stampCapabilities sets.
-func needsRebuild(meta *schema.Meta) bool {
-	return meta.GetExtractorRevision() < schema.ExtractorRevision ||
+// that meta describes: an older indexer or a binary of another platform
+// wrote it, or it lacks a flag that stampCapabilities sets.
+func needsRebuild(meta *schema.Meta, platform gobuild.Platform) bool {
+	return meta.GetExtractorRevision() < schema.ExtractorRevision || !schema.IsForPlatform(meta, platform.String()) ||
 		!meta.GetHasFileIndex() || !meta.GetHasUnresolvedNames() || !meta.GetHasDeclaredModuleKeys() ||
 		!meta.GetHasMethodSpecs() || !meta.GetHasGroupedVars() || !meta.GetHasUniqueDeclIds() ||
 		!meta.GetHasDataSymbols() || !meta.GetHasCPrototypes()
@@ -83,6 +85,8 @@ func needsRebuild(meta *schema.Meta) bool {
 // current on-disk state of repoRoot (INDX-03): only content-hash-changed
 // files, plus their direct call-graph dependents and the files waiting on
 // a symbol this sync adds, are reparsed;
+// a changed build constraint of a Go file, and a store of another platform,
+// reparse every file;
 // changed/deleted files' subgraphs are pruned via the x/ file-owned
 // secondary index (D-02); and the whole prune+write lands in exactly ONE
 // atomic Writer commit (D-01b — never per-symbol). One routine, three
@@ -98,7 +102,7 @@ func needsRebuild(meta *schema.Meta) bool {
 func Sync(repoRoot, storeDir string, opts Options) (Stats, error) {
 	start := time.Now()
 
-	rebuild, err := needsFileIndexBackfill(storeDir)
+	rebuild, err := needsFileIndexBackfill(storeDir, opts.defaultPlatform())
 	if err != nil {
 		return Stats{}, err
 	}
@@ -111,8 +115,8 @@ func Sync(repoRoot, storeDir string, opts Options) (Stats, error) {
 			return stats, err
 		}
 	}
-	// The store needs a full index, by the check above or by the check
-	// of syncIncremental under the writer lock. Sync delegates to the
+	// The store needs a full index, by the check above or by a check of
+	// syncIncremental under the writer lock. Sync delegates to the
 	// from-scratch code path of Run, which stamps each capability flag
 	// and the revision, so each later Sync is incremental. The full index
 	// refuses a store whose revision went above this binary since the
@@ -123,9 +127,8 @@ func Sync(repoRoot, storeDir string, opts Options) (Stats, error) {
 	return stats, err
 }
 
-// syncIncremental is the incremental path of Sync. For a store that needs
-// a full index when the writer lock is held, it writes nothing and returns
-// errStoreNeedsRebuild. Its caller runs the full index after this function
+// syncIncremental is the incremental path of Sync. When the change needs a
+// full index, it writes nothing and returns errStoreNeedsRebuild. Its caller runs the full index after this function
 // released the lock, because the full index takes the lock itself.
 func syncIncremental(repoRoot, storeDir string, opts Options, start time.Time) (Stats, error) {
 	// A sync is a writer of the store, so it holds the writer lock from
@@ -172,7 +175,8 @@ func syncIncremental(repoRoot, storeDir string, opts Options, start time.Time) (
 	if err := refuseNewerStore(meta); err != nil {
 		return Stats{}, err
 	}
-	if needsRebuild(meta) {
+	platform := opts.defaultPlatform()
+	if needsRebuild(meta, platform) {
 		return Stats{}, errStoreNeedsRebuild
 	}
 
@@ -304,7 +308,7 @@ func syncIncremental(repoRoot, storeDir string, opts Options, start time.Time) (
 			return Stats{}, err
 		}
 		newMeta := schema.NewMeta()
-		stampCapabilities(newMeta)
+		stampCapabilities(newMeta, platform)
 		newMeta.LastSyncUnixMs = time.Now().UnixMilli()
 		newMeta.NodeCount = meta.GetNodeCount()
 		newMeta.EdgeCount = meta.GetEdgeCount()
@@ -405,13 +409,14 @@ func syncIncremental(repoRoot, storeDir string, opts Options, start time.Time) (
 	// need it: the dependents of a pruned node, here, the files that
 	// emit a shared node, or the importers of a package node, below. A
 	// sync with none of them builds none. It holds the calls, contains,
-	// references, imports and inheritance edges, and each reader keeps to
-	// its own kinds.
+	// references, imports and inheritance edges and the edges to the type
+	// of a value, and each reader keeps to its own kinds.
 	var revCache map[string][]*schema.Edge
 	reverse := func() (map[string][]*schema.Edge, error) {
 		if revCache == nil {
 			rev, err := buildReverseAdjacency(r0, goextract.RefKindCalls, goextract.RefKindContains, goextract.RefKindReferences, goextract.RefKindImports,
-				goextract.RefKindEmbeds, goextract.EdgeKindExtends, goextract.EdgeKindImplements)
+				goextract.RefKindEmbeds, goextract.EdgeKindExtends, goextract.EdgeKindImplements,
+				goextract.RefKindReturns, goextract.RefKindTypeOf, goextract.RefKindInstantiates)
 			if err != nil {
 				return nil, err
 			}
@@ -504,6 +509,21 @@ func syncIncremental(repoRoot, storeDir string, opts Options, start time.Time) (
 	if err != nil {
 		w.Close()
 		return Stats{}, err
+	}
+
+	// A new build constraint changes which references of the other files see
+	// this one, also through types that no edge names, so it rebuilds the
+	// store. The limit on the changed files counts it as a change of all.
+	changes, err := changesConstraint(r0, results)
+	if err != nil || changes {
+		w.Close()
+		switch {
+		case err != nil:
+			return Stats{}, err
+		case opts.MaxChanged > 0 && len(files) > opts.MaxChanged:
+			return Stats{}, &ErrTooManyChanges{Changed: len(files), Total: len(files), Constraint: true}
+		}
+		return Stats{}, errStoreNeedsRebuild
 	}
 
 	// A node id that several files emit, such as a C# partial type, is a
@@ -694,6 +714,7 @@ func syncIncremental(repoRoot, storeDir string, opts Options, start time.Time) (
 	}
 
 	builder := symbols.NewBuilder()
+	builder.SetPlatform(platform)
 	stored, err := loadStoreView(r0, discovered, excludePaths, shared, builder)
 	if err != nil {
 		w.Close()
@@ -913,7 +934,7 @@ func syncIncremental(repoRoot, storeDir string, opts Options, start time.Time) (
 	}
 
 	newMeta := schema.NewMeta()
-	stampCapabilities(newMeta)
+	stampCapabilities(newMeta, platform)
 	newMeta.LastSyncUnixMs = time.Now().UnixMilli()
 	newMeta.NodeCount = meta.GetNodeCount() - int64(nodesRemoved) + int64(nodesAdded)
 	newMeta.EdgeCount = meta.GetEdgeCount() - int64(edgesRemoved) + int64(len(collapsedEdges))
@@ -998,18 +1019,20 @@ func buildReverseAdjacency(r graphstore.Reader, kinds ...string) (map[string][]*
 
 // dependsOnTarget reports whether a sync must parse the file of the
 // source of e again after it pruned the target of e. A caller and a
-// reader always depend on the target. A type with a declared supertype
-// depends on it when deletedFile is true, which says that a deleted file
-// owned the target: the supertype is gone. A supertype of a modified file
-// comes back with the same id, and filesResolvingToChangedSets finds the
-// subtypes of one that does not. A contains edge into a pruned method adds
+// reader always depend on the target. A type with a declared supertype, and
+// a declaration that names a type or makes a value of it, depend on it when
+// deletedFile is true, which says that a deleted file owned the target: the
+// type is gone. A type of a modified file comes back with the same id, and
+// filesResolvingToChangedSets finds the files that refer to one that does
+// not. A contains edge into a pruned method adds
 // no dependent, and a synthesized edge has no reference in a file to
 // resolve again.
 func dependsOnTarget(e *schema.Edge, deletedFile bool) bool {
 	switch e.Kind {
 	case goextract.RefKindCalls, goextract.RefKindReferences:
 		return true
-	case goextract.RefKindEmbeds, goextract.EdgeKindExtends, goextract.EdgeKindImplements:
+	case goextract.RefKindEmbeds, goextract.EdgeKindExtends, goextract.EdgeKindImplements,
+		goextract.RefKindReturns, goextract.RefKindTypeOf, goextract.RefKindInstantiates:
 		return deletedFile && !isSynthesizedEdge(e)
 	}
 	return false
@@ -1221,7 +1244,7 @@ func sortedBoolKeys(m map[string]bool) []string {
 // record holds. It reads the metadata through readStoreMeta, which opens
 // and closes the store on its own and never creates one, so a check of a
 // missing store leaves no empty store behind.
-func needsFileIndexBackfill(storeDir string) (bool, error) {
+func needsFileIndexBackfill(storeDir string, platform gobuild.Platform) (bool, error) {
 	meta, err := readStoreMeta(storeDir)
 	if err != nil {
 		if errors.Is(err, graphstore.ErrNotFound) {
@@ -1232,20 +1255,43 @@ func needsFileIndexBackfill(storeDir string) (bool, error) {
 	if err := refuseNewerStore(meta); err != nil {
 		return false, err
 	}
-	return needsRebuild(meta), nil
+	return needsRebuild(meta, platform), nil
 }
 
 // NeedsFullIndex reports whether Sync on the store at storeDir would build
 // the graph from scratch, because the store lacks a record or flag that an
-// incremental sync needs, or because an older indexer wrote it.
+// incremental sync needs, or because an older indexer or a binary of another
+// platform wrote it.
 // Options.MaxChanged does not limit that build. It is false for a store
 // that a newer indexer wrote, which Sync refuses.
 func NeedsFullIndex(storeDir string) (bool, error) {
-	full, err := needsFileIndexBackfill(storeDir)
+	full, err := needsFileIndexBackfill(storeDir, gobuild.Host())
 	if errors.Is(err, ErrStoreNewer) {
 		return false, nil
 	}
 	return full, err
+}
+
+// changesConstraint reports whether a file of results has another build
+// constraint than its record in r0. A file with no record, or with an
+// extraction error, changes none.
+func changesConstraint(r0 graphstore.Reader, results []goextract.FileResult) (bool, error) {
+	for _, r := range results {
+		if r.Err != nil {
+			continue
+		}
+		stored, err := r0.GetFile(r.RelPath)
+		if errors.Is(err, graphstore.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return false, err
+		}
+		if stored.GetBuildConstraint() != r.BuildConstraint {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // containedMethodFiles returns, sorted, the files of the methods that

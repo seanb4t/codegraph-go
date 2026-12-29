@@ -64,9 +64,16 @@ https://github.com/seanb4t/codegraph-go/blob/main/docs/LANGUAGE-CAPABILITY-MATRI
 
 In every language but Go, a note in the output names a limit of the
 language that can hide a test. When the index skipped a test file for its
-build constraint or its size, a note gives the number of such files, and
-codegraph status --skipped lists them. --quiet prints only paths, so it
-prints no note. --json has the notes.
+size, a note gives the number of such files, and codegraph status
+--skipped lists them. --quiet prints only paths, so it prints no note.
+--json has the notes.
+
+The text in brackets after a Go test is the build constraint of its file.
+A plain go test does not run a test with a tag of your own, such as
+[integration]: the tag must be in the -tags flag. A test with [linux] runs
+only on that system, and one with [cgo] runs when cgo is on. A constraint
+can be an expression, so do not copy it into a command.
+--json has the constraint in the field build, and --quiet leaves it out.
 
 In Go, a test in a function literal of a package variable, as Ginkgo has
 it, is not listed. A given file that the index does not hold gives no

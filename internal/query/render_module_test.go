@@ -33,9 +33,9 @@ func TestRenderNodeModule(t *testing.T) {
 
 	render := func(t *testing.T, defs ...*schema.Node) string {
 		t.Helper()
-		got, err := RenderNodeMultiDef("make", defs, func(n *schema.Node) (*DefinitionDetail, error) {
+		got, err := RenderNodeMultiDef(NewMultiDefDetail("make", defs, func(n *schema.Node) (*DefinitionDetail, error) {
 			return &DefinitionDetail{Node: n, Source: []byte(strings.Repeat("fn make() {}\n", len(defs)))}, nil
-		})
+		}))
 		if err != nil {
 			t.Fatal(err)
 		}
