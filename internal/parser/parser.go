@@ -19,6 +19,18 @@ const MaxSourceBytes = 4 * 1024 * 1024 // 4 MiB
 // via errors.Is) without calling into the underlying C/WASM parser.
 var ErrSourceTooLarge = errors.New("parser: source exceeds size ceiling")
 
+// MaxTreeDepth is the largest number of levels of a tree that Parse
+// returns. The extractors have many functions that call themselves one time
+// for each level, and a stack of Go that is full ends the process: recover
+// does not catch it. A level costs 500 bytes of stack or more, and the stack
+// ends at 1 GB, so the limit leaves a wide margin. The deepest file among
+// 85,000 real ones had 968 levels.
+const MaxTreeDepth = 10_000
+
+// ErrTreeTooDeep is returned by Parse for a source whose tree has more than
+// MaxTreeDepth levels. Its text is the reason that a user reads.
+var ErrTreeTooDeep = errors.New("nested more than 10,000 levels deep")
+
 // Tree is a backend-neutral syntax tree handle. Call sites never touch a
 // backend-specific tree type directly (e.g. *tree_sitter.Tree) — every
 // backend wraps its native tree behind this opaque type so storage and
@@ -92,6 +104,10 @@ func (t *Tree) Close() error {
 // multi-megabyte minified line) at the seam, before any backend-specific
 // parsing cost is paid.
 //
+// Depth contract: implementations MUST return ErrTreeTooDeep, and no tree,
+// for a source whose tree has more than MaxTreeDepth levels. An extractor
+// can then walk each tree that it gets with a function that calls itself.
+//
 // Crash-isolation contract (threat T-01-01, accepted for Phase 1): a
 // C-level segfault inside a tree-sitter grammar's external scanner (for
 // example Python's INDENT/DEDENT scanner) runs in-process with no memory
@@ -116,7 +132,8 @@ type Parser interface {
 	// implementations SHOULD perform an incremental reparse using it as a
 	// starting point. Implementations MUST enforce the size ceiling
 	// (returning ErrSourceTooLarge) before doing any backend-specific
-	// parsing work.
+	// parsing work, and the depth limit (returning ErrTreeTooDeep) before
+	// they return the tree.
 	Parse(source []byte, oldTree *Tree) (*Tree, error)
 
 	// Close releases any resources (C memory, WASM instances) held by the
@@ -142,7 +159,8 @@ type RangeParser interface {
 	// ParseRange produces a Tree from the bytes of r in source. Each node
 	// has the byte offset, the row and the column that it has in the whole
 	// source. The size ceiling of Parse holds for source, whatever the size
-	// of r. A range that is not inside source gives an error. The next
-	// Parse reads its whole source again.
+	// of r, and the depth limit of Parse holds for the tree of r. A range
+	// that is not inside source gives an error. The next Parse reads its
+	// whole source again.
 	ParseRange(source []byte, r Range) (*Tree, error)
 }

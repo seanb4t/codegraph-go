@@ -153,7 +153,8 @@ func newCGoParser(languagePtr unsafe.Pointer) (*CGoParser, error) {
 // Parse enforces the shared size ceiling (parser.MaxSourceBytes) before
 // handing bytes to the underlying C parser (Security Domain V5 / threat
 // T-01-03), then performs an incremental reparse via the tree-sitter
-// bindings if oldTree is non-nil.
+// bindings if oldTree is non-nil. It refuses a tree with more than
+// parser.MaxTreeDepth levels.
 func (p *CGoParser) Parse(source []byte, oldTree *parser.Tree) (*parser.Tree, error) {
 	if len(source) > parser.MaxSourceBytes {
 		return nil, parser.ErrSourceTooLarge
@@ -169,6 +170,10 @@ func (p *CGoParser) Parse(source []byte, oldTree *parser.Tree) (*parser.Tree, er
 	result := p.inner.Parse(source, native)
 	if result == nil {
 		return nil, ErrParseFailed
+	}
+	if deeperThan(result.RootNode(), parser.MaxTreeDepth) {
+		result.Close()
+		return nil, parser.ErrTreeTooDeep
 	}
 	return parser.NewTree(result, result.Close), nil
 }
