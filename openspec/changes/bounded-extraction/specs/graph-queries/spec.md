@@ -1,3 +1,30 @@
+## ADDED Requirements
+
+### Requirement: Affected says when the index skipped a given file
+
+WHEN the index skipped a file that the user gave to `affected`, for its size or because its extraction failed, `affected` SHALL print one note with the number of such files and the command that lists them, before the note about skipped test files. The note SHALL also be in `notes` of the `--json` output. `--quiet` SHALL print no note.
+
+#### Scenario: A given file whose extraction failed
+
+- **WHEN** the file record of `big.go` holds an extraction error, the index skipped no test file, and a user runs `codegraph affected big.go`
+- **THEN** the first line of the output is `no test files found`
+- **AND** the output has the line `note: the index skipped 1 given file, so a test that reaches it can be missing; see codegraph status --skipped`
+
+#### Scenario: Several given files that the index skipped
+
+- **WHEN** the index records `big0.go`, `big1.go` and `big2.go` with the reason size limit, and a user runs `codegraph affected big0.go big1.go a.go`
+- **THEN** the output has the affected tests of `a.go`, and the line `note: the index skipped 2 given files, so a test that reaches them can be missing; see codegraph status --skipped`
+
+#### Scenario: A given test file that the index skipped
+
+- **WHEN** the index records 329 Go test files with the reason size limit, and a user runs `codegraph affected` with one of them
+- **THEN** the output has the note about the given file and then the note about the 329 test files
+
+#### Scenario: A given file with an ignored name
+
+- **WHEN** the index records `_old.go` with the reason ignored name as its only skipped source file, and a user runs `codegraph affected _old.go`
+- **THEN** the output has no note about skipped files
+
 ## MODIFIED Requirements
 
 ### Requirement: Affected says when the index skipped test files

@@ -25,15 +25,15 @@ IF the syntax tree of a source file, or that of the arguments of a Rust macro in
 - **WHEN** `table.go` declares `var T = "a" + "a" + ...` with 5,000 operands and then `func After() {}`, and a user runs `codegraph index`
 - **THEN** the index holds `T` and `After`, and the file record holds no error
 
-### Requirement: The text that one file gives is bounded
+### Requirement: The size of what one file gives is bounded
 
-IF the names and types that the extraction of a source file in any supported language holds, each counted as often as it is held, add up to more than 64 MiB, THEN a full index and a sync SHALL skip the declarations and the references of that file, SHALL record the reason in its file record, and SHALL index all other files. The extraction SHALL stop before it holds much more text. The type of a variable counts when it is longer than 512 bytes.
+IF the declarations and the references that the extraction of a source file in any supported language gives have a size of more than 64 MiB, THEN a full index and a sync SHALL skip the declarations and the references of that file, SHALL record the reason in its file record, and SHALL index all other files. The extraction SHALL stop before it holds much more than the limit.
 
 #### Scenario: A long type name and many calls
 
 - **WHEN** `big.go` declares a type whose name has 50,000 characters, a variable of that type and 4,000 calls through the variable, `a.go` declares `func Run()`, and a user runs `codegraph index`
 - **THEN** the command succeeds, and the index holds `Run`
-- **AND** the file record of `big.go` holds the error `its names and types add up to more than 64 MiB`
+- **AND** the file record of `big.go` holds the error `its symbols and references add up to more than 64 MiB`
 
 #### Scenario: A long class name and many members
 
@@ -54,6 +54,20 @@ IF the names and types that the extraction of a source file in any supported lan
 
 - **WHEN** a file of 4 MB holds 40,000 functions with names of 60 characters, and a user runs `codegraph index`
 - **THEN** the index holds each of the 40,000 functions
+
+### Requirement: Each declaration and each reference counts for the size of a file
+
+The size of what a file gives SHALL be 96 bytes for each declaration and each reference, and the length of each name, type and path that they hold, counted as often as it is held. The type of a variable SHALL count when it is longer than 512 bytes.
+
+#### Scenario: Calls in nested functions
+
+- **WHEN** a JavaScript file of less than 100 KB holds 150 functions inside each other with 6,000 calls `a();` in the innermost one, so that each function around a call gives a reference of its own, and a user runs `codegraph index`
+- **THEN** the command succeeds, and the file record holds the error
+
+#### Scenario: Many names and many values
+
+- **WHEN** a Go file of less than 100 KB declares 150 variables in one declaration with 6,001 values, so that each pair of a name and a value gives a reference, and a user runs `codegraph index`
+- **THEN** the command succeeds, and the file record holds the error
 
 ### Requirement: The state of a grammar scanner does not end a run
 
