@@ -291,10 +291,11 @@ func EndCol(n *tree_sitter.Node) int32 {
 // (D18), in the language's lookup order. A declared name with a known
 // type gives that type. A declared name with an unknown type cannot
 // resolve, which LocalAlias marks. An imported name gives its alias and,
-// as a candidate type, the name itself, so pass 2 tries a type of that
-// name in the imported module first and a module-level name second. Any
-// other name is a candidate type for pass 2 to find in the caller's own
-// module, or to leave unresolved.
+// as a candidate type, the name itself. In Go, pass 2 reads that equal
+// pair as a package. In each other language, it tries a type of that name
+// in the imported module first and a module-level name second. Any other
+// name is a candidate type for pass 2 to find in the caller's own module,
+// or to leave unresolved.
 func Receiver(env *TypeEnv, imports map[string]string, name string) (pkgAlias, receiverType string) {
 	return classifyReceiver(env.Lookup(name))(imports, name)
 }
