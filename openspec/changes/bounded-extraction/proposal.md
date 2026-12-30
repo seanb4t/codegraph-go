@@ -14,7 +14,7 @@ One source file can also use gigabytes of memory. A Go file with a type name of 
 ## What Changes
 
 - The parser refuses a file whose syntax tree is more than 10,000 levels deep. This is one check for all languages, before an extractor sees the tree.
-- An extraction stops when the symbols and references of one file reach more than 64 MiB. Each one counts 96 bytes and the length of its names, types and paths. This is one check for all languages too.
+- An extraction stops when the symbols and references of one file reach more than 64 MiB. Each one counts 96 bytes, 16 bytes for each argument of a call, and the length of its names, types and paths. This is one check for all languages too.
 - A file over one of these limits is skipped whole. It keeps its file record with the reason, as a file with an extraction error does today. All other files are indexed.
 - A Ruby file that aborts the process today is indexed. The Ruby grammar moves to a commit that holds the fix of its maintainers, which no release has yet.
 - A Python file with more than 380 different indentation widths is skipped before the parse. The fix for the Python grammar is not merged yet. Python itself refuses more than 100 levels of indentation.
@@ -34,7 +34,7 @@ One source file can also use gigabytes of memory. A Go file with a type name of 
 | Limit | Value | Largest in real files | Margin |
 |---|---|---|---|
 | Levels of the syntax tree | 10,000 | 968, `tables17.0.0.go` of `golang.org/x/text` | 10 times |
-| Symbols and references of a file | 64 MiB | 25.7 MiB, a build of sql.js | 2.5 times |
+| Symbols and references of a file | 64 MiB | 27.9 MiB, a build of sql.js | 2.3 times |
 | Indentation widths of a Python file | 380 | 105, `test_email.py` of Python | 3 times |
 
 The first row comes from 85,761 files: the locked corpora, pebble, ripgrep, a Go module cache and 40 npm packages. The second comes from 744,495 files: the same kinds of source, and a Cargo registry and installed tools. The next largest file of it, after three builds of sql.js, has 18.5 MiB. The third comes from 39,916 Python files of the corpora and of installed Python versions. The test suites of the Go compiler are in the second row. Those of other compilers, which hold files made to be deep, were not measured.

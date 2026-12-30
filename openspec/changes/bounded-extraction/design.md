@@ -45,14 +45,16 @@ An extraction holds names and types in three places: its declarations, its refer
 - `Allocator.Declare` adds the qualified name, the signature key and the path of the file, because each node of the store holds the path.
 - `FileResult.AddRef` adds the strings of the reference and then appends it. The extractors call it in place of their own `append` to `Unresolved`.
 - `BindInitializer` counts each unknown write of a Go declaration.
-- `CallArgs.AddType` adds the type of one argument, before `AddRef` gets the call. One call can have many arguments, and the type of an expression such as `x[0]` or `x[:]` can be a new string for each of them.
+- `CallArgs.AddType` adds `nodeid.ArgumentSize` = 16 bytes and the type of one argument, before `AddRef` gets the call. One call can have many arguments, and the type of an expression such as `x[0]` or `x[:]` can be a new string for each of them.
 - `NewTypeEnv` and `NewMemberEnv` take the allocator, and `TypeEnv.DeclareIn` adds a type longer than 512 bytes (`MaxRecordedTypeLen`). A shorter one does not count: some extractors make the table of the fields again for each method, so the sum would grow with a class of normal size. The variables of one declaration share one copy of the type.
 - `SignatureKeyOf` compares the types of the parameters with the limit before it joins them. `SignatureKeyOfNode`, which a sync calls for a node of the store, has no check, because no extraction runs around it.
 - `Allocator.Finalize` already reads every string of the result to look for a provisional id. It counts them in a second sum, with the same limit, which starts at the records of the first. This holds the fields that no other point counts, such as `Imports` and `GlobNames`, and a field that somebody adds later. It leaves out the ids, which are hashes of a fixed length.
 
-Each declaration, each reference and each unknown write also counts `nodeid.RecordSize` = 96 bytes. Without this, short references are free, and their number can grow with a product: each function around a call gives a reference of its own, and so does each pair of a name and a value in a Go declaration. 200 functions inside each other with 1,000 calls are 7 KB and gave 200,000 references and a peak of 334 MB, so a file of 100 KB could use up the memory. A reference with a short name uses up to 2 KB in a run, and a byte of text about 13 bytes. With 96, the worst file of both kinds uses about the same memory at the limit. With 128, the largest real file, `sql-asm-memory-growth.js`, has a margin of 2.0 times and not 2.5.
+Each declaration, each reference and each unknown write also counts `nodeid.RecordSize` = 96 bytes. Without this, short references are free, and their number can grow with a product: each function around a call gives a reference of its own, and so does each pair of a name and a value in a Go declaration. 200 functions inside each other with 1,000 calls are 7 KB and gave 200,000 references and a peak of 334 MB, so a file of 100 KB could use up the memory. A reference with a short name uses up to 2 KB in a run, and a byte of text about 13 bytes. With 96, the worst file of both kinds uses about the same memory at the limit. With 128, the largest real file, `sql-asm-memory-growth.js`, has a margin of 1.9 times and not 2.3.
 
-The paths of the modules of a Rust file have a count of their own with the same limit (`scope.takeText`), because a lookup can make a path that no symbol and no reference holds. Above it the file is refused like any other. On `main` such a file loses imports with no reason in its file record.
+An argument with no type, such as `null`, has no text, and each function around the call repeats it. It uses about 50 bytes in a run. By the ratio of the text, 4 bytes are enough. The value is 16, because the largest real file has only 143,000 arguments, and because a hostile file then stops four times sooner.
+
+The paths of the modules of a Rust file have a count of their own with the same limit (`scope.takeText`), because a lookup can make a path that no symbol and no reference holds. Each path that a glob import can give for a name counts 32 bytes besides its text (`globPathSize`): 2,300 glob imports and 2,300 names are 42 KB, give 5.3 million paths, and use 1,050 MB on `main`. Above it the file is refused like any other. On `main` such a file loses imports with no reason in its file record.
 
 Above the limit each of these points stops the extraction with a panic of a private type of `nodeid`, and `nodeid.Bounded` turns this panic into `ErrTooLarge`. Without a stop, a class name of 2 MB with 500,000 members builds a terabyte of names. `extract.File` runs the extractor in `Bounded`, drops the whole result of the extractor, and returns a new empty one with `ErrTooLarge`. A panic of any other kind goes on. So there is one route to a refused file, no part of the result reaches the spill file, and `FinalizeIDs` does not change.
 
@@ -96,7 +98,7 @@ Alternatives:
 
 ## Risks / Trade-offs
 
-- [A real file goes over a limit] → The margins are 10, 2.5 and 3 times over the largest file found, and `status` names the file and the reason.
+- [A real file goes over a limit] → The margins are 10, 2.3 and 3 times over the largest file found, and `status` names the file and the reason.
 - [The depth check slows each file] → Most files cost one call. Task 6.1 measures it on three repositories.
 - [Several files just below the size limit at the same time] → The peak is the peak of one file times the workers. Task 6.2 measures that of one file.
 - [The Ruby grammar comes from a commit with no release] → Four commits after the release, from the same repository, and the generated parser is the same. Each heredoc word takes 3 bytes more than before in the state of the scanner. See `Not covered`.
@@ -142,6 +144,7 @@ The indexer revision rises, so the next sync rebuilds each store one time. After
 - The memory of the syntax tree of a dense source. It grows with the size of the source, which is at most 4 MiB. A file of 4 MiB that holds only `a();` goes over the size limit, but the tree is there before the first reference. It uses 1.4 to 1.6 GB and is then skipped. Before this change it used 1.9 to 2.3 GB.
 - Many files near the size limit in one run. Each worker holds the result of its own file, so on a machine with 16 cores ten such files use more than 3 GB. Four of them used 2.8 GB with the binary of the first size rule. This was not measured again.
 - A chain of supertypes over many files. The resolver calls itself one time for each class of the chain. One file of 4 MiB holds about 200,000 classes, which is below the limit of the stack.
+- The time of calls with many arguments in nested functions. Each function around the call reads the arguments again, as on `main`. The last row of the second table of the measurements is the slowest file found below the limit that is no dense source.
 - Memory and time that grow with pairs of declarations and not with a text: long chains of embedded Go interfaces, and many Go types with many interfaces. The cause is in the synthesis of the `implements` edges, after the extraction, and a limit on one file does not reach it. The operator agreed to keep it out, and issue #639 holds it.
 - A Ruby line whose heredoc words add up to about 1,000 characters. The scanner forgets the heredocs, and the parser can read their bodies as code, so the file can miss declarations or have wrong ones. The run goes on. The operator accepted this.
 - A Python file with more than 380 lines that hold only a backslash. The check counts each as a width of its own and skips the file. No file of the 39,916 came near it.
@@ -154,11 +157,11 @@ Normal code, from fresh clones, with the binary of `main` and with that of this 
 
 | Repository | Files | Nodes | Edges | Seconds, before and after | Peak in MB, before and after |
 |---|---|---|---|---|---|
-| ripgrep | 106 | 3,418 | 7,264 | 0.25 and 0.25 | 71 and 73 |
-| pebble | 790 | 20,179 | 78,751 | 1.01 and 1.02 | 209 and 212 |
-| holomush | 2,334 | 44,458 | 149,579 | 1.60 and 1.33 | 350 and 355 |
+| ripgrep | 106 | 3,418 | 7,264 | 0.25 and 0.26 | 74 and 75 |
+| pebble | 790 | 20,179 | 78,758 | 1.05 and 1.01 | 215 and 212 |
+| holomush | 2,334 | 44,458 | 149,581 | 1.50 and 1.53 | 348 and 343 |
 
-Each value is the median of 7 runs. The machine had other work, so the difference for holomush is noise. `codegraph status` on holomush takes 198 ms before and 204 ms after.
+Each value is the median of 5 runs. `main` is commit `03d929bb`. `codegraph status` on holomush takes 198 ms before and 204 ms after.
 
 The shapes of the issue, one file in each run:
 
@@ -181,7 +184,9 @@ One file with many short records, just below the size limit:
 | 1,040,000 calls `a();` in JavaScript, outside each function, which give no reference | 4.0 MB | 1,042 MB |
 | 6,400 calls inside 100 nested JavaScript functions | 26 KB | 867 MB |
 | 500 Go variables with 1,151 values | 4 KB | 708 MB |
+| 1,200 glob imports and calls of 1,200 names in Rust | 21 KB | 554 MB |
+| 41,000 times `null` as an argument inside 100 nested JavaScript functions | 201 KB | 229 MB, in 11 seconds |
 
 A tree just below 10,000 levels uses 43 MB. A file of 968 KB with 50 such chains uses 842 MB, and one with 120 of them is skipped at 807 MB. The largest peak of a file that is skipped is 1,558 MB, for 4 MiB of `a();` in Go.
 
-The size of real files, with the final code: 744,495 files of the locked corpora, pebble, ripgrep, holomush, a Go module cache, a Cargo registry, installed tools and npm packages. No file is refused. The largest has 25.7 MiB, `sql-asm-memory-growth.js` of sql.js 1.13.0, with 223,236 references in 1.4 MB. The next different one has 18.5 MiB. The largest number of declarations is 16,482.
+The size of real files, with the final code: 744,495 files of the locked corpora, pebble, ripgrep, holomush, a Go module cache, a Cargo registry, installed tools and npm packages. No file is refused. The largest has 27.9 MiB, `sql-asm-memory-growth.js` of sql.js 1.13.0, with 223,236 references in 1.4 MB. The next different one has 18.5 MiB. The largest number of declarations is 16,482.

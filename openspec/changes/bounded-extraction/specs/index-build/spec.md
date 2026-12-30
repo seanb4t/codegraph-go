@@ -57,7 +57,7 @@ IF the declarations and the references that the extraction of a source file in a
 
 ### Requirement: Each declaration and each reference counts for the size of a file
 
-The size of what a file gives SHALL be 96 bytes for each declaration and each reference, and the length of each name, type and path that they hold, counted as often as it is held. The type of a variable SHALL count when it is longer than 512 bytes.
+The size of what a file gives SHALL be 96 bytes for each declaration and each reference, 16 bytes for each argument of a call, and the length of each name, type and path that they hold, counted as often as it is held. In a Rust file, each path that a glob import can give for a name SHALL count 32 bytes and its length. The type of a variable SHALL count when it is longer than 512 bytes.
 
 #### Scenario: Calls in nested functions
 
@@ -67,6 +67,11 @@ The size of what a file gives SHALL be 96 bytes for each declaration and each re
 #### Scenario: Many names and many values
 
 - **WHEN** a Go file of less than 100 KB declares 150 variables in one declaration with 6,001 values, so that each pair of a name and a value gives a reference, and a user runs `codegraph index`
+- **THEN** the command succeeds, and the file record holds the error
+
+#### Scenario: Many glob imports and many names
+
+- **WHEN** a Rust file of less than 100 KB has 1,500 glob imports and calls 1,500 different functions that it does not declare, so that each pair of an import and a name gives a path, and a user runs `codegraph index`
 - **THEN** the command succeeds, and the file record holds the error
 
 ### Requirement: The state of a grammar scanner does not end a run
