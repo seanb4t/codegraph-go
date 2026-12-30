@@ -36,6 +36,20 @@ WHEN a chain of stored calls from a symbol of a given file reaches the file node
 - **WHEN** `g/g.go` declares `func Other() {}`, `g/g_test.go` holds `var hooks = map[string]func(){"o": func() { Other() }}`, and a user runs `codegraph affected g/g.go`
 - **THEN** the output lists `hooks (variable) g/g_test.go:3`
 
+### Requirement: Explore names a test file whose calls no named function makes
+
+WHEN the file node of a test file is a direct caller of a symbol, the blast radius of `explore` SHALL name that file by its path among the test files of the symbol. It SHALL name no file with another name there.
+
+#### Scenario: A test in a callback
+
+- **WHEN** `a.ts` holds `export function run() {}` and `export function go() { run(); }`, `a.test.ts` holds `import { run } from "./a";` and `it("runs", () => { run(); });`, and a user runs `codegraph explore run`
+- **THEN** the blast radius has the line ``- `run` (a.ts:1) — 2 callers in `a.ts`; tests: `a.test.ts` ``
+
+#### Scenario: A callback in a product file is no test
+
+- **WHEN** `a.ts` holds `export function boot() {}`, `plain.ts` imports `boot` and holds `setup(() => { boot(); });` at its top level, no other file calls `boot`, and a user runs `codegraph explore boot`
+- **THEN** the blast radius has the line ``- `boot` (a.ts:1) — 1 caller in `a.ts`; no test file among the callers``
+
 ### Requirement: The note of TypeScript and JavaScript names the limits that remain
 
 WHEN `affected` or `explore` prints the note of the language for a TypeScript, TSX or JavaScript file, the text of the note SHALL be `codegraph follows calls only, and not each call through an import of a directory or of a package name, so it can miss a test`. For a Go file, they SHALL print no note of the language.

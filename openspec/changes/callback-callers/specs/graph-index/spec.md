@@ -4,7 +4,7 @@
 
 ### Requirement: A call at the top level of a TypeScript or JavaScript file has the file as its caller
 
-WHEN a statement at the top level of a TypeScript, TSX or JavaScript file is no import and no declaration of a variable, a function, a class, an interface or a type, the indexer SHALL record each call in it with the file node as the caller. This holds for a call in a function value in the statement, at each depth, and for the value of `export default`. A call in a function or a method that has a node of its own SHALL keep that node as its caller.
+WHEN a statement at the top level of a TypeScript, TSX or JavaScript file is no import and no declaration of a variable, a function, a class or a type, the indexer SHALL record each call in it with the file node as the caller. This holds for a call in a function value at each depth, and for the value of `export default`. A call in a function or a method with a node of its own SHALL keep that node as its caller. A call inside a class expression is no part of this requirement.
 
 #### Scenario: A call in the callback of a test
 
@@ -102,7 +102,7 @@ WHEN a Go variable declaration at the package level gives the blank name `_` a v
 
 ### Requirement: A call in a function that a variable holds has the variable as its caller
 
-WHEN the initializer of a variable holds a function value, the indexer SHALL record each call in the body of that function with the node of the variable as the caller. This holds in TypeScript, TSX and JavaScript for a variable that a module declares with one name, and in Go for a variable of a package with a name other than `_`. The function value can be at each depth of the initializer. The indexer SHALL record no such edge for a field of a class.
+WHEN the initializer of a variable holds a function value at any depth, the indexer SHALL record each call in that function with the variable as the caller. This holds in TypeScript, TSX and JavaScript for a module variable with one name, and in Go for a named package variable whose declaration has as many values as names. A call in a function or a method with its own node SHALL keep only that caller. A class field SHALL get no such edge for a function value other than a method.
 
 #### Scenario: A function in an object of a TypeScript constant
 
@@ -134,6 +134,31 @@ WHEN the initializer of a variable holds a function value, the indexer SHALL rec
 - **WHEN** `a.ts` holds `export function topArrow() {}`, and `misc.ts` imports `topArrow` and holds `const helper = () => { topArrow(); };`
 - **THEN** `codegraph callers topArrow` lists `helper` with the kind `function`, and lists no other caller
 
+#### Scenario: A method of an object literal
+
+- **WHEN** `a.ts` holds `export function viaMethod() {}`, and `vars.ts` imports `viaMethod` and holds `export const o = { m() { viaMethod(); } };`
+- **THEN** `codegraph callers viaMethod` lists `o` with the kind `constant`
+
+#### Scenario: A function declared in a function of a constant keeps its calls
+
+- **WHEN** `a.ts` holds `export function deep() {}`, and `vars.ts` imports `deep` and holds `export const t = { x: () => { function h() { deep(); } h(); } };`
+- **THEN** `codegraph callers deep` lists `h` and does not list `t`, and `codegraph callers h` lists `t`
+
+#### Scenario: A function declared in a method of an object literal keeps its calls
+
+- **WHEN** `a.ts` holds `export function deeper() {}`, and `vars.ts` imports `deeper` and holds `export const q = { m() { function h() { deeper(); } h(); } };`
+- **THEN** `codegraph callers deeper` lists `h` and does not list `q`
+
+#### Scenario: A method of a class declared in a function of a constant keeps its calls
+
+- **WHEN** `a.ts` holds `export function inClass() {}`, and `vars.ts` imports `inClass` and holds `export const u = wrap(() => { class K { k() { inClass(); } } return K; });`
+- **THEN** `codegraph callers inClass` lists the method `k` and does not list `u`
+
+#### Scenario: A Go declaration with more names than values
+
+- **WHEN** `g/g.go` declares `func Twice() {}` and `func Pair(f func()) (int, int) { return 1, 2 }`, and holds `var a, b = Pair(func() { Twice() })`
+- **THEN** `codegraph callers Twice` lists no caller
+
 #### Scenario: Callees of the variable
 
 - **WHEN** the file `vars.ts` of the first scenario is indexed, and a user runs `codegraph callees table`
@@ -146,7 +171,7 @@ WHEN the initializer of a variable holds a function value, the indexer SHALL rec
 
 ### Requirement: A name that a callback declares hides a function of the module
 
-WHEN a call that gets the file or a variable as its caller names a parameter or a local of the function value that holds it, or of a function value around that one, the indexer SHALL read the name as that local. Such a call SHALL get no edge to a function of the module or of the package with the same name.
+WHEN a call that gets the file or a variable as its caller names a parameter of a function value around it, or a variable that a function value, a block or a loop around it declares in a statement before the call, the indexer SHALL read the name as that local. Such a call SHALL get no edge to a function of the module or of the package with the same name. A name that a function declaration gives, and a variable that a later statement declares, are no part of this requirement.
 
 #### Scenario: A constant of the callback
 
@@ -168,6 +193,26 @@ WHEN a call that gets the file or a variable as its caller names a parameter or 
 - **WHEN** `a.ts` holds `export function hidden() {}`, and `a.test.ts` imports `hidden` and holds `it("one", () => { const hidden = () => {}; hidden(); });` and `it("two", () => { hidden(); });`
 - **THEN** `codegraph callers hidden` lists `a.test.ts`
 
+#### Scenario: A variable of a loop at the top level
+
+- **WHEN** `a.ts` holds `export function impl() {}` and `export function shown() {}`, and `a.test.ts` imports both and holds `for (const impl of impls) { it("x", () => { impl(); shown(); }); }`
+- **THEN** `codegraph callers impl` lists no caller, and `codegraph callers shown` lists `a.test.ts`
+
+#### Scenario: A constant of a block at the top level
+
+- **WHEN** `a.ts` holds `export function blockHidden() {}` and `export function shown() {}`, and `plain.ts` imports both and holds `if (process.env.X) { const blockHidden = () => {}; blockHidden(); shown(); }`
+- **THEN** `codegraph callers blockHidden` lists no caller, and `codegraph callers shown` lists `plain.ts`
+
+#### Scenario: A parameter of a method of an object literal
+
+- **WHEN** `a.ts` holds `export function viaParam() {}` and `export function shown() {}`, and `vars.ts` imports both and holds `export const o = { m(viaParam) { viaParam(); shown(); } };`
+- **THEN** `codegraph callers viaParam` lists no caller, and `codegraph callers shown` lists `o`
+
+#### Scenario: A constant of a method of an object literal
+
+- **WHEN** `a.ts` holds `export function viaLocal() {}`, and `vars.ts` imports `viaLocal` and holds `export const o = { m() { const viaLocal = () => {}; viaLocal(); } };`
+- **THEN** `codegraph callers viaLocal` lists no caller
+
 #### Scenario: A Go local of the function literal around it
 
 - **WHEN** `g/g.go` declares `func Hidden(x int) int { return x }`, and `g/g_test.go` holds `var _ = Describe("hidden", func() { Hidden := func(x int) int { return x }; It("h", func() { Hidden(1) }) })`
@@ -182,6 +227,35 @@ WHEN a call that gets the file or a variable as its caller names a parameter or 
 
 - **WHEN** `g/g.go` declares `func Other() {}` and holds `var hooks = map[string]func(){"o": func() { Other := func() {}; Other() }}`
 - **THEN** `codegraph callers Other` lists no caller
+
+### Requirement: An assignment in a callback counts for a call through its variable
+
+WHEN a function value whose calls get the file or a variable as their caller assigns a value to a variable of the module or of the package, the indexer SHALL record that assignment with the same node as its source. A call through a variable that has more than one assigned function SHALL get no `calls` edge to one of them, as in the body of a named function.
+
+#### Scenario: A callback sets the variable
+
+- **WHEN** `a.ts` holds `export function real() {}` and `export function stub() {}`, and `a.test.ts` imports both and holds `let run = real;`, `beforeEach(() => { run = stub; });` and `it("x", () => { run(); });`
+- **THEN** `codegraph callers real` lists no caller, and `codegraph callers stub` lists no caller
+
+#### Scenario: No callback sets the variable
+
+- **WHEN** `a.ts` holds `export function real() {}`, and `a.test.ts` imports `real` and holds `let run = real;` and `it("x", () => { run(); });`
+- **THEN** `codegraph callers real` lists `a.test.ts`
+
+#### Scenario: A Ginkgo container sets the variable
+
+- **WHEN** `g/g.go` declares `func Real() {}`, `func Stub() {}` and `var run = Real`, and `g/g_test.go` holds `var _ = Describe("a", func() { BeforeEach(func() { run = Stub }); It("x", func() { run() }) })`
+- **THEN** `codegraph callers Real` lists no caller
+
+#### Scenario: No Ginkgo container sets the variable
+
+- **WHEN** `g/g.go` declares `func Real() {}` and `var run = Real`, and `g/g_test.go` holds `var _ = Describe("a", func() { It("x", func() { run() }) })`
+- **THEN** `codegraph callers Real` lists `g/g_test.go`
+
+#### Scenario: A function of a variable sets a second variable
+
+- **WHEN** `g/g.go` declares `func Real() {}`, `func Stub() {}`, `var run = Real` and `func Use() { run() }`, and holds `var hooks = map[string]func(){"swap": func() { run = Stub }}`
+- **THEN** `codegraph callers Real` lists no caller
 
 ### Requirement: A TypeScript, JavaScript or Go file that is a caller has the row of a file
 
