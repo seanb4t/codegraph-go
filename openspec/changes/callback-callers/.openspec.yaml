@@ -1,0 +1,43 @@
+schema: spec-driven-reviewed
+created: 2026-12-30
+goal: >-
+  "Write the OpenSpec proposal for GitHub issue #613 of seanb4t/codegraph-go: the
+  index records a caller for a call in a top-level callback, such as the body of
+  `it()`."
+
+  "`affected` tells an agent which tests to run after a change. Most test tools of
+  JavaScript, TypeScript and Ruby put each test into a callback without a name,
+  and so does Ginkgo in Go."
+
+  "Which node is the caller: the file, or a new node for each callback. Say what a
+  row of `callers` and of `affected` looks like, and whether it names the test,
+  such as `it("runs")`."
+
+  "Whether a plain call at the top level of a file gets the same caller, such as
+  `main();` in a script, a decorator or the value of a variable."
+
+  "Which languages come first. Say for each of the others whether it stays as it
+  is, and keep its note correct."
+
+  "`impact` and the blast radius of `explore` can grow much, because each test
+  file becomes a caller. #619 is already open for a blast radius that names 224
+  files. Say how the output stays short."
+
+  "`affected` must not present a callback in product code as a test. #612 (tests
+  from annotations) is separate."
+
+  "An incremental sync must give the same store as a new index."
+
+  "The notes of #611, the matrix and the text of the MCP resources change with
+  this. #614 (the web UI drops the notes) is separate."
+
+  "A wrong edge is worse than a missing edge."
+
+  "#588 (Go calls with several results), #608 (the field `module`), #612, #623 (a
+  Go conversion that reaches a method) and #586 are separate. Do not take them
+  into this change without a yes from Sean."
+
+  The operator then chose the file as the caller, the variable as the caller of
+  a call in a function that the variable holds, TypeScript, TSX, JavaScript and
+  Go as the first languages, and that the fix of #623 merges before the
+  implementation of this change starts.
