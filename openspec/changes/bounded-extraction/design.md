@@ -30,7 +30,7 @@ About 50 groups of functions in the extractors call themselves one time for each
 
 The check walks with a `TreeCursor` in a loop. It enters only a node whose `DescendantCount` is at least the number of levels that are left, because no other node can hold a deep enough path. A tree with less than 10,000 nodes costs one call.
 
-The stack of Go ends at 1 GB. A chain of 2 million names passes it, so a level costs 500 bytes or more. At 10,000 levels a walk needs a few megabytes, and 40,000 levels ran without a fault in the measurements.
+The stack of Go ends at 1 GB, and it grows by doubling, so a walk can use 512 MB. At 10,000 levels that is 50 KB for each level. The walk that fails today for 2 million names uses less than 1 KB for a level, so it needs less than 10 MB at the limit, and 40,000 levels ran without a fault in the measurements.
 
 Alternatives:
 

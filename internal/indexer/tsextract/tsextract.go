@@ -1,8 +1,6 @@
 package tsextract
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
 	"path"
 	"sort"
@@ -33,15 +31,8 @@ var knownExtensions = []string{".tsx", ".ts", ".jsx", ".mjs", ".cjs", ".js"}
 // slash-separated, repo-root-relative identity (types.go's package doc,
 // "Cross-file module resolution").
 func Extract(p parser.Parser, moduleKey, relPath string, src []byte) (goextract.FileResult, error) {
-	sum := sha256.Sum256(src)
 	lang := languageForPath(relPath)
-	result := goextract.FileResult{
-		ImportPath:  moduleKey,
-		RelPath:     relPath,
-		Language:    lang,
-		ContentHash: hex.EncodeToString(sum[:]),
-		Imports:     make(map[string]string),
-	}
+	result := goextract.NewFileResult(lang, moduleKey, relPath, src)
 
 	tree, err := p.Parse(src, nil)
 	if err != nil {

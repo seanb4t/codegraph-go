@@ -1,8 +1,6 @@
 package kotlinextract
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
 	"strings"
 
@@ -28,14 +26,7 @@ import (
 // phpextract's identical parse-time-override pattern (Kotlin's package,
 // like PHP/C#'s namespace, is only knowable after parsing).
 func Extract(p parser.Parser, moduleKey, relPath string, src []byte) (goextract.FileResult, error) {
-	sum := sha256.Sum256(src)
-	result := goextract.FileResult{
-		ImportPath:  moduleKey,
-		RelPath:     relPath,
-		Language:    "kotlin",
-		ContentHash: hex.EncodeToString(sum[:]),
-		Imports:     make(map[string]string),
-	}
+	result := goextract.NewFileResult("kotlin", moduleKey, relPath, src)
 
 	tree, err := p.Parse(src, nil)
 	if err != nil {

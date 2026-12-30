@@ -1,8 +1,6 @@
 package rubyextract
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
 	"path"
 	"strings"
@@ -27,14 +25,7 @@ import (
 // LanguageSpec.ModuleKey (an unconditional, directory-relative path
 // identity) — Extract never overrides FileResult.ImportPath.
 func Extract(p parser.Parser, moduleKey, relPath string, src []byte) (goextract.FileResult, error) {
-	sum := sha256.Sum256(src)
-	result := goextract.FileResult{
-		ImportPath:  moduleKey,
-		RelPath:     relPath,
-		Language:    "ruby",
-		ContentHash: hex.EncodeToString(sum[:]),
-		Imports:     make(map[string]string),
-	}
+	result := goextract.NewFileResult("ruby", moduleKey, relPath, src)
 
 	tree, err := p.Parse(src, nil)
 	if err != nil {

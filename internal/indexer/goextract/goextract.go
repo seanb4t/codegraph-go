@@ -1,8 +1,6 @@
 package goextract
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
 	"strconv"
 	"strings"
@@ -28,16 +26,9 @@ import (
 // returned FileResult.Err and Extract itself returns a nil error, so one
 // bad file never aborts a caller's batch.
 func Extract(p parser.Parser, importPath, relPath string, src []byte) (FileResult, error) {
-	sum := sha256.Sum256(src)
-	result := FileResult{
-		ImportPath:       importPath,
-		RelPath:          relPath,
-		Language:         "go",
-		ContentHash:      hex.EncodeToString(sum[:]),
-		Imports:          make(map[string]string),
-		InterfaceMethods: make(map[string][]MethodSpec),
-		MethodArity:      make(map[string]int32),
-	}
+	result := NewFileResult("go", importPath, relPath, src)
+	result.InterfaceMethods = make(map[string][]MethodSpec)
+	result.MethodArity = make(map[string]int32)
 
 	tree, err := p.Parse(src, nil)
 	if err != nil {

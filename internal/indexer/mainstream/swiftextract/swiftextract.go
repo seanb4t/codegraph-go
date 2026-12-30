@@ -1,8 +1,6 @@
 package swiftextract
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
 
 	tree_sitter "github.com/tree-sitter/go-tree-sitter"
@@ -28,14 +26,7 @@ import (
 // overrides FileResult.ImportPath; Swift has no in-source module
 // declaration equivalent to PHP/C#'s namespace (see types.go).
 func Extract(p parser.Parser, moduleKey, relPath string, src []byte) (goextract.FileResult, error) {
-	sum := sha256.Sum256(src)
-	result := goextract.FileResult{
-		ImportPath:  moduleKey,
-		RelPath:     relPath,
-		Language:    "swift",
-		ContentHash: hex.EncodeToString(sum[:]),
-		Imports:     make(map[string]string),
-	}
+	result := goextract.NewFileResult("swift", moduleKey, relPath, src)
 
 	tree, err := p.Parse(src, nil)
 	if err != nil {

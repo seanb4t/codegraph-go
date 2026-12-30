@@ -1,8 +1,6 @@
 package csharpextract
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
 
 	tree_sitter "github.com/tree-sitter/go-tree-sitter"
@@ -29,14 +27,7 @@ import (
 // byModuleKeyAndName). A file with no namespace declaration keeps the
 // passed-in path-based moduleKey.
 func Extract(p parser.Parser, moduleKey, relPath string, src []byte) (goextract.FileResult, error) {
-	sum := sha256.Sum256(src)
-	result := goextract.FileResult{
-		ImportPath:  moduleKey,
-		RelPath:     relPath,
-		Language:    "csharp",
-		ContentHash: hex.EncodeToString(sum[:]),
-		Imports:     make(map[string]string),
-	}
+	result := goextract.NewFileResult("csharp", moduleKey, relPath, src)
 
 	tree, err := p.Parse(src, nil)
 	if err != nil {

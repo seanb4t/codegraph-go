@@ -25,10 +25,11 @@ func TestRustModuleDepth(t *testing.T) {
 	for n := range maxModuleDepth {
 		want = append(want, "m"+strings.Repeat("::m", n))
 	}
-	whole := nestedModules(parser.MaxSourceBytes / len(nestedModules(1)))
+	// A module nests two levels of the tree.
+	whole := nestedModules(parser.MaxTreeDepth/2 - 10)
 	for _, tc := range []struct{ name, src string }{
 		{"one module below the limit", nestedModules(maxModuleDepth + 1)},
-		{"a file at the size limit", whole + strings.Repeat("\n", parser.MaxSourceBytes-len(whole))},
+		{"a file at the size limit and near the depth limit", whole + strings.Repeat("\n", parser.MaxSourceBytes-len(whole))},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			result, err := Extract(newTestParser(t), "mylib", "src/lib.rs", []byte(tc.src))
@@ -312,7 +313,7 @@ func TestRustNameLimits(t *testing.T) {
 		{
 			name: "a path of many names",
 			src: "use a::ok;\nmod m { pub use super::m; }\nfn f() { ok(); " +
-				strings.Repeat("m::", parser.MaxSourceBytes/len("m::")-32) + "near(); }\n",
+				strings.Repeat("m::", parser.MaxTreeDepth-32) + "near(); }\n",
 			aliases: []string{"a", goextract.UnknownAlias("scoped_identifier")},
 		},
 		{
@@ -366,8 +367,8 @@ func TestRustNameLimits(t *testing.T) {
 		{
 			// The name a can be the import that the lists hold.
 			name: "lists inside lists",
-			src: "use a::ok;\nfn f() { ok(); }\nuse " + strings.Repeat("{", parser.MaxSourceBytes/3) + "b" +
-				strings.Repeat("}", parser.MaxSourceBytes/3) + ";\n",
+			src: "use a::ok;\nfn f() { ok(); }\nuse " + strings.Repeat("{", parser.MaxTreeDepth-32) + "b" +
+				strings.Repeat("}", parser.MaxTreeDepth-32) + ";\n",
 			aliases: []string{goextract.UnknownAlias("identifier")},
 		},
 		{

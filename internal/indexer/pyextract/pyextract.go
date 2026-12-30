@@ -1,8 +1,6 @@
 package pyextract
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
 	"path"
 	"strings"
@@ -33,14 +31,7 @@ import (
 // repo's resolved package root + relPath) is already authoritative.
 // Extract never overrides FileResult.ImportPath the way Java/C# do.
 func Extract(p parser.Parser, moduleKey, relPath string, src []byte) (goextract.FileResult, error) {
-	sum := sha256.Sum256(src)
-	result := goextract.FileResult{
-		ImportPath:  moduleKey,
-		RelPath:     relPath,
-		Language:    "python",
-		ContentHash: hex.EncodeToString(sum[:]),
-		Imports:     make(map[string]string),
-	}
+	result := goextract.NewFileResult("python", moduleKey, relPath, src)
 
 	tree, err := p.Parse(src, nil)
 	if err != nil {

@@ -1,8 +1,6 @@
 package phpextract
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
 
 	tree_sitter "github.com/tree-sitter/go-tree-sitter"
@@ -28,14 +26,7 @@ import (
 // identical parse-time-override pattern (C#'s `namespace` declaration is
 // likewise only knowable after parsing).
 func Extract(p parser.Parser, moduleKey, relPath string, src []byte) (goextract.FileResult, error) {
-	sum := sha256.Sum256(src)
-	result := goextract.FileResult{
-		ImportPath:  moduleKey,
-		RelPath:     relPath,
-		Language:    "php",
-		ContentHash: hex.EncodeToString(sum[:]),
-		Imports:     make(map[string]string),
-	}
+	result := goextract.NewFileResult("php", moduleKey, relPath, src)
 
 	tree, err := p.Parse(src, nil)
 	if err != nil {

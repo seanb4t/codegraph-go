@@ -1,8 +1,6 @@
 package cextract
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
 	"strings"
 
@@ -27,15 +25,8 @@ import (
 // in-source module declaration, so Extract never overrides
 // FileResult.ImportPath (see types.go).
 func Extract(p parser.Parser, moduleKey, relPath string, src []byte) (goextract.FileResult, error) {
-	sum := sha256.Sum256(src)
 	language := languageForExt(relPath)
-	result := goextract.FileResult{
-		ImportPath:  moduleKey,
-		RelPath:     relPath,
-		Language:    language,
-		ContentHash: hex.EncodeToString(sum[:]),
-		Imports:     make(map[string]string),
-	}
+	result := goextract.NewFileResult(language, moduleKey, relPath, src)
 
 	tree, err := p.Parse(src, nil)
 	if err != nil {

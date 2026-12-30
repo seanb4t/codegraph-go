@@ -22,8 +22,8 @@ var ErrSourceTooLarge = errors.New("parser: source exceeds size ceiling")
 // MaxTreeDepth is the largest number of levels of a tree that Parse
 // returns. The extractors have many functions that call themselves one time
 // for each level, and a stack of Go that is full ends the process: recover
-// does not catch it. A level costs 500 bytes of stack or more, and the stack
-// ends at 1 GB, so the limit leaves a wide margin. The deepest file among
+// does not catch it. The stack ends at 1 GB, so each level can use 50 KB,
+// and a function of an extractor uses less than 1 KB. The deepest file among
 // 85,000 real ones had 968 levels.
 const MaxTreeDepth = 10_000
 

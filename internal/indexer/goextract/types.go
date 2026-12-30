@@ -1,10 +1,13 @@
 package goextract
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
-	tree_sitter "github.com/tree-sitter/go-tree-sitter"
 	"strings"
+
+	tree_sitter "github.com/tree-sitter/go-tree-sitter"
 
 	"github.com/seanb4t/codegraph-go/internal/indexer/nodeid"
 	"github.com/seanb4t/codegraph-go/internal/schema"
@@ -496,6 +499,19 @@ type FileResult struct {
 	// SyntaxErrors is true when the parser recovered from a syntax error:
 	// the result holds what the parser could read.
 	SyntaxErrors bool
+}
+
+// NewFileResult returns the result of a file with no symbols: what a sync
+// must know about a file whose extraction fails.
+func NewFileResult(language, moduleKey, relPath string, src []byte) FileResult {
+	sum := sha256.Sum256(src)
+	return FileResult{
+		ImportPath:  moduleKey,
+		RelPath:     relPath,
+		Language:    language,
+		ContentHash: hex.EncodeToString(sum[:]),
+		Imports:     make(map[string]string),
+	}
 }
 
 // RewriteIDs replaces each node id r holds with rewrite(id): node ids,

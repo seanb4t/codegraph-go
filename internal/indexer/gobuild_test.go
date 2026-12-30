@@ -7,7 +7,9 @@ import (
 	"os"
 	"os/exec"
 	"runtime"
+	"runtime/debug"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -509,19 +511,28 @@ func checkGoBuildCase(t *testing.T, tc goBuildCase, g *overloadGraph, builds map
 	requireVisibleTargets(t, g, builds, system)
 }
 
-// The child process of TestGoDefaultBuild runs TestHelperIndex, which
-// indexes the tree that the environment names.
+// A child process of a test runs TestHelperIndex, which indexes the tree
+// that the environment names. indexStackEnv is the limit of its stack in
+// bytes, or empty for the limit of Go.
 const (
 	indexRootEnv  = "CODEGRAPH_TEST_INDEX_ROOT"
 	indexStoreEnv = "CODEGRAPH_TEST_INDEX_STORE"
+	indexStackEnv = "CODEGRAPH_TEST_INDEX_STACK"
 )
 
-// TestHelperIndex is the body of the child process of TestGoDefaultBuild.
-// Without the environment of that test, it does nothing.
+// TestHelperIndex is the body of the child process of another test. Without
+// the environment of that test, it does nothing.
 func TestHelperIndex(t *testing.T) {
 	root := os.Getenv(indexRootEnv)
 	if root == "" {
-		t.Skip("this test is the child process of TestGoDefaultBuild")
+		t.Skip("this test is the child process of another test")
+	}
+	if limit := os.Getenv(indexStackEnv); limit != "" {
+		bytes, err := strconv.Atoi(limit)
+		if err != nil {
+			t.Fatalf("%s: %v", indexStackEnv, err)
+		}
+		debug.SetMaxStack(bytes)
 	}
 	if _, err := Run(root, os.Getenv(indexStoreEnv), Options{}); err != nil {
 		t.Fatalf("Run: %v", err)

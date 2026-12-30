@@ -1,8 +1,6 @@
 package rustextract
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
 	"slices"
 	"strings"
@@ -28,14 +26,7 @@ import (
 // LanguageSpec.ModuleKey (crate name + Cargo-convention module path) —
 // Extract never overrides FileResult.ImportPath.
 func Extract(p parser.Parser, moduleKey, relPath string, src []byte) (goextract.FileResult, error) {
-	sum := sha256.Sum256(src)
-	result := goextract.FileResult{
-		ImportPath:  moduleKey,
-		RelPath:     relPath,
-		Language:    "rust",
-		ContentHash: hex.EncodeToString(sum[:]),
-		Imports:     make(map[string]string),
-	}
+	result := goextract.NewFileResult("rust", moduleKey, relPath, src)
 
 	tree, err := p.Parse(src, nil)
 	if err != nil {
@@ -94,6 +85,11 @@ func Extract(p parser.Parser, moduleKey, relPath string, src []byte) (goextract.
 	ex.inEachScope(ex.collectImpls)
 	ex.inEachScope(ex.collectFunctions)
 	ex.inEachScope(ex.collectRootMacros)
+	if ex.err != nil {
+		result = goextract.NewFileResult("rust", moduleKey, relPath, src)
+		result.Err = ex.err
+		return result, nil
+	}
 
 	goextract.FinalizeIDs(ex.alloc, root, &result)
 	return result, nil
@@ -133,6 +129,8 @@ type extractor struct {
 	ranges parser.RangeParser
 	// scratch is a copy of src for these parses, or nil before the first.
 	scratch []byte
+	// err is the reason to give the file no symbols, or nil.
+	err error
 	// macroDepth counts the macro invocations around the code under
 	// extraction whose arguments the extractor reads.
 	macroDepth int
