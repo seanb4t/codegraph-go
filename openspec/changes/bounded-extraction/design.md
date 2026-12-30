@@ -1,0 +1,126 @@
+# Design: limits for one source file
+
+## Context
+
+See `proposal.md` for the reason. Pass 1 of a full index and each sync extract a file with `extractOne`, which calls `extract.File` and through it the extractor of the language. Each extractor parses with `parser.Parser`, and so do route detection and the parse of Rust macro arguments. `CGoParser` is the only implementation.
+
+A file whose parse fails has a path today. The extractor sets `FileResult.Err`, the run counts the file as skipped, and `internal/indexer/resolve/types.go` writes its `File` record with the content hash and the error text. A sync compares that hash as for any other file.
+
+The memory goes into copies. An extractor holds one string for a type name, and each reference points to it. The spill file writes the bytes once for each reference, and passes 2 and 3 read them back as separate strings. The qualified name of a member is a string of its own from the start, because it holds the name of its owner.
+
+About 50 groups of functions in the extractors call themselves one time for each level of the tree. So a limit in each of them would be a rule that each new function must remember.
+
+## Goals / Non-Goals
+
+**Goals:**
+
+- One place for each limit, which a new extractor cannot miss.
+- No new state in the store, and no special case in the sync.
+
+**Non-Goals:**
+
+- Faster work below the limits.
+- A part of a file in the index.
+
+## Decisions
+
+### D1: The parser refuses a deep tree
+
+`CGoParser.Parse` checks the depth after the parse and returns `parser.ErrTreeTooDeep` for a tree with more than `parser.MaxTreeDepth` = 10,000 levels. It closes the tree first. Each caller of the parser gets the check with this, also `ParseRange`. The contract of `parser.Parser` names it, next to the limit on the size.
+
+The check walks with a `TreeCursor` in a loop. It enters only a node whose `DescendantCount` is at least the number of levels that are left, because no other node can hold a deep enough path. A tree with less than 10,000 nodes costs one call.
+
+The stack of Go ends at 1 GB. A chain of 2 million names passes it, so a level costs 500 bytes or more. At 10,000 levels a walk needs a few megabytes, and 40,000 levels ran without a fault in the measurements.
+
+Alternatives:
+
+- Rewrite each function as a loop. About 50 groups change, and the next one brings the fault back.
+- A lower limit, such as 2,000. The deepest real file has 968 levels, so the margin is then 2 times.
+- A larger stack with `debug.SetMaxStack`. It moves the fault and does not remove it.
+
+### D2: The allocator of the ids counts the text
+
+Each declaration of each language passes `nodeid.Allocator.Declare` with its qualified name, and each extractor ends in `goextract.FinalizeIDs`, which already reads every string of the result to look for a provisional id. So the count is in `nodeid`, with `nodeid.MaxText` = 100 MiB:
+
+- `Finalize` adds the length of each string that it reads, and stops with `ErrTooMuchText` above the limit. A string that two references share counts two times, because the spill file writes it two times.
+- `Declare` adds the length of the names that it gets. Above the limit it stops the extraction at once with a panic of a private type. Without this, a class name of 2 MB with 500,000 members builds a terabyte of names before `Finalize` runs. `extract.File` recovers this type alone, and each other panic goes on.
+
+`FinalizeIDs` clears the result for an error today and marks it as an internal error, which ends the run. For `ErrTooMuchText` it does not add that mark. `extract.File` builds the same cleared result after a panic, with the path, the language, the module key and the content hash.
+
+Alternatives:
+
+- A table of strings in the spill file. It removes the copies of one type name, but not the names of members, and the store holds those too.
+- A limit on the length of one name. Many names of a middle length pass it, and the depth multiplies them.
+- An error result of `Declare`. Each call in 11 extractors then needs a check, and one that is missing brings the fault back.
+
+### D3: Ruby takes the fix of its grammar, and Python gets a check
+
+The Ruby scanner saves the length of a heredoc word in one byte, and it can also write one byte past its buffer. Pull request 287 of `tree-sitter-ruby` fixed both. No release holds it (issue 300 there), so `go.mod` names commit `ad907a69`, as it names a commit for the Swift grammar. Renovate offers the next release.
+
+The Python scanner writes two bytes for a level after it checked the room for one. Pull request 351 of `tree-sitter-python` fixes this and is open. Its state holds 2 bytes, up to 255 open strings and 2 bytes for each open level, and it fails at 1,025 bytes. So it needs 383 open levels or more. Each open level has a width of its own, so the number of different widths in the file is never smaller than the number of open levels.
+
+`NewPythonParser` gives its `CGoParser` a check of the source, which `Parse` runs before the C code. It counts the different widths at the start of the lines as the scanner does: a space is 1, a tab is 8, and a carriage return or a form feed starts again at 0. A line that has only a backslash after its indentation counts as one more width, because the scanner adds the next line to it. Above 380 it returns `parser.ErrTooManyIndents`. When a release holds the fix, the check goes away.
+
+The scanners of the other grammars were read for the same fault. C#, PHP and C++ check their room correctly, Rust, Swift and Kotlin save at most 4 bytes, and the rest save nothing.
+
+Alternatives:
+
+- A Go copy of the language with a checked function to save the state. A prototype works for both grammars, but it needs a copy of a private header of tree-sitter.
+- `-DNDEBUG` for the C code. It removes the check and leaves the write past the buffer.
+- A process of its own for the parser. It holds each unknown fault too, but it changes the build of the index.
+
+### D4: The reason comes from the file record
+
+`Engine.SkippedSources` reads the file records with `errors` after the records of the skipped paths. Each becomes a `SkippedFile` with the reason `extraction-failed` and the text of the error as detail. `coverageExtractionDetail` in `internal/query/coverage.go` gives the text: it takes the path of the repository out and cuts it at 256 bytes, as the page of the web UI shows it. The line, the list, the JSON form, the MCP tool and the note of `affected` read this one summary, so none of them changes on its own.
+
+Such a file still counts in `Files:`, because it has a file record.
+
+Alternatives:
+
+- A new exclusion reason in the store for each limit. The walk owns those records, and a sync compares them with the walk, so it would remove a reason that the extraction found. The sync then needs a second source of them.
+- One key in JSON for each limit. The text already says which one it was, and a parse that fails for another reason needs a key too.
+
+## Risks / Trade-offs
+
+- [A real file goes over a limit] → The margins are 10, 8 and 3 times over the largest file found, and `status` names the file and the reason.
+- [The depth check slows each file] → Most files cost one call. Task 6.1 measures it on three repositories.
+- [Several files just below the text limit at the same time] → The peak is the peak of one file times the workers. Task 6.2 measures that of one file.
+- [The Ruby grammar comes from a commit with no release] → Four commits after the release, from the same repository, and the generated parser is the same. A line with four heredoc words of 250 characters loses its tree, because each word now takes more room.
+- [A panic for control flow] → One private type, one place that raises it and one that recovers it, both tested.
+
+## Migration Plan
+
+The indexer revision rises, so the next sync rebuilds each store one time. A rollback rebuilds it again.
+
+## Requirement map
+
+| Requirement | Decision |
+|---|---|
+| A file that is nested too deeply does not stop a run | D1 |
+| The text that one file gives is bounded | D2 |
+| The state of a grammar scanner does not end a run | D3 |
+| A sync treats a file over a limit as a full index does | D1, D2, D3 |
+| Status counts the skipped source files | D4 |
+| Status in JSON carries the counts of the skipped source files | D4 |
+| Status lists the skipped source files on request | D4 |
+| Affected says when the index skipped test files | D4 |
+
+## Reuse
+
+- `ErrTreeTooDeep` and `ErrTooManyIndents` follow `ErrSourceTooLarge` in `internal/parser/parser.go`.
+- The record of a failed file and its handling in a sync stay as they are.
+- `coverageExtractionDetail` gives the text of the reason.
+- The sync tests use `runSyncCases` of `internal/indexer`.
+
+## Invariants
+
+- I1: No extractor gets a tree with more than 10,000 levels. Enforced: `CGoParser.Parse`. Test: `TestParseRefusesADeepTree`.
+- I2: `Declare` adds at most one name after the text passed the limit. Enforced: `internal/indexer/nodeid/allocator.go`. Test: `TestDeclareStopsAtTheTextLimit`.
+- I3: `extract.File` recovers no panic but that of the text limit. Enforced: `internal/indexer/extract/languages.go`. Test: `TestFileKeepsOtherPanics`.
+- I4: The numbers of `byReason` add up to `sourceFiles`, with failed files too. Enforced: `internal/query/skipped.go`. Test: `TestSkippedSourcesProperty`.
+
+## Not covered
+
+- An unknown fault in the C code of a grammar or of tree-sitter. It still ends the run.
+- The memory of the parse itself. It grows with the size of the source, which is at most 4 MiB, and not with the shape: a Rust file of nearly that size with 2 million levels used 0.9 GB.
+- A chain of supertypes over many files. The resolver calls itself one time for each class of the chain. One file of 4 MiB holds about 200,000 classes, which is below the limit of the stack.

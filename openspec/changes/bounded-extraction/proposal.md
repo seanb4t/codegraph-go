@@ -1,0 +1,68 @@
+# Proposal: one source file cannot end the index run or use up the memory
+
+Issue: #621
+
+## Why
+
+One source file can end an index run, and then the repository has no index:
+
+- A JavaScript file with a chain of 2 million names overflows the Go stack. The extractor calls itself one time for each level of the syntax tree. Go cannot recover from this.
+- A Ruby file with a heredoc word of 300 characters aborts the process. So does a Python file with 520 nested blocks that has an open string at its deepest point. An `assert` in the C code of the grammar ends the process. The Ruby file is smaller than 1 KB.
+
+One source file can also use gigabytes of memory. A Go file with a type name of 50,000 characters and 4,000 calls uses 1.6 GB, because the spill file and each later pass hold a copy of the name for each call. A Java class with a long name and many fields uses 2.3 GB from 87 KB of source, because each field holds the name of its class. The same shapes grow in most other languages.
+
+## What Changes
+
+- The parser refuses a file whose syntax tree is more than 10,000 levels deep. This is one check for all languages, before an extractor sees the tree.
+- An extraction stops when the names and types of one file reach more than 100 MiB of text. This is one check for all languages too.
+- A file over one of these limits is skipped whole. It keeps its file record with the reason, as a file with an extraction error does today. All other files are indexed.
+- A Ruby file that aborts the process today is indexed. The Ruby grammar moves to a commit that holds the fix of its maintainers, which no release has yet.
+- A Python file with more than 380 different indentation widths is skipped before the parse. The fix for the Python grammar is not merged yet. Python itself refuses more than 100 levels of indentation.
+- `codegraph status` counts each file whose extraction failed as a skipped source file, and `codegraph status --skipped` gives the reason:
+
+  ```
+    Skipped:   1 source file (extraction failed 1); list: codegraph status --skipped
+  ```
+  ```
+    gen/deep.js  extraction failed, nested more than 10,000 levels deep
+  ```
+
+- `codegraph affected` counts such a test file in its note about skipped test files.
+
+## Limits and their margin
+
+| Limit | Value | Largest in 85,761 real files | Margin |
+|---|---|---|---|
+| Levels of the syntax tree | 10,000 | 968, `tables17.0.0.go` of `golang.org/x/text` | 10 times |
+| Text of names and types | 100 MiB | 12.1 MB, a build of sql.js | 8 times |
+| Indentation widths of a Python file | 380 | 105, `test_email.py` of Python | 3 times |
+
+The files are the locked corpora, pebble, ripgrep, a Go module cache and 40 npm packages. For the last row they are 39,916 Python files of the corpora and of installed Python versions. The test suites of compilers, which hold files made to be deep, were not measured.
+
+## Out of scope
+
+- The time that deep nesting costs below the limit (#609). About 5,000 nested classes stay possible, and they are slow.
+- Memory that grows with pairs of declarations and not with one name: many Go types that each implement many interfaces, and a long chain of embedded Go interfaces. A chain of 4,000 interfaces in 137 KB uses 0.6 GB and 18 seconds.
+- A limit on the sum over several files. Each worker can hold one file just below a limit.
+- A process of its own for the parser. An unknown fault in the C code of a grammar still ends the run.
+- Splitting or cutting a file, so that a part of it is indexed.
+- A setting for the limits.
+
+## Capabilities
+
+### New Capabilities
+
+None.
+
+### Modified Capabilities
+
+- `index-build`: what a full index and a sync do with a file that goes over a limit.
+- `index-status`: a file whose extraction failed counts as a skipped source file.
+- `graph-queries`: the note of `affected` counts such a test file.
+
+## Impact
+
+- Code: `internal/parser` and `internal/parser/cgo` (the depth check and the check of a Python source), `internal/indexer/nodeid`, `internal/indexer/goextract` and `internal/indexer/extract` (the text limit), `internal/query` (the summary of the skipped files).
+- Store: no new record and no new field. The indexer revision rises, so each store is rebuilt one time.
+- Output: a new reason in the line, the list and the JSON form of `status`.
+- Dependencies: `tree-sitter-ruby` moves from `v0.23.1` to commit `ad907a69` of its main branch, four commits later. Its grammar is the same, and 9 lines of its scanner differ. No new module.
