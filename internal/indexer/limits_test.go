@@ -227,6 +227,7 @@ func textShapes(length, n int) map[string]map[string]string {
 			"variables": "package p\n\nfunc f() {\nvar " + numbered(n, "a%d", ",") + " chan " + long + "\n}\n",
 			"arguments": "package p\n\nfunc f(x " + long + ") {\ng(" + strings.Repeat("x,", n) + ")\n}\n",
 			"slices":    "package p\n\nfunc f(x [4]" + long + ") {\ng(" + strings.Repeat("x[:],", n) + ")\n}\n",
+			"elements":  "package p\n\nfunc f(x [4]chan " + long + ") {\ng(" + strings.Repeat("x[0],", n) + ")\n}\n",
 		},
 		"java": {
 			"members":   "class " + long + " {\n" + numbered(n, "int a%d;", "\n") + "\n}\n",
@@ -401,6 +402,11 @@ func TestScannerStateDoesNotEndARun(t *testing.T) {
 		"Python blocks below the limit": {
 			files: map[string]string{"a.py": blocks(100, `f"{x}"`) + "def after():\n    pass\n"},
 			want:  map[string][]string{"a.py": {"after"}},
+		},
+		"Python blocks after a comment with a NUL byte": {
+			files:      map[string]string{"a.py": strings.ReplaceAll(blocks(520, `f"{x}"`), "\n", "\n#\x00"), "b.py": runSources["python"]},
+			wantErrors: map[string][]string{"a.py": {"more than 380 indentation widths"}},
+			want:       map[string][]string{"b.py": {"run"}},
 		},
 	} {
 		t.Run(name, func(t *testing.T) {

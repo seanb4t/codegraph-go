@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 
 	gocmp "github.com/google/go-cmp/cmp"
@@ -28,6 +29,12 @@ const (
 // store says that it records its skipped files only when coverage is true.
 func skippedEngine(t *testing.T, coverage bool, records ...*schema.ExcludedFile) *Engine {
 	t.Helper()
+	return skippedEngineWithFiles(t, coverage, nil, records...)
+}
+
+// skippedEngineWithFiles is skippedEngine for a store that also holds files.
+func skippedEngineWithFiles(t *testing.T, coverage bool, files []*schema.File, records ...*schema.ExcludedFile) *Engine {
+	t.Helper()
 	store, err := graphstore.Open(t.TempDir())
 	if err != nil {
 		t.Fatalf("graphstore.Open: %v", err)
@@ -40,6 +47,11 @@ func skippedEngine(t *testing.T, coverage bool, records ...*schema.ExcludedFile)
 	for _, r := range records {
 		if err := w.PutExcludedFile(r); err != nil {
 			t.Fatalf("PutExcludedFile: %v", err)
+		}
+	}
+	for _, f := range files {
+		if err := w.PutFile(f); err != nil {
+			t.Fatalf("PutFile: %v", err)
 		}
 	}
 	meta := schema.NewMeta()
@@ -58,13 +70,39 @@ func skippedEngine(t *testing.T, coverage bool, records ...*schema.ExcludedFile)
 	return New(snap)
 }
 
-// skippedReader is a Reader whose records of skipped paths are in memory.
-// Their iterator gives records in their order and then ends with err.
+// skippedReader is a Reader whose files and records of skipped paths are in
+// memory. The iterator of the records gives them in their order and then ends
+// with err, and that of the files ends with filesErr.
 type skippedReader struct {
 	graphstore.Reader
-	records []*schema.ExcludedFile
+	files    []*schema.File
+	filesErr error
+	records  []*schema.ExcludedFile
+	err      error
+}
+
+func (r *skippedReader) IterateFiles() (graphstore.FileIterator, error) {
+	return &fileIterator{files: r.files, err: r.filesErr}, nil
+}
+
+type fileIterator struct {
+	graphstore.FileIterator
+	files   []*schema.File
+	current *schema.File
 	err     error
 }
+
+func (it *fileIterator) Next() bool {
+	if len(it.files) == 0 {
+		return false
+	}
+	it.current, it.files = it.files[0], it.files[1:]
+	return true
+}
+
+func (it *fileIterator) File() *schema.File { return it.current }
+func (it *fileIterator) Err() error         { return it.err }
+func (it *fileIterator) Close() error       { return nil }
 
 func (r *skippedReader) GetMeta() (*schema.Meta, error) {
 	meta := schema.NewMeta()
@@ -98,9 +136,11 @@ func (it *skippedIterator) Close() error                       { return nil }
 // TestSkippedSources compares the whole summary, and what Status keeps of
 // it: the counts, and never the rows.
 func TestSkippedSources(t *testing.T) {
+	root := t.TempDir()
 	for _, tc := range []struct {
 		name       string
 		noCoverage bool
+		files      []*schema.File
 		records    []*schema.ExcludedFile
 		want       *SkippedSources
 	}{
@@ -151,6 +191,28 @@ func TestSkippedSources(t *testing.T) {
 			},
 		},
 		{
+			name: "failed extractions",
+			files: []*schema.File{
+				{Path: "ok.go"},
+				{Path: "z_test.go", SizeBytes: 7, Errors: []string{"nested too deep"}},
+				{Path: "b.js", SizeBytes: 8, Errors: []string{"open " + root + "/b.js: no", "again"}},
+				{Path: "c.js", SizeBytes: 9, Errors: []string{strings.Repeat("e", 257)}},
+			},
+			records: []*schema.ExcludedFile{{Path: "m.go", Reason: buildTag, Detail: "linux/amd64"}},
+			want: &SkippedSources{
+				SourceFiles: 4,
+				ByReason:    map[string]int64{"build-tag": 1, "extraction-failed": 3},
+				TestFiles:   1,
+				Files: []SkippedFile{
+					{Path: "b.js", Reason: "extraction-failed", Detail: "open ./b.js: no; again", SizeBytes: 8},
+					{Path: "c.js", Reason: "extraction-failed", Detail: strings.Repeat("e", 256), SizeBytes: 9},
+					{Path: "m.go", Reason: "build-tag", Detail: "linux/amd64"},
+					{Path: "z_test.go", Reason: "extraction-failed", Detail: "nested too deep", SizeBytes: 7},
+				},
+				OtherPaths: map[string]int64{},
+			},
+		},
+		{
 			name: "no record",
 			want: &SkippedSources{ByReason: map[string]int64{}, Files: []SkippedFile{}, OtherPaths: map[string]int64{}},
 		},
@@ -161,7 +223,8 @@ func TestSkippedSources(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			e := skippedEngine(t, !tc.noCoverage, tc.records...)
+			e := skippedEngineWithFiles(t, !tc.noCoverage, tc.files, tc.records...)
+			e.repoRoot = root
 			got, err := e.SkippedSources()
 			if err != nil {
 				t.Fatalf("SkippedSources: %v", err)
@@ -203,6 +266,11 @@ func TestSkippedSourcesReadError(t *testing.T) {
 	if _, err := e.Affected([]string{"a.go"}, 0); !errors.Is(err, errRead) {
 		t.Errorf("Affected: err = %v, want %v", err, errRead)
 	}
+
+	e = New(&skippedReader{Reader: skippedEngine(t, true).reader, filesErr: errRead})
+	if _, err := e.SkippedSources(); !errors.Is(err, errRead) {
+		t.Errorf("SkippedSources with an error of the files: err = %v, want %v", err, errRead)
+	}
 }
 
 // TestSkippedSourcesProperty checks on random records that no record is
@@ -212,12 +280,23 @@ func TestSkippedSourcesProperty(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		paths := rapid.SliceOfNDistinct(rapid.StringMatching(`[a-c]{1,3}(/[a-z_]{1,9})?(\.go|_test\.go|\.md)`), 0, 12, rapid.ID[string]).Draw(t, "paths")
 		var records []*schema.ExcludedFile
+		var files []*schema.File
+		failed := 0
 		for _, p := range paths {
+			if rapid.Bool().Draw(t, "in the index") {
+				f := &schema.File{Path: p}
+				if rapid.Bool().Draw(t, "failed") {
+					f.Errors = []string{"an error"}
+					failed++
+				}
+				files = append(files, f)
+				continue
+			}
 			i := rapid.IntRange(0, reasons.Len()-1).Draw(t, "reason")
 			records = append(records, &schema.ExcludedFile{Path: p, Reason: schema.ExclusionReason(reasons.Get(i).Number())})
 		}
 
-		got, err := New(&skippedReader{records: records}).SkippedSources()
+		got, err := New(&skippedReader{files: files, records: records}).SkippedSources()
 		if err != nil {
 			t.Fatalf("SkippedSources: %v", err)
 		}
@@ -230,8 +309,11 @@ func TestSkippedSourcesProperty(t *testing.T) {
 		if sum(got.ByReason) != got.SourceFiles || int64(len(got.Files)) != got.SourceFiles {
 			t.Fatalf("sourceFiles %d, sum of byReason %d, rows %d", got.SourceFiles, sum(got.ByReason), len(got.Files))
 		}
-		if total := got.SourceFiles + sum(got.OtherPaths); total != int64(len(records)) {
-			t.Fatalf("the summary holds %d records of %d", total, len(records))
+		if total := got.SourceFiles + sum(got.OtherPaths); total != int64(len(records)+failed) {
+			t.Fatalf("the summary holds %d records of %d", total, len(records)+failed)
+		}
+		if got.ByReason[reasonExtractionFailed] != int64(failed) {
+			t.Fatalf("the summary holds %d failed files of %d", got.ByReason[reasonExtractionFailed], failed)
 		}
 		if !slices.IsSortedFunc(got.Files, func(a, b SkippedFile) int { return cmp.Compare(a.Path, b.Path) }) {
 			t.Fatalf("the rows are not in path order: %+v", got.Files)

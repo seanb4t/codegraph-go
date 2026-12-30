@@ -195,7 +195,7 @@ func (ex *extractor) callArgs(env *goextract.TypeEnv, args *tree_sitter.Node) go
 		switch a.Kind() {
 		case "list_splat", "dictionary_splat":
 			ca.Spread = true
-			ca.Types = append(ca.Types, "")
+			ca.AddType(ex.alloc, "")
 			ca.Labels = append(ca.Labels, "")
 		case "keyword_argument":
 			labeled = true
@@ -207,10 +207,10 @@ func (ex *extractor) callArgs(env *goextract.TypeEnv, args *tree_sitter.Node) go
 			if v := a.ChildByFieldName("value"); v != nil {
 				typ = ex.exprType(env, v)
 			}
-			ca.Types = append(ca.Types, typ)
+			ca.AddType(ex.alloc, typ)
 			ca.Labels = append(ca.Labels, label)
 		default:
-			ca.Types = append(ca.Types, ex.exprType(env, a))
+			ca.AddType(ex.alloc, ex.exprType(env, a))
 			ca.Labels = append(ca.Labels, "")
 		}
 	}

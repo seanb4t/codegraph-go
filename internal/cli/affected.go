@@ -49,8 +49,9 @@ func newAffectedCmd() *cobra.Command {
 			"https://github.com/seanb4t/codegraph-go/blob/main/docs/LANGUAGE-CAPABILITY-MATRIX.md\n\n" +
 			"In every language but Go, a note in the output names a limit of the\n" +
 			"language that can hide a test. When the index skipped a test file for its\n" +
-			"size, a note gives the number of such files, and codegraph status\n" +
-			"--skipped lists them. --quiet prints only paths, so it prints no note.\n" +
+			"size, or could not extract it, a note gives the number of such files, and\n" +
+			"codegraph status --skipped lists them. --quiet prints only paths, so it\n" +
+			"prints no note.\n" +
 			"--json has the notes.\n\n" +
 			"The text in brackets after a Go test is the build constraint of its file.\n" +
 			"A plain go test does not run a test with a tag of your own, such as\n" +

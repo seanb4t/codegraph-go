@@ -403,6 +403,15 @@ type CallArgs struct {
 	Labels []string
 }
 
+// AddType adds the type of the next argument. It counts as text of the file
+// (nodeid.Allocator.AddText) here and not in AddRef, because one call can
+// have many arguments, and the type of an expression such as x[0] can be a
+// new string for each of them.
+func (c *CallArgs) AddType(a *nodeid.Allocator, typ string) {
+	a.AddText(len(typ))
+	c.Types = append(c.Types, typ)
+}
+
 // Count is the number of arguments.
 func (c CallArgs) Count() int32 {
 	return int32(len(c.Types))
@@ -515,12 +524,9 @@ func NewFileResult(language, moduleKey, relPath string, src []byte) FileResult {
 }
 
 // AddRef appends ref to r.Unresolved. Its names and types count as text of
-// the file (nodeid.Allocator.AddText).
+// the file (nodeid.Allocator.AddText). CallArgs.AddType counted ArgTypes.
 func (r *FileResult) AddRef(a *nodeid.Allocator, ref UnresolvedRef) {
 	size := len(ref.Name) + len(ref.PkgAlias) + len(ref.ReceiverType) + len(ref.ReceiverPath)
-	for _, typ := range ref.ArgTypes {
-		size += len(typ)
-	}
 	for _, label := range ref.ArgLabels {
 		size += len(label)
 	}

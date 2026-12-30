@@ -25,7 +25,7 @@ func TestCountStopsAtTheTextLimit(t *testing.T) {
 			r.AddRef(a, goextract.UnresolvedRef{ReceiverType: text})
 		},
 		"arguments": func(a *nodeid.Allocator, _ int, text string) {
-			r.AddRef(a, goextract.UnresolvedRef{ArgTypes: []string{text}})
+			new(goextract.CallArgs).AddType(a, text)
 		},
 		"variables": func(a *nodeid.Allocator, i int, text string) {
 			goextract.NewTypeEnv(a, nil).Declare(fmt.Sprint("v", i), text)

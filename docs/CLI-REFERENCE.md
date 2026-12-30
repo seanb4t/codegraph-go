@@ -64,8 +64,9 @@ https://github.com/seanb4t/codegraph-go/blob/main/docs/LANGUAGE-CAPABILITY-MATRI
 
 In every language but Go, a note in the output names a limit of the
 language that can hide a test. When the index skipped a test file for its
-size, a note gives the number of such files, and codegraph status
---skipped lists them. --quiet prints only paths, so it prints no note.
+size, or could not extract it, a note gives the number of such files, and
+codegraph status --skipped lists them. --quiet prints only paths, so it
+prints no note.
 --json has the notes.
 
 The text in brackets after a Go test is the build constraint of its file.

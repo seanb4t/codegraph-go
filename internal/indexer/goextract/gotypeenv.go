@@ -396,9 +396,6 @@ func (ex *extractor) exprType(env *TypeEnv, n *tree_sitter.Node) string {
 	case "slice_expression":
 		if operand := n.ChildByFieldName("operand"); operand != nil {
 			if index, elem := elementTypes(ex.exprType(env, operand)); index == "int" {
-				// One call can have many such arguments, and each one is a
-				// new string.
-				ex.alloc.AddText(len(elem))
 				return "[]" + elem
 			}
 		}
@@ -431,10 +428,10 @@ func (ex *extractor) callArgs(env *TypeEnv, args *tree_sitter.Node) CallArgs {
 			if c.NamedChildCount() > 0 {
 				typ = ex.exprType(env, c.NamedChild(0))
 			}
-			ca.Types = append(ca.Types, typ)
+			ca.AddType(ex.alloc, typ)
 			continue
 		}
-		ca.Types = append(ca.Types, ex.exprType(env, c))
+		ca.AddType(ex.alloc, ex.exprType(env, c))
 	}
 	return ca
 }

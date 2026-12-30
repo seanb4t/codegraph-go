@@ -21,10 +21,12 @@ const maxIndentWidths = 380
 // maxIndentWidths widths. It reads a width as the scanner does: a space is 1,
 // a tab is 8, and a carriage return and a form feed start again at 0. After a
 // line that has only a backslash, the scanner adds the width of the next
-// line to that of this one, so such a line counts as one more width.
+// line to that of this one, so such a line counts as one more width. A
+// comment ends for the scanner at a NUL byte, and what follows starts a
+// width, so each NUL byte counts as the end of a line.
 func checkIndents(source []byte) error {
 	widths, joined := make(map[int]struct{}), 0
-	for line := range bytes.Lines(source) {
+	for line := range bytes.FieldsFuncSeq(source, func(r rune) bool { return r == '\n' || r == 0 }) {
 		width := 0
 	indentation:
 		for i, c := range line {
@@ -36,7 +38,7 @@ func checkIndents(source []byte) error {
 			case '\r', '\f':
 				width = 0
 			default:
-				if c == '\\' && len(bytes.TrimRight(line[i+1:], "\r\n")) == 0 {
+				if c == '\\' && len(bytes.TrimRight(line[i+1:], "\r")) == 0 {
 					joined++
 				}
 				break indentation

@@ -214,10 +214,10 @@ func (ex *extractor) callArgs(env *goextract.TypeEnv, args *tree_sitter.Node) go
 		a := args.NamedChild(i)
 		if a.Kind() == "spread_element" {
 			ca.Spread = true
-			ca.Types = append(ca.Types, "")
+			ca.AddType(ex.alloc, "")
 			continue
 		}
-		ca.Types = append(ca.Types, ex.exprType(env, a))
+		ca.AddType(ex.alloc, ex.exprType(env, a))
 	}
 	return ca
 }

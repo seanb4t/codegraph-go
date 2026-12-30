@@ -245,7 +245,7 @@ func (ex *extractor) callArgs(env *goextract.TypeEnv, args *tree_sitter.Node) go
 		if a.Kind() == "attribute_item" {
 			continue
 		}
-		ca.Types = append(ca.Types, ex.exprType(env, a))
+		ca.AddType(ex.alloc, ex.exprType(env, a))
 	}
 	return ca
 }

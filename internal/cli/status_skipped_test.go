@@ -280,3 +280,46 @@ func requireStatusForms(t *testing.T, dir string, args []string, plain, styled, 
 		}
 	}
 }
+
+// deepGo is a Go file that is nested too deeply for the index.
+var deepGo = "package a\n\nvar deep = 1" + strings.Repeat(" + 1", 11_000) + "\n"
+
+// TestStatusOfAFailedFile checks what status says about a file whose
+// extraction failed.
+func TestStatusOfAFailedFile(t *testing.T) {
+	dir := indexedWithSkipped(t, map[string]string{"a.go": oneFile["a.go"], "gen/deep.go": deepGo},
+		skipped(1, "big%d.go", sizeLimit)...)
+	// The failed file has a file record and no node.
+	twoFiles := strings.NewReplacer("Files:     1", "Files:     2", "go              1", "go              2",
+		`"fileCount":1`, `"fileCount":2`, `"filesByLanguage":{"go":1}`, `"filesByLanguage":{"go":2}`)
+	const line = "  Skipped:   2 source files (extraction failed 1, size limit 1); list: codegraph status --skipped\n"
+	const counts = `,"skipped":{"sourceFiles":2,"byReason":{"extraction-failed":1,"size-limit":1}`
+
+	requireStatusForms(t, dir, nil, twoFiles.Replace(statusOfOneFile(line, "")), "",
+		twoFiles.Replace(statusJSONOfOneFile(counts+"}")))
+	requireStatusForms(t, dir, []string{"--skipped"},
+		twoFiles.Replace(statusOfOneFile(line, "\nSkipped Source Files:\n"+
+			"  big0.go  size limit, 0 bytes\n"+
+			"  gen/deep.go  extraction failed, nested more than 10,000 levels deep\n")), "",
+		twoFiles.Replace(statusJSONOfOneFile(counts+`,"files":[`+
+			`{"path":"big0.go","reason":"size-limit","detail":"darwin/arm64"},`+
+			`{"path":"gen/deep.go","reason":"extraction-failed","detail":"nested more than 10,000 levels deep"}],"otherPaths":{}}`)))
+}
+
+// TestStatusAfterSyncOfAFailedFile checks that a file whose extraction
+// failed does not make status recommend a sync. The expected output holds
+// the line about an index that is up to date, and "stale":false.
+func TestStatusAfterSyncOfAFailedFile(t *testing.T) {
+	dir := t.TempDir()
+	writeSources(t, dir, map[string]string{"a.go": oneFile["a.go"], "deep.go": deepGo})
+	for _, args := range [][]string{{"init", dir, "--quiet"}, {"sync", dir}} {
+		if out, _, err := execCmd(args...); err != nil {
+			t.Fatalf("%v: %v\n%s", args, err, out)
+		}
+	}
+	twoFiles := strings.NewReplacer("Files:     1", "Files:     2", "go              1", "go              2",
+		`"fileCount":1`, `"fileCount":2`, `"filesByLanguage":{"go":1}`, `"filesByLanguage":{"go":2}`)
+	requireStatusForms(t, dir, nil,
+		twoFiles.Replace(statusOfOneFile("  Skipped:   1 source file (extraction failed 1); list: codegraph status --skipped\n", "")), "",
+		twoFiles.Replace(statusJSONOfOneFile(`,"skipped":{"sourceFiles":1,"byReason":{"extraction-failed":1}}`)))
+}

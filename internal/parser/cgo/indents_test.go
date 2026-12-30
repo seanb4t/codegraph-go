@@ -36,6 +36,8 @@ func TestIndentWidths(t *testing.T) {
 		"379 widths and a joined line":    {indented(379, " ", "\n") + "\\\n", nil},
 		"380 widths and a joined line":    {indented(380, " ", "\n") + "\\\n", parser.ErrTooManyIndents},
 		"380 widths and a joined \\r\\n":  {indented(380, " ", "\n") + "\\\r\n", parser.ErrTooManyIndents},
+		"381 widths after a NUL byte":     {"x\n#\x00" + strings.ReplaceAll(indented(381, " ", "\n"), "\n", "\n#\x00"), parser.ErrTooManyIndents},
+		"380 widths after a NUL byte":     {"x\n#\x00" + strings.ReplaceAll(indented(380, " ", "\n"), "\n", "\n#\x00"), nil},
 		"a backslash after code":          {indented(380, " ", "\\\n"), nil},
 	} {
 		if err := checkIndents([]byte(tc.source)); !errors.Is(err, tc.want) {

@@ -21,7 +21,7 @@ A row such as `backslash (function in tests) src/lib.rs:2` is the function `back
 
 ## Files that the index skipped
 
-`codegraph_status` prints a line `**Files skipped:**` when the index left out source files, for their size or for a name that the go command ignores, such as `_draft.go`. No answer can hold a symbol, a caller or a test of these files. `codegraph status --skipped` lists them. Search them as text before you say that a symbol has no caller or no test.
+`codegraph_status` prints a line `**Files skipped:**` when the index left out source files, for their size or for a name that the go command ignores, such as `_draft.go`, or when it could not extract them, such as a file that is nested too deeply. No answer can hold a symbol, a caller or a test of these files. `codegraph status --skipped` lists them. Search them as text before you say that a symbol has no caller or no test.
 
 ## Go tests and copies behind a build constraint
 

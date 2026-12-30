@@ -189,7 +189,7 @@ func (ex *extractor) callArgs(env *goextract.TypeEnv, args *tree_sitter.Node) go
 		switch a.Kind() {
 		case "variadic_unpacking":
 			ca.Spread = true
-			ca.Types = append(ca.Types, "")
+			ca.AddType(ex.alloc, "")
 			ca.Labels = append(ca.Labels, "")
 		case "argument":
 			label := ""
@@ -201,7 +201,7 @@ func (ex *extractor) callArgs(env *goextract.TypeEnv, args *tree_sitter.Node) go
 			if k := a.NamedChildCount(); k > 0 {
 				typ = ex.exprType(env, a.NamedChild(k-1))
 			}
-			ca.Types = append(ca.Types, typ)
+			ca.AddType(ex.alloc, typ)
 			ca.Labels = append(ca.Labels, label)
 		}
 	}

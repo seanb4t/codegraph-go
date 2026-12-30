@@ -196,7 +196,7 @@ func (ex *extractor) callArgs(env *goextract.TypeEnv, args *tree_sitter.Node) go
 		if k := a.NamedChildCount(); k > 0 {
 			typ = ex.exprType(env, a.NamedChild(k-1))
 		}
-		ca.Types = append(ca.Types, typ)
+		ca.AddType(ex.alloc, typ)
 	}
 	return ca
 }
