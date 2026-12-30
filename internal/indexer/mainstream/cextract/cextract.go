@@ -195,7 +195,7 @@ func (ex *extractor) emitInclude(decl *tree_sitter.Node) {
 		return
 	}
 	pos := decl.StartPosition()
-	ex.result.Unresolved = append(ex.result.Unresolved, goextract.UnresolvedRef{
+	ex.result.AddRef(ex.alloc, goextract.UnresolvedRef{
 		FromID: ex.fileID, Name: trimmed, Kind: goextract.RefKindImports,
 		Line: int32(pos.Row) + 1, Col: int32(pos.Column),
 		Quoted: pathNode.Kind() == "string_literal",
@@ -274,7 +274,7 @@ func (ex *extractor) collectSupertypes(id string, decl *tree_sitter.Node) {
 				continue
 			}
 			pos := n.StartPosition()
-			ex.result.Unresolved = append(ex.result.Unresolved, goextract.UnresolvedRef{
+			ex.result.AddRef(ex.alloc, goextract.UnresolvedRef{
 				FromID: id, Name: n.Utf8Text(ex.src), Kind: goextract.RefKindEmbeds,
 				Line: int32(pos.Row) + 1, Col: int32(pos.Column),
 			})
@@ -513,7 +513,7 @@ func (ex *extractor) emitOutOfLineMethod(decl *tree_sitter.Node, scope, name str
 		// the paired header) — Pass 2 resolves this once it has a global,
 		// cross-file symbol index.
 		pos := decl.StartPosition()
-		ex.result.Unresolved = append(ex.result.Unresolved, goextract.UnresolvedRef{
+		ex.result.AddRef(ex.alloc, goextract.UnresolvedRef{
 			FromID: id, Name: scope, Kind: goextract.RefKindContains,
 			Line: int32(pos.Row) + 1, Col: int32(pos.Column),
 		})
@@ -636,7 +636,7 @@ func (ex *extractor) recordCall(fromID string, call *tree_sitter.Node) {
 	switch fn.Kind() {
 	case "identifier":
 		args := ex.callArgs(ex.env, call.ChildByFieldName("arguments"))
-		ex.result.Unresolved = append(ex.result.Unresolved, goextract.UnresolvedRef{
+		ex.result.AddRef(ex.alloc, goextract.UnresolvedRef{
 			FromID: fromID, Name: fn.Utf8Text(ex.src), Kind: goextract.RefKindCalls, Line: line, Col: col, EndLine: goextract.EndLine(call), EndCol: goextract.EndCol(call),
 			ArgCount: args.Count(), HasSpread: args.Spread, ArgTypes: args.Types,
 		})
@@ -648,7 +648,7 @@ func (ex *extractor) recordCall(fromID string, call *tree_sitter.Node) {
 		}
 		pkgAlias, receiverType := ex.receiver(ex.env, arg)
 		args := ex.callArgs(ex.env, call.ChildByFieldName("arguments"))
-		ex.result.Unresolved = append(ex.result.Unresolved, goextract.UnresolvedRef{
+		ex.result.AddRef(ex.alloc, goextract.UnresolvedRef{
 			FromID: fromID, Name: field.Utf8Text(ex.src), PkgAlias: pkgAlias, Kind: goextract.RefKindCalls, Line: line, Col: col, EndLine: goextract.EndLine(call), EndCol: goextract.EndCol(call),
 			ReceiverType: receiverType, ArgCount: args.Count(), HasSpread: args.Spread, ArgTypes: args.Types,
 		})
@@ -671,7 +671,7 @@ func (ex *extractor) recordCall(fromID string, call *tree_sitter.Node) {
 			receiverType = scope.Utf8Text(ex.src)
 		}
 		args := ex.callArgs(ex.env, call.ChildByFieldName("arguments"))
-		ex.result.Unresolved = append(ex.result.Unresolved, goextract.UnresolvedRef{
+		ex.result.AddRef(ex.alloc, goextract.UnresolvedRef{
 			FromID: fromID, Name: name, Kind: goextract.RefKindCalls, Line: line, Col: col, EndLine: goextract.EndLine(call), EndCol: goextract.EndCol(call),
 			ReceiverType: receiverType, ArgCount: args.Count(), HasSpread: args.Spread, ArgTypes: args.Types,
 		})

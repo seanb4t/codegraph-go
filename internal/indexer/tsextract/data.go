@@ -275,7 +275,7 @@ func (ex *extractor) captureWrite(fromID string, expr *tree_sitter.Node, access 
 	case "identifier", "shorthand_property_identifier_pattern":
 		alias, name := ex.bareName(expr)
 		pos := expr.StartPosition()
-		ex.result.Unresolved = append(ex.result.Unresolved, goextract.UnresolvedRef{
+		ex.result.AddRef(ex.alloc, goextract.UnresolvedRef{
 			FromID: fromID, Name: name, PkgAlias: alias, Kind: goextract.RefKindReferences,
 			Line: int32(pos.Row) + 1, Col: int32(pos.Column), Access: access, Value: value,
 		})

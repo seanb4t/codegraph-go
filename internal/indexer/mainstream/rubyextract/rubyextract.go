@@ -152,7 +152,7 @@ func (ex *extractor) maybeEmitRequire(call *tree_sitter.Node) {
 	}
 
 	pos := call.StartPosition()
-	ex.result.Unresolved = append(ex.result.Unresolved, goextract.UnresolvedRef{
+	ex.result.AddRef(ex.alloc, goextract.UnresolvedRef{
 		FromID: ex.fileID, Name: requirePath, Kind: goextract.RefKindImports,
 		Line: int32(pos.Row) + 1, Col: int32(pos.Column),
 	})
@@ -301,7 +301,7 @@ func (ex *extractor) emitSuperclass(classID string, scNode *tree_sitter.Node) {
 		pkgAlias = name
 	}
 	pos := scNode.StartPosition()
-	ex.result.Unresolved = append(ex.result.Unresolved, goextract.UnresolvedRef{
+	ex.result.AddRef(ex.alloc, goextract.UnresolvedRef{
 		FromID: classID, Name: name, PkgAlias: pkgAlias, Kind: goextract.RefKindEmbeds,
 		Line: int32(pos.Row) + 1, Col: int32(pos.Column),
 	})
@@ -448,7 +448,7 @@ func (ex *extractor) recordCall(fromID string, call *tree_sitter.Node) {
 
 	receiver := call.ChildByFieldName("receiver")
 	if receiver == nil {
-		ex.result.Unresolved = append(ex.result.Unresolved, goextract.UnresolvedRef{
+		ex.result.AddRef(ex.alloc, goextract.UnresolvedRef{
 			FromID: fromID, Name: name, Kind: goextract.RefKindCalls, Line: line, Col: col, EndLine: goextract.EndLine(call), EndCol: goextract.EndCol(call),
 			ArgCount: args.Count(), HasSpread: args.Spread, ArgTypes: args.Types, ArgLabels: args.Labels,
 		})
@@ -456,7 +456,7 @@ func (ex *extractor) recordCall(fromID string, call *tree_sitter.Node) {
 	}
 
 	pkgAlias, receiverType := ex.receiver(ex.env, receiver)
-	ex.result.Unresolved = append(ex.result.Unresolved, goextract.UnresolvedRef{
+	ex.result.AddRef(ex.alloc, goextract.UnresolvedRef{
 		FromID: fromID, Name: name, PkgAlias: pkgAlias, Kind: goextract.RefKindCalls, Line: line, Col: col, EndLine: goextract.EndLine(call), EndCol: goextract.EndCol(call),
 		ReceiverType: receiverType, ArgCount: args.Count(), HasSpread: args.Spread, ArgTypes: args.Types, ArgLabels: args.Labels,
 	})

@@ -27,7 +27,7 @@ func (ex *extractor) enclosingClass(decl *tree_sitter.Node) string {
 // level annotated assignment `x: T = ...`, and `self.x: T` or `self.x =
 // expr` in any method of the class.
 func (ex *extractor) fieldsOf(class *tree_sitter.Node) *goextract.TypeEnv {
-	env := goextract.NewTypeEnv(nil)
+	env := goextract.NewTypeEnv(ex.alloc, nil)
 	if class == nil {
 		return env
 	}
@@ -89,7 +89,7 @@ func (ex *extractor) bodyEnv(decl *tree_sitter.Node) *goextract.TypeEnv {
 			}
 		}
 	}
-	env := goextract.NewTypeEnv(fields)
+	env := goextract.NewTypeEnv(ex.alloc, fields)
 	params, _ := collectParams(decl, ex.src)
 	kind, _ := ex.methodReceiver(decl)
 	for i, p := range params {

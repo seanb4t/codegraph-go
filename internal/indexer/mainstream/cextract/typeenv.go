@@ -26,7 +26,7 @@ func enclosingClass(decl *tree_sitter.Node) *tree_sitter.Node {
 
 // fieldsOf returns the environment of a class or struct body's fields.
 func (ex *extractor) fieldsOf(class *tree_sitter.Node) *goextract.TypeEnv {
-	env := goextract.NewTypeEnv(nil)
+	env := goextract.NewTypeEnv(ex.alloc, nil)
 	if class == nil {
 		return env
 	}
@@ -45,8 +45,8 @@ func (ex *extractor) fieldsOf(class *tree_sitter.Node) *goextract.TypeEnv {
 }
 
 // declareDeclarators declares each declarator of a declaration or field
-// with the declaration's type text, plus a `*` per pointer declarator. A
-// reference declarator adds nothing, so `Foo &f` declares f as `Foo`.
+// with the type text of the declaration. The pointer and the reference of
+// a declarator add nothing, so `Foo *f` and `Foo &f` declare f as `Foo`.
 func (ex *extractor) declareDeclarators(env *goextract.TypeEnv, d *tree_sitter.Node) {
 	typ := ""
 	if t := d.ChildByFieldName("type"); t != nil {
@@ -56,15 +56,12 @@ func (ex *extractor) declareDeclarators(env *goextract.TypeEnv, d *tree_sitter.N
 		if field != "declarator" {
 			return
 		}
-		stars, name, init := 0, "", (*tree_sitter.Node)(nil)
+		name, init := "", (*tree_sitter.Node)(nil)
 		for n := c; n != nil; {
 			switch n.Kind() {
 			case "init_declarator":
 				init = n.ChildByFieldName("value")
 				n = n.ChildByFieldName("declarator")
-			case "pointer_declarator":
-				stars++
-				n = unwrapDeclarator(n)
 			case "identifier", "field_identifier":
 				name = n.Utf8Text(ex.src)
 				n = nil
@@ -77,7 +74,7 @@ func (ex *extractor) declareDeclarators(env *goextract.TypeEnv, d *tree_sitter.N
 		if name == "" {
 			return
 		}
-		t := typ + strings.Repeat("*", stars)
+		t := typ
 		if (typ == "auto" || typ == "") && init != nil {
 			t = ex.exprType(env, init)
 		}
@@ -98,7 +95,7 @@ func (ex *extractor) bodyEnv(decl *tree_sitter.Node) *goextract.TypeEnv {
 		className = scope
 		fields = ex.fields[scope]
 	}
-	env := goextract.NewTypeEnv(fields)
+	env := goextract.NewTypeEnv(ex.alloc, fields)
 	env.Declare("this", className)
 	params, _ := collectParams(decl, ex.src)
 	for _, p := range params {

@@ -177,7 +177,7 @@ func (ex *extractor) emitImportDeclaration(decl *tree_sitter.Node) {
 		// (Task 1's "import statements produce RefKindImports unresolved
 		// refs"); it does not extend the alias->moduleKey map a qualified
 		// call/extends/implements reference can route through.
-		ex.result.Unresolved = append(ex.result.Unresolved, goextract.UnresolvedRef{
+		ex.result.AddRef(ex.alloc, goextract.UnresolvedRef{
 			FromID: ex.fileID, Name: fqn, Kind: goextract.RefKindImports, Line: line, Col: col,
 		})
 		return
@@ -188,7 +188,7 @@ func (ex *extractor) emitImportDeclaration(decl *tree_sitter.Node) {
 		ex.result.Imports[simpleName] = pkg
 	}
 
-	ex.result.Unresolved = append(ex.result.Unresolved, goextract.UnresolvedRef{
+	ex.result.AddRef(ex.alloc, goextract.UnresolvedRef{
 		FromID: ex.fileID, Name: fqn, Kind: goextract.RefKindImports, Line: line, Col: col,
 	})
 }
@@ -319,7 +319,7 @@ func (ex *extractor) emitSupertypeRef(fromID string, typeNode *tree_sitter.Node)
 		pkgAlias = name
 	}
 	pos := typeNode.StartPosition()
-	ex.result.Unresolved = append(ex.result.Unresolved, goextract.UnresolvedRef{
+	ex.result.AddRef(ex.alloc, goextract.UnresolvedRef{
 		FromID: fromID, Name: name, PkgAlias: pkgAlias, Kind: goextract.RefKindEmbeds,
 		Line: int32(pos.Row) + 1, Col: int32(pos.Column),
 	})
@@ -508,7 +508,7 @@ func (ex *extractor) emitNamedTypeRef(fromID string, typeNode *tree_sitter.Node,
 		pkgAlias = name
 	}
 	pos := typeNode.StartPosition()
-	ex.result.Unresolved = append(ex.result.Unresolved, goextract.UnresolvedRef{
+	ex.result.AddRef(ex.alloc, goextract.UnresolvedRef{
 		FromID: fromID, Name: name, PkgAlias: pkgAlias, Kind: kind,
 		Line: int32(pos.Row) + 1, Col: int32(pos.Column),
 	})
@@ -535,7 +535,7 @@ func (ex *extractor) recordInstantiate(fromID string, creation *tree_sitter.Node
 		pkgAlias = name
 	}
 	pos := creation.StartPosition()
-	ex.result.Unresolved = append(ex.result.Unresolved, goextract.UnresolvedRef{
+	ex.result.AddRef(ex.alloc, goextract.UnresolvedRef{
 		FromID: fromID, Name: name, PkgAlias: pkgAlias, Kind: goextract.RefKindInstantiates,
 		Line: int32(pos.Row) + 1, Col: int32(pos.Column),
 	})
@@ -694,7 +694,7 @@ func (ex *extractor) captureFieldAccess(fromID string, sel *tree_sitter.Node, ac
 		ex.captureExprRead(fromID, object)
 	}
 	pos := sel.StartPosition()
-	ex.result.Unresolved = append(ex.result.Unresolved, goextract.UnresolvedRef{
+	ex.result.AddRef(ex.alloc, goextract.UnresolvedRef{
 		FromID: fromID, Name: field.Utf8Text(ex.src), PkgAlias: pkgAlias, Kind: goextract.RefKindReferences,
 		Line: int32(pos.Row) + 1, Col: int32(pos.Column),
 		ReceiverType: receiverType, Access: access,
@@ -722,7 +722,7 @@ func (ex *extractor) recordCall(fromID string, call *tree_sitter.Node) {
 
 	pkgAlias, receiverType, path := ex.callReceiver(ex.env, call.ChildByFieldName("object"))
 	args := ex.callArgs(ex.env, call.ChildByFieldName("arguments"))
-	ex.result.Unresolved = append(ex.result.Unresolved, goextract.UnresolvedRef{
+	ex.result.AddRef(ex.alloc, goextract.UnresolvedRef{
 		FromID: fromID, Name: name, PkgAlias: pkgAlias, Kind: goextract.RefKindCalls,
 		Line: line, Col: col, EndLine: goextract.EndLine(call), EndCol: goextract.EndCol(call),
 		ReceiverType: receiverType, ReceiverPath: path, ArgCount: args.Count(), HasSpread: args.Spread, ArgTypes: args.Types,

@@ -140,7 +140,7 @@ func (ex *extractor) emitImport(decl *tree_sitter.Node) {
 	ex.result.Imports[alias] = full
 
 	pos := decl.StartPosition()
-	ex.result.Unresolved = append(ex.result.Unresolved, goextract.UnresolvedRef{
+	ex.result.AddRef(ex.alloc, goextract.UnresolvedRef{
 		FromID: ex.fileID, Name: full, Kind: goextract.RefKindImports,
 		Line: int32(pos.Row) + 1, Col: int32(pos.Column),
 	})
@@ -233,7 +233,7 @@ func (ex *extractor) collectDelegations(id string, decl *tree_sitter.Node) {
 			continue
 		}
 		pos := spec.StartPosition()
-		ex.result.Unresolved = append(ex.result.Unresolved, goextract.UnresolvedRef{
+		ex.result.AddRef(ex.alloc, goextract.UnresolvedRef{
 			FromID: id, Name: name, Kind: goextract.RefKindEmbeds,
 			Line: int32(pos.Row) + 1, Col: int32(pos.Column),
 		})
@@ -367,7 +367,7 @@ func (ex *extractor) recordCall(fromID string, call *tree_sitter.Node) {
 	switch callee.Kind() {
 	case "identifier":
 		args := ex.callArgs(ex.env, call)
-		ex.result.Unresolved = append(ex.result.Unresolved, goextract.UnresolvedRef{
+		ex.result.AddRef(ex.alloc, goextract.UnresolvedRef{
 			FromID: fromID, Name: callee.Utf8Text(ex.src), Kind: goextract.RefKindCalls, Line: line, Col: col, EndLine: goextract.EndLine(call), EndCol: goextract.EndCol(call),
 			ArgCount: args.Count(), HasSpread: args.Spread, ArgTypes: args.Types, ArgLabels: args.Labels,
 		})
@@ -383,7 +383,7 @@ func (ex *extractor) recordCall(fromID string, call *tree_sitter.Node) {
 		name := member.Utf8Text(ex.src)
 		pkgAlias, receiverType := ex.receiver(ex.env, receiver)
 		args := ex.callArgs(ex.env, call)
-		ex.result.Unresolved = append(ex.result.Unresolved, goextract.UnresolvedRef{
+		ex.result.AddRef(ex.alloc, goextract.UnresolvedRef{
 			FromID: fromID, Name: name, PkgAlias: pkgAlias, Kind: goextract.RefKindCalls, Line: line, Col: col, EndLine: goextract.EndLine(call), EndCol: goextract.EndCol(call),
 			ReceiverType: receiverType, ArgCount: args.Count(), HasSpread: args.Spread, ArgTypes: args.Types, ArgLabels: args.Labels,
 		})

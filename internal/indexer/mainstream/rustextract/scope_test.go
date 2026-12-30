@@ -230,15 +230,24 @@ func TestRustImportHops(t *testing.T) {
 func TestRustPathText(t *testing.T) {
 	const calls = 1000
 	long := strings.Repeat("m", 2*maxPathText/calls)
-	var globs, selfCalls strings.Builder
+	var globs, selfCalls, functions, functionCalls strings.Builder
 	for i := range calls {
 		fmt.Fprintf(&selfCalls, "self::n%d();", i)
-		fmt.Fprintf(&globs, "mod g%d { use super::short::*; use a::*; fn f() { ok(); } }\n", i)
+	}
+	// Each module has an import of the long path, and the imports have no
+	// limit but nodeid.MaxText. So there are few modules with many calls.
+	const modules = 100
+	for i := range calls / modules {
+		fmt.Fprintf(&functions, "pub fn ok%d() {} ", i)
+		fmt.Fprintf(&functionCalls, "ok%d();", i)
+	}
+	for i := range modules {
+		fmt.Fprintf(&globs, "mod g%d { use super::short::*; use a::*; fn f() { %s } }\n", i, functionCalls.String())
 	}
 	for name, src := range map[string]string{
 		"calls in one module":         "mod " + long + " { fn ok() {} fn f() { " + strings.Repeat("ok();", calls) + " } }\n",
 		"paths of self beside a glob": "mod " + long + " { use a::*; fn f() { " + selfCalls.String() + " } }\n",
-		"globs of one module":         "mod " + long + " { pub fn ok() {} }\nuse self::" + long + " as short;\n" + globs.String(),
+		"globs of one module":         "mod " + long + " { " + functions.String() + "}\nuse self::" + long + " as short;\n" + globs.String(),
 	} {
 		t.Run(name, func(t *testing.T) {
 			result, err := Extract(newTestParser(t), "mylib", "src/lib.rs", []byte(src))

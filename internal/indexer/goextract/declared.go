@@ -76,7 +76,7 @@ func (ex *extractor) initializerType(value *tree_sitter.Node) (typ string, typeN
 			return "", nil
 		}
 		typeNode = args.NamedChild(0)
-		return "*" + ex.exprType(NewTypeEnv(nil), value), typeNode
+		return "*" + ex.exprType(NewTypeEnv(ex.alloc, nil), value), typeNode
 	default:
 		return "", nil
 	}
@@ -84,5 +84,5 @@ func (ex *extractor) initializerType(value *tree_sitter.Node) (typ string, typeN
 	if typeNode == nil {
 		return "", nil
 	}
-	return pointer + ex.exprType(NewTypeEnv(nil), literal), typeNode
+	return pointer + ex.exprType(NewTypeEnv(ex.alloc, nil), literal), typeNode
 }

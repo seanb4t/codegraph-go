@@ -14,7 +14,7 @@ import (
 // TypeScript turns into a field. A bare name never names a field, so
 // only a lookup through `this` reads the environment.
 func (ex *extractor) fieldsOf(body *tree_sitter.Node) *goextract.TypeEnv {
-	env := goextract.NewMemberEnv()
+	env := goextract.NewMemberEnv(ex.alloc)
 	if body == nil {
 		return env
 	}
@@ -60,7 +60,7 @@ func (ex *extractor) fieldsOf(body *tree_sitter.Node) *goextract.TypeEnv {
 // of the body that is no arrow function, and inside a class of the body,
 // `this` has no known type.
 func (ex *extractor) bodyEnv(fields *goextract.TypeEnv, typeName string, sig, body *tree_sitter.Node) *goextract.TypeEnv {
-	env := goextract.NewTypeEnv(fields)
+	env := goextract.NewTypeEnv(ex.alloc, fields)
 	env.Declare("this", typeName)
 	params, _ := collectParams(sig, ex.src)
 	for _, p := range params {

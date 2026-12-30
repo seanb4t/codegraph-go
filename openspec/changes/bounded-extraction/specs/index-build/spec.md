@@ -27,7 +27,7 @@ IF the syntax tree of a source file, or that of the arguments of a Rust macro in
 
 ### Requirement: The text that one file gives is bounded
 
-IF the names and types that the extraction of a source file holds, in its declarations, its references and its tables of variable types, add up to more than 100 MiB, each counted as often as it is held, THEN a full index and a sync SHALL skip the declarations and the references of that file, SHALL record the reason in its file record, and SHALL index all other files. The extraction SHALL stop before it holds much more text than that. This SHALL hold for each supported language.
+IF the names and types that the extraction of a source file in any supported language holds, each counted as often as it is held, add up to more than 100 MiB, THEN a full index and a sync SHALL skip the declarations and the references of that file, SHALL record the reason in its file record, and SHALL index all other files. The extraction SHALL stop before it holds much more text. The type of a variable counts when it is longer than 512 bytes.
 
 #### Scenario: A long type name and many calls
 
@@ -47,7 +47,7 @@ IF the names and types that the extraction of a source file holds, in its declar
 
 #### Scenario: Many short declarations
 
-- **WHEN** a Go file of 4 MB, at a path of 200 characters, declares one struct with 600,000 fields of 4 characters, and a user runs `codegraph index`
+- **WHEN** a Go file at a path of 200 characters declares one struct with 100,000 fields of 4 characters, and a user runs `codegraph index`
 - **THEN** the index holds each field, and the file record holds no error
 
 #### Scenario: A large generated file

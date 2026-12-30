@@ -26,7 +26,7 @@ func enclosingScope(decl *tree_sitter.Node) *tree_sitter.Node {
 // types, so a name has a type only when its initializer shows one:
 // `x = Foo.new` gives `Foo`, and a literal gives its class.
 func (ex *extractor) bodyEnv(decl *tree_sitter.Node) *goextract.TypeEnv {
-	env := goextract.NewTypeEnv(nil)
+	env := goextract.NewTypeEnv(ex.alloc, nil)
 	scopeName := ""
 	if s := enclosingScope(decl); s != nil {
 		if n := s.ChildByFieldName("name"); n != nil {

@@ -38,7 +38,10 @@ var ErrParseFailed = errors.New("cgo: tree-sitter parse returned no tree")
 // CGoParser implements parser.Parser using the CGo tree-sitter bindings
 // for a single language grammar.
 type CGoParser struct {
-	inner     *tree_sitter.Parser
+	inner *tree_sitter.Parser
+	// check refuses a source that would end the process in the scanner of
+	// the grammar. It is nil for a grammar with no such source.
+	check     func(source []byte) error
 	closeOnce sync.Once
 }
 
@@ -50,8 +53,14 @@ func NewGoParser() (*CGoParser, error) {
 // NewPythonParser returns a CGoParser configured for the Python grammar.
 // Python exercises the external C scanner path (its INDENT/DEDENT
 // tokenizer), the crash-isolation dimension the Plan 01-07 spike measures.
+// Its Parse refuses a source with more than maxIndentWidths widths.
 func NewPythonParser() (*CGoParser, error) {
-	return newCGoParser(tree_sitter_python.Language())
+	p, err := newCGoParser(tree_sitter_python.Language())
+	if err != nil {
+		return nil, err
+	}
+	p.check = checkIndents
+	return p, nil
 }
 
 // NewJavaParser returns a CGoParser configured for the Java grammar
@@ -153,11 +162,16 @@ func newCGoParser(languagePtr unsafe.Pointer) (*CGoParser, error) {
 // Parse enforces the shared size ceiling (parser.MaxSourceBytes) before
 // handing bytes to the underlying C parser (Security Domain V5 / threat
 // T-01-03), then performs an incremental reparse via the tree-sitter
-// bindings if oldTree is non-nil. It refuses a tree with more than
-// parser.MaxTreeDepth levels.
+// bindings if oldTree is non-nil. It refuses a source that the scanner of the
+// grammar cannot take, and a tree with more than parser.MaxTreeDepth levels.
 func (p *CGoParser) Parse(source []byte, oldTree *parser.Tree) (*parser.Tree, error) {
 	if len(source) > parser.MaxSourceBytes {
 		return nil, parser.ErrSourceTooLarge
+	}
+	if p.check != nil {
+		if err := p.check(source); err != nil {
+			return nil, err
+		}
 	}
 
 	var native *tree_sitter.Tree

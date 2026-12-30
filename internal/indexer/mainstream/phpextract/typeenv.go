@@ -25,7 +25,7 @@ func enclosingClass(decl *tree_sitter.Node) *tree_sitter.Node {
 // fieldsOf returns the environment of a class body's properties, keyed by
 // `$name`, with their declared types.
 func (ex *extractor) fieldsOf(class *tree_sitter.Node) *goextract.TypeEnv {
-	env := goextract.NewTypeEnv(nil)
+	env := goextract.NewTypeEnv(ex.alloc, nil)
 	if class == nil {
 		return env
 	}
@@ -85,7 +85,7 @@ func (ex *extractor) bodyEnv(decl *tree_sitter.Node) *goextract.TypeEnv {
 			className = n.Utf8Text(ex.src)
 		}
 	}
-	env := goextract.NewTypeEnv(fields)
+	env := goextract.NewTypeEnv(ex.alloc, fields)
 	env.Declare("$this", className)
 	params, _ := collectParams(decl, ex.src)
 	for _, p := range params {

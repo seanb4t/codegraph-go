@@ -222,7 +222,7 @@ func rustVisibility(decl *tree_sitter.Node) string {
 // declarations. The names that the leaves give are in the scope.
 func (ex *extractor) emitUses(leaves []useLeaf) {
 	for _, l := range leaves {
-		ex.result.Unresolved = append(ex.result.Unresolved, goextract.UnresolvedRef{
+		ex.result.AddRef(ex.alloc, goextract.UnresolvedRef{
 			FromID: ex.fileID, Name: l.written, Kind: goextract.RefKindImports, Line: l.line, Col: l.col,
 		})
 	}
@@ -265,7 +265,7 @@ func (ex *extractor) emitImpl(impl *tree_sitter.Node) {
 		if alias, traitName, ok := ex.traitRef(traitNode); ok {
 			if implID != "" {
 				pos := traitNode.StartPosition()
-				ex.result.Unresolved = append(ex.result.Unresolved, goextract.UnresolvedRef{
+				ex.result.AddRef(ex.alloc, goextract.UnresolvedRef{
 					FromID: implID, Name: traitName, PkgAlias: alias, Kind: goextract.RefKindEmbeds,
 					Line: int32(pos.Row) + 1, Col: int32(pos.Column),
 				})
@@ -542,7 +542,7 @@ func (ex *extractor) recordCall(fromID string, call *tree_sitter.Node) {
 	case "identifier":
 		pkgAlias, name := ex.bareCallee(fn.Utf8Text(ex.src))
 		args := ex.callArgs(ex.env, call.ChildByFieldName("arguments"))
-		ex.result.Unresolved = append(ex.result.Unresolved, goextract.UnresolvedRef{
+		ex.result.AddRef(ex.alloc, goextract.UnresolvedRef{
 			FromID: fromID, Name: name, PkgAlias: pkgAlias, Kind: goextract.RefKindCalls, Line: line, Col: col, EndLine: goextract.EndLine(call), EndCol: goextract.EndCol(call),
 			ArgCount: args.Count(), HasSpread: args.Spread, ArgTypes: args.Types,
 		})
@@ -554,7 +554,7 @@ func (ex *extractor) recordCall(fromID string, call *tree_sitter.Node) {
 		}
 		pkgAlias, receiverType := ex.receiver(ex.env, value)
 		args := ex.callArgs(ex.env, call.ChildByFieldName("arguments"))
-		ex.result.Unresolved = append(ex.result.Unresolved, goextract.UnresolvedRef{
+		ex.result.AddRef(ex.alloc, goextract.UnresolvedRef{
 			FromID: fromID, Name: field.Utf8Text(ex.src), PkgAlias: pkgAlias, Kind: goextract.RefKindCalls, Line: line, Col: col, EndLine: goextract.EndLine(call), EndCol: goextract.EndCol(call),
 			ReceiverType: receiverType, ArgCount: args.Count(), HasSpread: args.Spread, ArgTypes: args.Types,
 		})
@@ -565,7 +565,7 @@ func (ex *extractor) recordCall(fromID string, call *tree_sitter.Node) {
 		}
 		pkgAlias, receiverType, name := ex.pathCallee(fn.ChildByFieldName("path"), nameNode.Utf8Text(ex.src))
 		args := ex.callArgs(ex.env, call.ChildByFieldName("arguments"))
-		ex.result.Unresolved = append(ex.result.Unresolved, goextract.UnresolvedRef{
+		ex.result.AddRef(ex.alloc, goextract.UnresolvedRef{
 			FromID: fromID, Name: name, PkgAlias: pkgAlias, Kind: goextract.RefKindCalls, Line: line, Col: col, EndLine: goextract.EndLine(call), EndCol: goextract.EndCol(call),
 			ReceiverType: receiverType, ArgCount: args.Count(), HasSpread: args.Spread, ArgTypes: args.Types,
 		})

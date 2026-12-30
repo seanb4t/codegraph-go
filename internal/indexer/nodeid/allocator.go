@@ -30,8 +30,15 @@ type ParamKey struct {
 // parameters, under one rule for every language (design D1): the ordered parameter types as written, `_`
 // for an untyped parameter, a `?` suffix for an optional parameter or one
 // with a default, and a `...` suffix for a variadic one. Parameter names
-// are left out. A function without parameters keys as "()".
+// are left out. A function without parameters keys as "()". Several
+// parameters can share one written type, so the key can be much longer than
+// the source, and MaxText holds for it.
 func SignatureKey(params []ParamKey) string {
+	size := 0
+	for _, p := range params {
+		size += len(p.Type)
+	}
+	checkText(size)
 	parts := make([]string, len(params))
 	for i, p := range params {
 		t := strings.Join(strings.Fields(p.Type), " ")
@@ -108,6 +115,8 @@ type Allocator struct {
 	filePath string
 	decls    []declaration
 	seen     map[string]bool
+	// text is the sum that AddText counts.
+	text int
 }
 
 type declaration struct {
@@ -123,8 +132,10 @@ func NewAllocator(filePath string) *Allocator {
 
 // Declare records a declaration of kind, qualifiedName and signatureKey
 // that starts at startByte, and returns its provisional id. Declaring the
-// same occurrence twice returns the same id.
+// same occurrence twice returns the same id. The name and the key count as
+// text (AddText).
 func (a *Allocator) Declare(kind, qualifiedName, signatureKey string, startByte uint) string {
+	a.AddText(len(qualifiedName) + len(signatureKey))
 	prov := DeclID(kind, qualifiedName, a.filePath, signatureKey) + "@" + strconv.FormatUint(uint64(startByte), 10)
 	if !a.seen[prov] {
 		a.seen[prov] = true
@@ -141,7 +152,11 @@ func (a *Allocator) Declare(kind, qualifiedName, signatureKey string, startByte 
 // After the rewrite, Finalize scans every exported field of result. It
 // returns an error if a provisional id is left anywhere, for example in a
 // field that RewriteIDs does not know, so that a provisional id never
-// reaches the store.
+// reaches the store. The scan also adds up the strings, and stops the
+// extraction when they are above MaxText (Bounded). So the limit holds for a
+// field that no call of AddText counts. A string counts as often as result
+// holds it. An id and the path of the file do not count, because they are no
+// names and their length does not grow with that of a name.
 func (a *Allocator) Finalize(result IDFields) error {
 	sorted := make([]declaration, len(a.decls))
 	copy(sorted, a.decls)
@@ -173,24 +188,33 @@ func (a *Allocator) Finalize(result IDFields) error {
 		}
 	}
 
+	ids := 0
 	result.RewriteIDs(func(id string) string {
 		if f, ok := final[id]; ok {
-			return f
+			id = f
 		}
+		ids += len(id)
 		return id
 	})
 
-	if path, ok := findString(reflect.ValueOf(result), a.seen); ok {
+	text := 0
+	if path, ok := findString(reflect.ValueOf(result), func(s string) bool {
+		if s != a.filePath {
+			text += len(s)
+		}
+		return a.seen[s]
+	}); ok {
 		return fmt.Errorf("nodeid: result%s still holds a provisional id after Finalize", path)
 	}
+	checkText(text - ids)
 	return nil
 }
 
 // findString walks the exported fields, elements, map keys and map values
-// reachable from v and reports the first string in want, with its path
-// relative to v. The path is built only on the way back from a match, so
+// reachable from v and reports the first string that want accepts, with its
+// path relative to v. The path is built only on the way back from a match, so
 // a walk that finds nothing builds no text.
-func findString(v reflect.Value, want map[string]bool) (string, bool) {
+func findString(v reflect.Value, want func(string) bool) (string, bool) {
 	switch v.Kind() {
 	case reflect.Pointer, reflect.Interface:
 		if v.IsNil() {
@@ -198,7 +222,7 @@ func findString(v reflect.Value, want map[string]bool) (string, bool) {
 		}
 		return findString(v.Elem(), want)
 	case reflect.String:
-		return "", want[v.String()]
+		return "", want(v.String())
 	case reflect.Struct:
 		t := v.Type()
 		for i := range v.NumField() {

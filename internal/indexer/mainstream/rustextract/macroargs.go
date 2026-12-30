@@ -120,7 +120,7 @@ func (ex *extractor) readMacro(fromID string, inv *tree_sitter.Node) {
 	body, env := ex.body, ex.env
 	ex.body = newBodyNames(body)
 	ex.body.add(root, ex.src)
-	ex.env = goextract.NewTypeEnv(env)
+	ex.env = goextract.NewTypeEnv(ex.alloc, env)
 	ex.declareLocals(ex.env, root)
 	ex.macroDepth++
 	ex.readCalls(fromID, root)

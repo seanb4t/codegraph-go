@@ -37,7 +37,7 @@ func typeOfParameterLike(n *tree_sitter.Node, src []byte) string {
 // properties of its body and the val or var parameters of its primary
 // constructor.
 func (ex *extractor) fieldsOf(class *tree_sitter.Node) *goextract.TypeEnv {
-	env := goextract.NewTypeEnv(nil)
+	env := goextract.NewTypeEnv(ex.alloc, nil)
 	if class == nil {
 		return env
 	}
@@ -96,7 +96,7 @@ func (ex *extractor) bodyEnv(decl *tree_sitter.Node) *goextract.TypeEnv {
 			className = n.Utf8Text(ex.src)
 		}
 	}
-	env := goextract.NewTypeEnv(fields)
+	env := goextract.NewTypeEnv(ex.alloc, fields)
 	env.Declare("this", className)
 	params, _ := collectParams(decl, ex.src)
 	for _, p := range params {

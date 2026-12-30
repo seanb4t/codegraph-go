@@ -514,6 +514,20 @@ func NewFileResult(language, moduleKey, relPath string, src []byte) FileResult {
 	}
 }
 
+// AddRef appends ref to r.Unresolved. Its names and types count as text of
+// the file (nodeid.Allocator.AddText).
+func (r *FileResult) AddRef(a *nodeid.Allocator, ref UnresolvedRef) {
+	size := len(ref.Name) + len(ref.PkgAlias) + len(ref.ReceiverType) + len(ref.ReceiverPath)
+	for _, typ := range ref.ArgTypes {
+		size += len(typ)
+	}
+	for _, label := range ref.ArgLabels {
+		size += len(label)
+	}
+	a.AddText(size)
+	r.Unresolved = append(r.Unresolved, ref)
+}
+
 // RewriteIDs replaces each node id r holds with rewrite(id): node ids,
 // intra-file edge endpoints, the origin of each unresolved reference, and
 // the keys of InterfaceMethods and MethodArity. nodeid.Allocator.Finalize

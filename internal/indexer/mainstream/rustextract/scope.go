@@ -35,8 +35,9 @@ const (
 	// maxPathText is the length of all paths of one file together. Each
 	// declaration of a module and each use of a name repeats a path, and
 	// one name can be as long as the file. A module whose declarations
-	// need more than what is left is skipped.
-	maxPathText = 16 * parser.MaxSourceBytes
+	// need more than what is left is skipped. A glob import can hold a path
+	// two times, so the paths stay below nodeid.MaxText.
+	maxPathText = 8 * parser.MaxSourceBytes
 )
 
 // scope is a module of the file under extraction: the file itself, or an

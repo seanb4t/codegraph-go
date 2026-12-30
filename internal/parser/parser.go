@@ -31,6 +31,11 @@ const MaxTreeDepth = 10_000
 // MaxTreeDepth levels. Its text is the reason that a user reads.
 var ErrTreeTooDeep = errors.New("nested more than 10,000 levels deep")
 
+// ErrTooManyIndents is returned by the Parse of a Python parser for a source
+// that its scanner could end the process for. Its text is the reason that a
+// user reads.
+var ErrTooManyIndents = errors.New("more than 380 indentation widths")
+
 // Tree is a backend-neutral syntax tree handle. Call sites never touch a
 // backend-specific tree type directly (e.g. *tree_sitter.Tree) — every
 // backend wraps its native tree behind this opaque type so storage and

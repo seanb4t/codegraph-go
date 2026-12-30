@@ -44,14 +44,15 @@ An extraction holds names and types in three places: its declarations, its refer
 
 - `Allocator.Declare` adds the qualified name and the signature key.
 - `FileResult.AddRef` adds each string of the reference and then appends it. The extractors call it in place of their own `append` to `Unresolved`.
-- `NewTypeEnv` and `NewMemberEnv` take the allocator, and `TypeEnv.DeclareIn` adds the type. A type name that one declaration gives to many variables is a copy for each of them.
+- `NewTypeEnv` and `NewMemberEnv` take the allocator, and `TypeEnv.DeclareIn` adds a type longer than 512 bytes (`MaxRecordedTypeLen`). A shorter one does not count: some extractors make the table of the fields again for each method, so the sum would grow with a class of normal size. The variables of one declaration share one copy of the type.
+- `SignatureKey` compares the types of its parameters with the limit before it joins them.
 - `Allocator.Finalize` already reads every string of the result to look for a provisional id. It counts them from zero in a second sum, with the same limit. This holds the fields that no other point counts, such as `Imports` and `GlobNames`, and a field that somebody adds later.
 
-`Finalize` leaves out the ids and the path of the file. They are at most about 1 KB for each declaration, they are no names or types, and with them a file of 4 MB with very short names passes the limit. The words for a kind and a language count. They are short, and the scenario with 600,000 fields tests that they do not matter.
+`Finalize` leaves out the ids and the path of the file. They are at most about 1 KB for each declaration, they are no names or types, and with them a file of 4 MB with very short names passes the limit. The words for a kind and a language count. They are short, and a file of 3.6 MB with 600,000 fields stays below the limit.
 
-A text can grow before a reference holds it, so the group import of PHP adds the length of the joined path before it joins it. The `use` trees of Rust have a budget of their own already (`leavesOf`).
+A text can grow before a reference holds it. In Go, the type of `s[:]` is a new string for each use, and one call can have many such arguments, so `exprType` adds its length. The paths of a Rust file have a budget of their own already (`maxPathText`). A glob import can hold a path two times, so this budget goes from 64 MiB to 32 MiB, and a file that uses all of it stays below `MaxText`.
 
-Above the limit each of these points stops the extraction with a panic of a private type of `nodeid`. Without a stop, a class name of 2 MB with 500,000 members builds a terabyte of names. `extract.File` recovers this type alone, drops the whole result of the extractor, and returns a new empty one with `ErrTooMuchText`. Each other panic goes on. So there is one route to a refused file, no part of the text reaches the spill file, and `FinalizeIDs` does not change.
+Above the limit each of these points stops the extraction with a panic of a private type of `nodeid`, and `nodeid.Bounded` turns this panic into `ErrTooMuchText`. Without a stop, a class name of 2 MB with 500,000 members builds a terabyte of names. `extract.File` runs the extractor in `Bounded`, drops the whole result of the extractor, and returns a new empty one with `ErrTooMuchText`. A panic of any other kind goes on. So there is one route to a refused file, no part of the text reaches the spill file, and `FinalizeIDs` does not change.
 
 `goextract.NewFileResult` makes the empty result: path, language, module key and content hash. The 11 extractors build the same four values by hand today and call it too, so the hash that a sync compares has one home.
 
@@ -60,7 +61,7 @@ Alternatives:
 - A table of strings in the spill file. It removes the copies of one type name, but not the names of members, and the store holds those too.
 - A limit on the length of one name. Many names of a middle length pass it, and the depth multiplies them.
 - An error result of each point. Each call in 11 extractors then needs a check, and one that is missing brings the fault back.
-- A count in `Declare` and `Finalize` alone. The copies in the tables of variable types and in the imports of PHP then grow with no stop.
+- A count in `Declare` and `Finalize` alone. The copies in the imports of PHP then grow to the end of the extraction, and so do the long types of variables.
 
 ### D3: Ruby takes the fix of its grammar, and Python gets a check
 
