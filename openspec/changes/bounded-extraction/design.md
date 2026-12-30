@@ -190,3 +190,5 @@ One file with many short records, just below the size limit:
 A tree just below 10,000 levels uses 43 MB. A file of 968 KB with 50 such chains uses 842 MB, and one with 120 of them is skipped at 807 MB. The largest peak of a file that is skipped is 1,558 MB, for 4 MiB of `a();` in Go.
 
 The size of real files, with the final code: 744,495 files of the locked corpora, pebble, ripgrep, holomush, a Go module cache, a Cargo registry, installed tools and npm packages. No file is refused. The largest has 27.9 MiB, `sql-asm-memory-growth.js` of sql.js 1.13.0, with 223,236 references in 1.4 MB. The next different one has 18.5 MiB. The largest number of declarations is 16,482.
+
+The four locked corpora have 8,860 of these files. Their deepest tree has 112 levels, in `PublicSuffixPatterns.java` of guava, and no file of them has a size of 2 MiB. `corpora:drift` gives the recorded measurement, byte for byte. The deepest tree of all, 968 levels, is `tables17.0.0.go` of `golang.org/x/text`, among the 85,761 files whose depth was counted.
