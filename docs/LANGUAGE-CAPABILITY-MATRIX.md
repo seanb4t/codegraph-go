@@ -123,7 +123,7 @@ A test that reaches a changed file only through an interface value is not in the
 - In TypeScript, JavaScript, Ruby and PHP, the index records no caller for a call that no named function makes. The call in `it("runs", () => { run(); })` is an example, and so is each call in an RSpec block or in `test "runs" do` of Rails. If a test calls a function only there, neither command lists it. The same holds for Kotest in Kotlin, Catch2 in C++ and Ginkgo in Go.
 - In PHP, the index misses calls from another namespace, such as `App\Tests`. In Ruby, it misses many calls into another file. In Python, it misses a call on a value without a known type, such as `client.get()` on a parameter that a pytest fixture fills.
 - In Rust, neither command lists a unit test inside a source file. It also lists no test in a module of an integration test, such as `tests/suite/login.rs`.
-- In every language, the index can skip a test file for its size, or because its extraction failed. `affected` then prints a note with the number of such files. `codegraph status --skipped` lists them.
+- In every language, the index can skip a test file or a given file for its size, or because its extraction failed. `affected` then prints a note with the number of such files. `codegraph status --skipped` lists them.
 - In Go, `affected` ends the row of a test in a file with a build constraint with the constraint. A plain `go test` does not run a test with a tag of the project, such as `[integration]`: `go test -tags=integration` does.
 - In every language but Go, `affected` also prints a note that names a limit of the language that can hide a test. `explore` prints it when a caller of a symbol is in a file that is no test file. At a symbol with no caller, `explore` says nothing about tests.
 
@@ -355,7 +355,9 @@ first paragraph links.
   and Kotlin. The Go, Java and C grammars have none. A pathological or adversarial input crashing one of these
   scanners in-process is NOT `recover()`-able — `parser.MaxSourceBytes`
   (4 MiB, Phase 1) is the front-line, accepted-risk-with-mitigation bound,
-  not an elimination of the risk.
+  not an elimination of the risk. The scanner of Python cannot save more
+  than 383 open blocks, so a Python file with more than 380 different
+  indentation widths does not reach it, and the index skips the file.
 - **C# partial-class node-identity decision (Pitfall 5).** See the
   `csharp` row above — a `partial class`/`struct`/`record`/`interface`
   fragment's node id is keyed by `(qualifiedName, namespace)` with a

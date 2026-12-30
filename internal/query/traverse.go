@@ -620,7 +620,7 @@ type AffectedResult struct {
 	Files         []string   `json:"files"`
 	AffectedTests []Location `json:"affectedTests"`
 	// Notes says why the list can miss a test: the index skipped a test
-	// file, or a language has a limit (testLimit). Affected says which
+	// file or one of Files, or a language has a limit (testLimit). Affected says which
 	// files give a note.
 	Notes []string `json:"notes,omitempty"`
 }
@@ -987,9 +987,7 @@ func (e *Engine) Affected(files []string, depth int) (AffectedResult, error) {
 	if err != nil {
 		return AffectedResult{}, err
 	}
-	if note := skipped.testNote(); note != "" {
-		notes = slices.Insert(notes, 0, note)
-	}
+	notes = slices.Concat(skipped.affectedNotes(fileSet), notes)
 
 	return AffectedResult{Files: files, AffectedTests: tests, Notes: notes}, nil
 }

@@ -127,14 +127,34 @@ func (s *SkippedSources) Summary() string {
 		formatNumber(s.SourceFiles), pluralize(int(s.SourceFiles), "file"), strings.Join(reasons, ", "))
 }
 
-// testNote is the note of Affected about the skipped test files. It is empty
-// when there is none, and when the store does not record them.
-func (s *SkippedSources) testNote() string {
-	if s == nil || s.TestFiles == 0 {
-		return ""
+// affectedNotes gives the notes of Affected about the skipped files: one for
+// those among the given files, whose symbols the index does not know, and one
+// for the test files. There is none when the store does not record them. A
+// file whose name the go command ignores belongs to no build, so no test
+// reaches it.
+func (s *SkippedSources) affectedNotes(given map[string]bool) (notes []string) {
+	if s == nil {
+		return nil
 	}
-	return fmt.Sprintf("the index skipped %s test %s, so a test can be missing; see codegraph status --skipped",
-		formatNumber(s.TestFiles), pluralize(int(s.TestFiles), "file"))
+	var n int64
+	for _, f := range s.Files {
+		if given[f.Path] && f.Reason != schema.ExclusionName(schema.ExclusionReason_EXCLUSION_REASON_IGNORED_NAME) {
+			n++
+		}
+	}
+	if n > 0 {
+		them := "it"
+		if n > 1 {
+			them = "them"
+		}
+		notes = append(notes, fmt.Sprintf("the index skipped %s given %s, so a test that reaches %s can be missing; see codegraph status --skipped",
+			formatNumber(n), pluralize(int(n), "file"), them))
+	}
+	if s.TestFiles > 0 {
+		notes = append(notes, fmt.Sprintf("the index skipped %s test %s, so a test can be missing; see codegraph status --skipped",
+			formatNumber(s.TestFiles), pluralize(int(s.TestFiles), "file")))
+	}
+	return notes
 }
 
 // Text says why the index left the file out.
