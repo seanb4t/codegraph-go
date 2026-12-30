@@ -42,7 +42,7 @@ The files are the locked corpora, pebble, ripgrep, a Go module cache and 40 npm 
 ## Out of scope
 
 - The time that deep nesting costs below the limit (#609). About 5,000 nested classes stay possible, and they are slow.
-- Memory that grows with pairs of declarations and not with one name: many Go types that each implement many interfaces, and a long chain of embedded Go interfaces. A chain of 4,000 interfaces in 137 KB uses 0.6 GB and 18 seconds.
+- Memory that grows with pairs of declarations and not with one name: many Go types that each implement many interfaces, and a long chain of embedded Go interfaces. A chain of 4,000 interfaces in 137 KB uses 0.6 GB and 18 seconds. The cause is in a later step than the extraction, and issue #639 holds it.
 - A limit on the sum over several files. Each worker can hold one file just below a limit.
 - A process of its own for the parser. An unknown fault in the C code of a grammar still ends the run.
 - Splitting or cutting a file, so that a part of it is indexed.
