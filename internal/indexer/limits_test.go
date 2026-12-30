@@ -384,7 +384,7 @@ func TestSizeLimitInAnIndex(t *testing.T) {
 	if _, err := Run(root, storeDir, Options{}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
-	tooMuch := []string{nodeid.ErrTooLarge.Error()}
+	tooMuch := []string{"its symbols and references add up to more than 64 MiB"}
 	if diff := gocmp.Diff(map[string][]string{"big.go": tooMuch, "Big.java": tooMuch, "big.php": tooMuch, "big.c": tooMuch}, fileErrors(t, storeDir)); diff != "" {
 		t.Errorf("errors (-want +got):\n%s", diff)
 	}

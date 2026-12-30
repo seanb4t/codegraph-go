@@ -93,12 +93,13 @@ type scope struct {
 	globs, ownGlobs map[nameKey]kept
 	// hops is the number of leaves whose lookup has not ended, and deepest
 	// its highest value in the lookup that remember runs. leafReads and
-	// globReads the numbers of leaves and globs that the lookups read, and
-	// pathText the length of the paths of the declarations and of the
-	// lookups (takeText). cuts counts the lookups that ended early, at a lookup that
-	// had not ended or at maxImportHops (kept). Only the scope of the file
-	// counts them, for all its modules.
-	hops, deepest, leafReads, globReads, pathText, cuts int
+	// globReads are the numbers of leaves and globs that the lookups read.
+	// cuts counts the lookups that ended early, at a lookup that had not
+	// ended or at maxImportHops (kept). Only the scope of the file counts
+	// them, for all its modules.
+	hops, deepest, leafReads, globReads, cuts int
+	// alloc counts the size of the file. Only the scope of the file has it.
+	alloc *nodeid.Allocator
 
 	// typeIDs maps each struct, enum and trait to the node of its first
 	// declaration, and fields each struct to the environment of its fields.
@@ -192,8 +193,8 @@ type globNames struct {
 
 // newScopes returns the scope of the file relPath with the module key key,
 // and one scope for each inline module below it, each before the ones that
-// it holds.
-func newScopes(key, relPath string, root *tree_sitter.Node, src []byte) []*scope {
+// it holds. The size of their paths counts in alloc.
+func newScopes(alloc *nodeid.Allocator, key, relPath string, root *tree_sitter.Node, src []byte) []*scope {
 	crate, base, isRoot := rootPaths(key, relPath)
 	var all []*scope
 	var add func(s *scope, depth int)
@@ -238,7 +239,7 @@ func newScopes(key, relPath string, root *tree_sitter.Node, src []byte) []*scope
 			}
 		}
 	}
-	add(&scope{node: root, key: key, crate: crate, base: base, root: isRoot}, 0)
+	add(&scope{node: root, key: key, crate: crate, base: base, root: isRoot, alloc: alloc}, 0)
 	return all
 }
 
@@ -254,16 +255,12 @@ func declarationsIn(body *tree_sitter.Node) int {
 	return total
 }
 
-// takeText counts size bytes for the paths of the file of s, and stops the
-// extraction when they are above nodeid.MaxSize (nodeid.CheckSize). Each
-// declaration of a module and each use of a name repeats a path, and one
-// name can be as long as the file. A lookup can make a path that no symbol
-// holds, so the paths have a count of their own.
-func (s *scope) takeText(size int) {
-	file := s.file()
-	file.pathText += size
-	nodeid.CheckSize(file.pathText)
-}
+// takeText counts size bytes of paths for the file of s
+// (nodeid.Allocator.AddSize). Each declaration of a module and each use of a
+// name repeats a path, and one name can be as long as the file. A lookup can
+// make a path that no symbol holds, so the paths count here and not only in
+// the symbols and references that get them.
+func (s *scope) takeText(size int) { s.file().alloc.AddSize(size) }
 
 // readUses reads the use declarations of s.
 func (s *scope) readUses(src []byte) {

@@ -7,6 +7,8 @@ import (
 	"github.com/google/go-cmp/cmp"
 	tree_sitter "github.com/tree-sitter/go-tree-sitter"
 
+	"github.com/seanb4t/codegraph-go/internal/indexer/nodeid"
+
 	"github.com/seanb4t/codegraph-go/internal/indexer/goextract"
 )
 
@@ -74,7 +76,7 @@ func TestRustNames(t *testing.T) {
 			}
 			defer tree.Close()
 			root := tree.Inner().(*tree_sitter.Tree).RootNode()
-			s := newScopes(tc.key, "src/m.rs", root, []byte(tc.src))[0]
+			s := newScopes(nodeid.NewAllocator("src/m.rs"), tc.key, "src/m.rs", root, []byte(tc.src))[0]
 			modules, leaves := slots{}, slots{}
 			for name, path := range s.modules {
 				modules[name] = path

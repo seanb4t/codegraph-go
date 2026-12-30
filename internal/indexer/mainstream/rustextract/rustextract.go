@@ -74,7 +74,7 @@ func Extract(p parser.Parser, moduleKey, relPath string, src []byte) (goextract.
 	// type. Then come the types of every module, so an impl block finds its
 	// type in whatever module and order the source declares it (mirrors
 	// goextract/pyextract's ordering discipline).
-	ex.scopes = newScopes(moduleKey, relPath, root, src)
+	ex.scopes = newScopes(ex.alloc, moduleKey, relPath, root, src)
 	ex.byPath = make(map[string]*scope, len(ex.scopes))
 	for _, s := range slices.Backward(ex.scopes) {
 		ex.byPath[s.path] = s

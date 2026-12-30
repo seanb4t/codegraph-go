@@ -110,6 +110,10 @@ func TestDanglingSymlinkIsDiscoveredAndFailsExtraction(t *testing.T) {
 		if !errors.Is(r.Err, fs.ErrNotExist) {
 			t.Errorf("broken.py FileResult.Err = %v, want wrapping fs.ErrNotExist", r.Err)
 		}
+		// The index stores this text, and the repository can move.
+		if got, want := r.Err.Error(), "reading ./broken.py: no such file or directory"; got != want {
+			t.Errorf("broken.py FileResult.Err = %q, want %q", got, want)
+		}
 	}
 	if !found2 {
 		t.Fatalf("Extract results = %+v, want a broken.py result", results)

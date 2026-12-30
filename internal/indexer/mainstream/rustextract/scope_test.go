@@ -264,6 +264,34 @@ func TestRustPathText(t *testing.T) {
 	}
 }
 
+// TestRustPathsAndReferences checks that the paths of the glob imports and
+// the references of a file add up to one size. Each half alone is below
+// nodeid.MaxSize.
+func TestRustPathsAndReferences(t *testing.T) {
+	const calls = 1000
+	var globs, names strings.Builder
+	for i := range calls {
+		fmt.Fprintf(&globs, "use m%d::*;\n", i)
+		fmt.Fprintf(&names, "n%d();", i)
+	}
+	paths := "mod m { " + globs.String() + "fn f() { " + names.String() + " } }\n"
+	references := "fn g(x: " + strings.Repeat("T", nodeid.MaxSize/2/calls) + ") { " + strings.Repeat("x.a();", calls) + " }\n"
+	for name, tc := range map[string]struct {
+		src  string
+		want error
+	}{
+		"paths":      {paths, nil},
+		"references": {references, nil},
+		"both":       {paths + references, nodeid.ErrTooLarge},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := extractWithin(t, tc.src); !errors.Is(err, tc.want) {
+				t.Errorf("Extract: %v, want %v", err, tc.want)
+			}
+		})
+	}
+}
+
 // TestRustNameLimits checks that the extractor reads a file of the largest
 // size whose names repeat each other's text. Without the limits of scope.go,
 // the time or the memory grows with the square of the size of the file.
