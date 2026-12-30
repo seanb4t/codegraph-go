@@ -39,8 +39,19 @@ func SchemaParams(params []Param) []*schema.Param {
 // SignatureKeyOf is the signature key of a declaration with params
 // (nodeid.SignatureKey). A parameter with a default is optional for the
 // key, because a call can leave it out. Every key starts with "(", which
-// nodeid.OrdinalID relies on.
+// nodeid.OrdinalID relies on. Several parameters can share one written type,
+// so the key can be much longer than the source, and a key above
+// nodeid.MaxSize stops the extraction (nodeid.CheckSize).
 func SignatureKeyOf(params []Param) string {
+	size := 0
+	for _, p := range params {
+		size += len(p.Type)
+	}
+	nodeid.CheckSize(size)
+	return signatureKey(params)
+}
+
+func signatureKey(params []Param) string {
 	keys := make([]nodeid.ParamKey, len(params))
 	for i, p := range params {
 		keys[i] = nodeid.ParamKey{Type: p.Type, Optional: p.Optional || p.HasDefault, Variadic: p.Variadic}
@@ -117,5 +128,5 @@ func SignatureKeyOfNode(n *schema.Node) string {
 	if n.Kind != KindFunction && n.Kind != KindMethod {
 		return ""
 	}
-	return SignatureKeyOf(ParamsOf(n))
+	return signatureKey(ParamsOf(n))
 }

@@ -725,7 +725,7 @@ func (ex *extractor) recordCall(fromID string, call *tree_sitter.Node) {
 	ex.result.AddRef(ex.alloc, goextract.UnresolvedRef{
 		FromID: fromID, Name: name, PkgAlias: pkgAlias, Kind: goextract.RefKindCalls,
 		Line: line, Col: col, EndLine: goextract.EndLine(call), EndCol: goextract.EndCol(call),
-		ReceiverType: receiverType, ReceiverPath: path, ArgCount: args.Count(), HasSpread: args.Spread, ArgTypes: args.Types,
+		ReceiverType: receiverType, ReceiverPath: path, ArgCount: args.Count(), HasSpread: args.Spread, ArgTypes: args.Types(),
 	})
 }
 

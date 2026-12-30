@@ -24,7 +24,7 @@ type TypeEnv struct {
 	// language where a bare name never names a member. A lookup from a
 	// scope below passes over it, and LookupAbove reads it.
 	members bool
-	// alloc counts the text of the types.
+	// alloc counts the types.
 	alloc *nodeid.Allocator
 	// written is the last type that DeclareIn got, and typ is its type
 	// name. The variables of one declaration share them.
@@ -44,7 +44,7 @@ type binding struct {
 const WholeBody = ^uint32(0)
 
 // NewTypeEnv returns an empty environment whose lookups fall back to
-// parent. parent can be nil. The types count as text of the file of a.
+// parent. parent can be nil. a counts the long types (DeclareIn).
 func NewTypeEnv(a *nodeid.Allocator, parent *TypeEnv) *TypeEnv {
 	return &TypeEnv{parent: parent, names: make(map[string][]binding), alloc: a}
 }
@@ -69,9 +69,9 @@ func (e *TypeEnv) Declare(name, typ string) {
 // different type makes the type unknown. A declaration at or after the
 // end of its scope is visible nowhere and is dropped.
 //
-// A type longer than MaxRecordedTypeLen counts as text of the file. A
-// shorter one does not: some extractors make the environment of the fields
-// again for each method, so the sum would grow with a class of normal size.
+// A type longer than MaxRecordedTypeLen counts for the file. A shorter one
+// does not: some extractors make the environment of the fields again for
+// each method, so the sum would grow with a class of normal size.
 func (e *TypeEnv) DeclareIn(name, typ string, at, end uint32) {
 	if e == nil || name == "" || at >= end {
 		return
@@ -80,9 +80,11 @@ func (e *TypeEnv) DeclareIn(name, typ string, at, end uint32) {
 		e.written, e.typ = typ, TypeName(typ)
 	}
 	typ = e.typ
+	size := 0
 	if len(typ) > MaxRecordedTypeLen {
-		e.alloc.AddText(len(typ))
+		size = len(typ)
 	}
+	e.alloc.AddSize(size)
 	for i, b := range e.names[name] {
 		if b.at == at && b.end == end {
 			if b.typ != typ {

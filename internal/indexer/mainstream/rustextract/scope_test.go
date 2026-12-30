@@ -1,6 +1,7 @@
 package rustextract
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -9,6 +10,7 @@ import (
 	tree_sitter "github.com/tree-sitter/go-tree-sitter"
 
 	"github.com/seanb4t/codegraph-go/internal/indexer/goextract"
+	"github.com/seanb4t/codegraph-go/internal/indexer/nodeid"
 	"github.com/seanb4t/codegraph-go/internal/parser"
 )
 
@@ -225,48 +227,38 @@ func TestRustImportHops(t *testing.T) {
 	}
 }
 
-// TestRustPathText checks that the names of a file stop to repeat the path
-// of a module when the paths need more than maxPathText.
+// extractWithin is Extract as extract.File calls it: a file above
+// nodeid.MaxSize gives the error nodeid.ErrTooLarge.
+func extractWithin(t *testing.T, src string) (result goextract.FileResult, err error) {
+	t.Helper()
+	err = nodeid.Bounded(func() error {
+		var err error
+		result, err = Extract(newTestParser(t), "mylib", "src/lib.rs", []byte(src))
+		return err
+	})
+	return result, err
+}
+
+// TestRustPathText checks that a file whose names repeat the path of a
+// module too often fails. It does not lose the calls without a reason.
 func TestRustPathText(t *testing.T) {
 	const calls = 1000
-	long := strings.Repeat("m", 2*maxPathText/calls)
-	var globs, selfCalls, functions, functionCalls strings.Builder
+	long := strings.Repeat("m", 2*nodeid.MaxSize/calls)
+	var globs, selfCalls strings.Builder
 	for i := range calls {
 		fmt.Fprintf(&selfCalls, "self::n%d();", i)
-	}
-	// Each module has an import of the long path, and the imports have no
-	// limit but nodeid.MaxText. So there are few modules with many calls.
-	const modules = 100
-	for i := range calls / modules {
-		fmt.Fprintf(&functions, "pub fn ok%d() {} ", i)
-		fmt.Fprintf(&functionCalls, "ok%d();", i)
-	}
-	for i := range modules {
-		fmt.Fprintf(&globs, "mod g%d { use super::short::*; use a::*; fn f() { %s } }\n", i, functionCalls.String())
+		fmt.Fprintf(&globs, "mod g%d { use super::short::*; use a::*; fn f() { ok(); } }\n", i)
 	}
 	for name, src := range map[string]string{
+		"declarations of one module":  "mod " + long + " { " + strings.Repeat("fn f(){}", calls) + " }\n",
 		"calls in one module":         "mod " + long + " { fn ok() {} fn f() { " + strings.Repeat("ok();", calls) + " } }\n",
 		"paths of self beside a glob": "mod " + long + " { use a::*; fn f() { " + selfCalls.String() + " } }\n",
-		"globs of one module":         "mod " + long + " { " + functions.String() + "}\nuse self::" + long + " as short;\n" + globs.String(),
+		"globs of one module":         "mod " + long + " { pub fn ok() {} }\nuse self::" + long + " as short;\n" + globs.String(),
+		"a list in a function":        "fn f() { use " + long + "::{" + strings.Repeat("a,", calls) + "}; }\n",
 	} {
 		t.Run(name, func(t *testing.T) {
-			result, err := Extract(newTestParser(t), "mylib", "src/lib.rs", []byte(src))
-			if err != nil || result.Err != nil {
-				t.Fatalf("Extract: %v, %v", err, result.Err)
-			}
-			var size, resolved, unknown int
-			for _, ref := range result.Unresolved {
-				switch {
-				case ref.Kind != goextract.RefKindCalls:
-				case strings.HasPrefix(ref.PkgAlias, "<") && result.GlobNames[ref.PkgAlias].Paths == nil:
-					unknown++
-				default:
-					resolved++
-					size += len(ref.PkgAlias) + len(result.GlobNames[ref.PkgAlias].Else)
-				}
-			}
-			if resolved == 0 || resolved+unknown != calls || size > maxPathText {
-				t.Errorf("%d calls have a path, %d have none, and the paths have %d bytes; want %d calls, some with a path, and at most %d bytes", resolved, unknown, size, calls, maxPathText)
+			if _, err := extractWithin(t, src); !errors.Is(err, nodeid.ErrTooLarge) {
+				t.Errorf("Extract: %v, want ErrTooLarge", err)
 			}
 		})
 	}
@@ -283,6 +275,8 @@ func TestRustNameLimits(t *testing.T) {
 		aliases []string
 		// modules holds the modules of the functions named ok.
 		modules []string
+		// tooLarge marks a file above nodeid.MaxSize.
+		tooLarge bool
 	}{
 		{
 			name: "a chain of imports",
@@ -296,7 +290,7 @@ func TestRustNameLimits(t *testing.T) {
 			src: fill("mod short { fn ok() {} }\nmod "+long+" { fn ok() {}\n", func(int) string {
 				return "fn f(){}"
 			}) + "}",
-			modules: []string{"short"},
+			tooLarge: true,
 		},
 		{
 			name: "a long path of an import",
@@ -310,14 +304,14 @@ func TestRustNameLimits(t *testing.T) {
 			src: fill("use a::ok;\nfn f() { ok(); }\n", func(i int) string {
 				return fmt.Sprintf("use a::m%d::*; fn g%d() { n%d(); }\n", i, i, i)
 			}),
-			aliases: []string{"a"},
+			tooLarge: true,
 		},
 		{
 			name: "globs of many files and a call of a long name",
 			src: fill("use a::ok;\nfn f() { ok(); "+strings.Repeat("n", parser.MaxSourceBytes/2)+"(); }\n", func(i int) string {
 				return fmt.Sprintf("use a::m%d::*;\n", i)
 			}),
-			aliases: []string{"a"},
+			tooLarge: true,
 		},
 		{
 			name: "a path of many names",
@@ -330,12 +324,12 @@ func TestRustNameLimits(t *testing.T) {
 			src: fill("use a::ok;\nuse "+strings.Repeat("z", parser.MaxSourceBytes/2)+"::*;\nfn f() { ok(); }\n", func(i int) string {
 				return fmt.Sprintf("fn g%d() { n%d(); }\n", i, i)
 			}),
-			aliases: []string{"a"},
+			tooLarge: true,
 		},
 		{
 			name: "many imports of one name",
-			src: "use a::ok;\nuse b::{" + strings.Repeat("self,", parser.MaxSourceBytes/12) + "};\nfn f() { ok(); " +
-				strings.Repeat("b();", parser.MaxSourceBytes/12) + " }\n",
+			src: "use a::ok;\nuse b::{" + strings.Repeat("self,", parser.MaxSourceBytes/40) + "};\nfn f() { ok(); " +
+				strings.Repeat("b();", parser.MaxSourceBytes/40) + " }\n",
 			aliases: []string{"a"},
 		},
 		{
@@ -343,7 +337,7 @@ func TestRustNameLimits(t *testing.T) {
 			src: fill("use a::ok;\nuse b::{"+strings.Repeat("c,", parser.MaxSourceBytes/4)+"};\nfn f() { ok(); }\n", func(i int) string {
 				return fmt.Sprintf("fn g%d() { n%d(); }\n", i, i)
 			}),
-			aliases: []string{"a"},
+			tooLarge: true,
 		},
 		{
 			name: "a chain of imports and calls of each name",
@@ -361,11 +355,10 @@ func TestRustNameLimits(t *testing.T) {
 			aliases: []string{"a"},
 		},
 		{
-			// The list takes the budget for the paths of the file.
 			name: "a long path before a list",
 			src: "use a::ok;\nfn f() { ok(); }\nuse " + strings.Repeat("z", parser.MaxSourceBytes/2) + "::{" +
 				strings.Repeat("a,", parser.MaxSourceBytes/5) + "};\n",
-			aliases: []string{goextract.UnknownAlias("identifier")},
+			tooLarge: true,
 		},
 		{
 			name: "type parameters of an impl block and its methods",
@@ -393,9 +386,9 @@ func TestRustNameLimits(t *testing.T) {
 			if len(src) > parser.MaxSourceBytes {
 				src = src[:parser.MaxSourceBytes]
 			}
-			result, err := Extract(newTestParser(t), "mylib", "src/lib.rs", []byte(src))
-			if err != nil || result.Err != nil {
-				t.Fatalf("Extract: %v, %v", err, result.Err)
+			result, err := extractWithin(t, src)
+			if tooLarge := errors.Is(err, nodeid.ErrTooLarge); tooLarge != tc.tooLarge || err != nil && !tooLarge || result.Err != nil {
+				t.Fatalf("Extract: %v, %v; want ErrTooLarge: %v", err, result.Err, tc.tooLarge)
 			}
 			var modules []string
 			for _, en := range result.Nodes {
@@ -416,5 +409,19 @@ func TestRustNameLimits(t *testing.T) {
 				t.Errorf("the calls of ok and near have the aliases %q, want %q", aliases, tc.aliases)
 			}
 		})
+	}
+}
+
+// TestRustMacroParserError: a macro at the end of a file of the largest size
+// needs one byte more for the parse of its arguments. The file fails, and
+// does not lose the call without a reason.
+func TestRustMacroParserError(t *testing.T) {
+	const macro = "m!(g())"
+	for size, want := range map[int]error{parser.MaxSourceBytes - 1: nil, parser.MaxSourceBytes: parser.ErrSourceTooLarge} {
+		src := strings.Repeat("\n", size-len(macro)) + macro
+		result, err := Extract(newTestParser(t), "mylib", "src/lib.rs", []byte(src))
+		if err != nil || !errors.Is(result.Err, want) {
+			t.Errorf("a file of %d bytes: %v, %v, want %v", size, err, result.Err, want)
+		}
 	}
 }

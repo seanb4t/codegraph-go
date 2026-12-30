@@ -30,15 +30,8 @@ type ParamKey struct {
 // parameters, under one rule for every language (design D1): the ordered parameter types as written, `_`
 // for an untyped parameter, a `?` suffix for an optional parameter or one
 // with a default, and a `...` suffix for a variadic one. Parameter names
-// are left out. A function without parameters keys as "()". Several
-// parameters can share one written type, so the key can be much longer than
-// the source, and MaxText holds for it.
+// are left out. A function without parameters keys as "()".
 func SignatureKey(params []ParamKey) string {
-	size := 0
-	for _, p := range params {
-		size += len(p.Type)
-	}
-	checkText(size)
 	parts := make([]string, len(params))
 	for i, p := range params {
 		t := strings.Join(strings.Fields(p.Type), " ")
@@ -115,8 +108,9 @@ type Allocator struct {
 	filePath string
 	decls    []declaration
 	seen     map[string]bool
-	// text is the sum that AddText counts.
-	text int
+	// size is the sum that AddSize counts, and records the number of calls
+	// of AddRecord.
+	size, records int
 }
 
 type declaration struct {
@@ -132,10 +126,11 @@ func NewAllocator(filePath string) *Allocator {
 
 // Declare records a declaration of kind, qualifiedName and signatureKey
 // that starts at startByte, and returns its provisional id. Declaring the
-// same occurrence twice returns the same id. The name and the key count as
-// text (AddText).
+// same occurrence twice returns the same id. The declaration counts with its
+// name, its key and the path of the file, which the store repeats for each
+// declaration (AddRecord).
 func (a *Allocator) Declare(kind, qualifiedName, signatureKey string, startByte uint) string {
-	a.AddText(len(qualifiedName) + len(signatureKey))
+	a.AddRecord(len(qualifiedName) + len(signatureKey) + len(a.filePath))
 	prov := DeclID(kind, qualifiedName, a.filePath, signatureKey) + "@" + strconv.FormatUint(uint64(startByte), 10)
 	if !a.seen[prov] {
 		a.seen[prov] = true
@@ -153,10 +148,10 @@ func (a *Allocator) Declare(kind, qualifiedName, signatureKey string, startByte 
 // returns an error if a provisional id is left anywhere, for example in a
 // field that RewriteIDs does not know, so that a provisional id never
 // reaches the store. The scan also adds up the strings, and stops the
-// extraction when they are above MaxText (Bounded). So the limit holds for a
-// field that no call of AddText counts. A string counts as often as result
-// holds it. An id and the path of the file do not count, because they are no
-// names and their length does not grow with that of a name.
+// extraction when they and the records are above MaxSize (Bounded). So the
+// limit holds for a field that no call of AddSize counts. A string counts as
+// often as result holds it. An id does not count, because RecordSize covers
+// it.
 func (a *Allocator) Finalize(result IDFields) error {
 	sorted := make([]declaration, len(a.decls))
 	copy(sorted, a.decls)
@@ -197,16 +192,14 @@ func (a *Allocator) Finalize(result IDFields) error {
 		return id
 	})
 
-	text := 0
+	text := a.records * RecordSize
 	if path, ok := findString(reflect.ValueOf(result), func(s string) bool {
-		if s != a.filePath {
-			text += len(s)
-		}
+		text += len(s)
 		return a.seen[s]
 	}); ok {
 		return fmt.Errorf("nodeid: result%s still holds a provisional id after Finalize", path)
 	}
-	checkText(text - ids)
+	CheckSize(text - ids)
 	return nil
 }
 

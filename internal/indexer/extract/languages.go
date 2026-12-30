@@ -142,7 +142,7 @@ func RegisteredLanguageExtensions() map[string]string {
 // File extracts one file's source with spec and the parser p. moduleKey is
 // the file's cross-file symbol-index key. A per-file problem is recorded on
 // the result's Err, and a non-nil error means the batch cannot go on. A file
-// whose text passes nodeid.MaxText gets a new result with no symbols, so
+// whose text passes nodeid.MaxSize gets a new result with no symbols, so
 // nothing of the text stays.
 func File(spec LanguageSpec, p parser.Parser, moduleKey, relPath string, src []byte) (goextract.FileResult, error) {
 	var r goextract.FileResult
@@ -150,7 +150,7 @@ func File(spec LanguageSpec, p parser.Parser, moduleKey, relPath string, src []b
 		r, err = spec.Extract(p, moduleKey, relPath, src)
 		return err
 	})
-	if errors.Is(err, nodeid.ErrTooMuchText) {
+	if errors.Is(err, nodeid.ErrTooLarge) {
 		r = goextract.NewFileResult(spec.ID, moduleKey, relPath, src)
 		r.Err = err
 		return r, nil

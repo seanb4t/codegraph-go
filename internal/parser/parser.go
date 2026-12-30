@@ -2,6 +2,7 @@ package parser
 
 import (
 	"errors"
+	"fmt"
 	"sync"
 )
 
@@ -22,14 +23,15 @@ var ErrSourceTooLarge = errors.New("parser: source exceeds size ceiling")
 // MaxTreeDepth is the largest number of levels of a tree that Parse
 // returns. The extractors have many functions that call themselves one time
 // for each level, and a stack of Go that is full ends the process: recover
-// does not catch it. The stack ends at 1 GB, so each level can use 50 KB,
-// and a function of an extractor uses less than 1 KB. The deepest file among
-// 85,000 real ones had 968 levels.
+// does not catch it. The stack ends at 1 GB and grows by doubling, so a walk
+// can use 512 MB, which is 50 KB for each level. A function of an extractor
+// uses less than 1 KB. The deepest file among 85,000 real ones had 968
+// levels.
 const MaxTreeDepth = 10_000
 
 // ErrTreeTooDeep is returned by Parse for a source whose tree has more than
 // MaxTreeDepth levels. Its text is the reason that a user reads.
-var ErrTreeTooDeep = errors.New("nested more than 10,000 levels deep")
+var ErrTreeTooDeep = fmt.Errorf("nested more than %d,%03d levels deep", MaxTreeDepth/1000, MaxTreeDepth%1000)
 
 // ErrTooManyIndents is returned by the Parse of a Python parser for a source
 // that its scanner could end the process for. Its text is the reason that a

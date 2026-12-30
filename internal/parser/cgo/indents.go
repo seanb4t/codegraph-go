@@ -12,9 +12,8 @@ import (
 // block. It checks the room for one byte before it writes two, and more than
 // 383 open blocks can end the process. Each open block has a width of its
 // own, so the number of widths is never below the number of open blocks.
-// Pull request 351 of tree-sitter-python corrects the scanner, and a release
-// with it makes this check unnecessary. The largest number among 39,916 real
-// files was 105.
+// A grammar whose scanner checks the room for both bytes makes this check
+// unnecessary. The largest number among 39,916 real files was 105.
 const maxIndentWidths = 380
 
 // checkIndents returns parser.ErrTooManyIndents for a source with more than

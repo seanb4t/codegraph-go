@@ -450,7 +450,7 @@ func (ex *extractor) recordCall(fromID string, call *tree_sitter.Node) {
 	if receiver == nil {
 		ex.result.AddRef(ex.alloc, goextract.UnresolvedRef{
 			FromID: fromID, Name: name, Kind: goextract.RefKindCalls, Line: line, Col: col, EndLine: goextract.EndLine(call), EndCol: goextract.EndCol(call),
-			ArgCount: args.Count(), HasSpread: args.Spread, ArgTypes: args.Types, ArgLabels: args.Labels,
+			ArgCount: args.Count(), HasSpread: args.Spread, ArgTypes: args.Types(), ArgLabels: args.Labels,
 		})
 		return
 	}
@@ -458,7 +458,7 @@ func (ex *extractor) recordCall(fromID string, call *tree_sitter.Node) {
 	pkgAlias, receiverType := ex.receiver(ex.env, receiver)
 	ex.result.AddRef(ex.alloc, goextract.UnresolvedRef{
 		FromID: fromID, Name: name, PkgAlias: pkgAlias, Kind: goextract.RefKindCalls, Line: line, Col: col, EndLine: goextract.EndLine(call), EndCol: goextract.EndCol(call),
-		ReceiverType: receiverType, ArgCount: args.Count(), HasSpread: args.Spread, ArgTypes: args.Types, ArgLabels: args.Labels,
+		ReceiverType: receiverType, ArgCount: args.Count(), HasSpread: args.Spread, ArgTypes: args.Types(), ArgLabels: args.Labels,
 	})
 }
 

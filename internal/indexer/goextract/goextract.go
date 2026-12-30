@@ -598,7 +598,7 @@ func (ex *extractor) emitConstVarSpec(kind string, spec *tree_sitter.Node) {
 func (ex *extractor) captureInitializer(fromID string, value *tree_sitter.Node) {
 	before := len(ex.result.Unresolved)
 	ex.captureExprRead(fromID, value)
-	BindInitializer(ex.result, ex.fileID, fromID, before, true, ex.valueRef(value) != nil, mayHoldFunction(value))
+	BindInitializer(ex.result, ex.alloc, ex.fileID, fromID, before, true, ex.valueRef(value) != nil, mayHoldFunction(value))
 	walkDescendants(value, func(n *tree_sitter.Node) bool {
 		switch n.Kind() {
 		case "func_literal":
@@ -903,7 +903,7 @@ func (ex *extractor) recordCall(fromID string, call *tree_sitter.Node) {
 		name := fn.Utf8Text(ex.src)
 		ex.result.AddRef(ex.alloc, UnresolvedRef{
 			FromID: fromID, Name: name, PkgAlias: ShadowAlias(ex.env, name, uint32(fn.StartByte())), Kind: RefKindCalls, Line: line, Col: col, EndLine: EndLine(call), EndCol: EndCol(call),
-			ArgCount: args.Count(), HasSpread: args.Spread, ArgTypes: args.Types,
+			ArgCount: args.Count(), HasSpread: args.Spread, ArgTypes: args.Types(),
 		})
 	case "selector_expression":
 		operand := fn.ChildByFieldName("operand")
@@ -920,7 +920,7 @@ func (ex *extractor) recordCall(fromID string, call *tree_sitter.Node) {
 		pkgAlias, receiverType, path := ex.callReceiver(ex.env, operand)
 		ex.result.AddRef(ex.alloc, UnresolvedRef{
 			FromID: fromID, Name: field.Utf8Text(ex.src), PkgAlias: pkgAlias, Kind: RefKindCalls, Line: line, Col: col, EndLine: EndLine(call), EndCol: EndCol(call),
-			ReceiverType: receiverType, ReceiverPath: path, ArgCount: args.Count(), HasSpread: args.Spread, ArgTypes: args.Types,
+			ReceiverType: receiverType, ReceiverPath: path, ArgCount: args.Count(), HasSpread: args.Spread, ArgTypes: args.Types(),
 		})
 	}
 }

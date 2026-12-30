@@ -648,7 +648,7 @@ func (ex *extractor) recordCall(fromID string, call *tree_sitter.Node) {
 		args := ex.callArgs(ex.env, call.ChildByFieldName("arguments"))
 		ex.result.AddRef(ex.alloc, goextract.UnresolvedRef{
 			FromID: fromID, Name: name, PkgAlias: pkgAlias, Kind: goextract.RefKindCalls, Line: line, Col: col, EndLine: goextract.EndLine(call), EndCol: goextract.EndCol(call),
-			ArgCount: args.Count(), HasSpread: args.Spread, ArgTypes: args.Types, ArgLabels: args.Labels,
+			ArgCount: args.Count(), HasSpread: args.Spread, ArgTypes: args.Types(), ArgLabels: args.Labels,
 		})
 		ex.recordInstantiateCandidate(fromID, name, pkgAlias, line, col)
 	case "attribute":
@@ -663,7 +663,7 @@ func (ex *extractor) recordCall(fromID string, call *tree_sitter.Node) {
 		ex.result.AddRef(ex.alloc, goextract.UnresolvedRef{
 			FromID: fromID, Name: name, PkgAlias: pkgAlias, Kind: goextract.RefKindCalls,
 			Line: line, Col: col, EndLine: goextract.EndLine(call), EndCol: goextract.EndCol(call), ReceiverType: receiverType,
-			ArgCount: args.Count(), HasSpread: args.Spread, ArgTypes: args.Types, ArgLabels: args.Labels,
+			ArgCount: args.Count(), HasSpread: args.Spread, ArgTypes: args.Types(), ArgLabels: args.Labels,
 			Super: ex.isSuperCall(object),
 		})
 		ex.recordInstantiateCandidate(fromID, name, pkgAlias, line, col)

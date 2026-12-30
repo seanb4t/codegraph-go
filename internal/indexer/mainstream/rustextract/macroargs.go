@@ -1,7 +1,6 @@
 package rustextract
 
 import (
-	"errors"
 	"slices"
 
 	tree_sitter "github.com/tree-sitter/go-tree-sitter"
@@ -57,8 +56,8 @@ func (ex *extractor) macroArgs(inv *tree_sitter.Node) *tree_sitter.Node {
 // parseMacroArgs parses the token tree args as a Rust expression. Each
 // node of the result has its place in the file. The result is nil for
 // arguments that are no Rust expression, also when only a part of them is
-// none. The caller closes the tree. Arguments that nest too deeply set
-// ex.err, because their calls would be lost with no reason.
+// none. The caller closes the tree. A failure of the parser sets ex.err,
+// because the calls would be lost with no reason.
 //
 // At the top level of a source the grammar takes an expression only as a
 // statement, so a semicolon stands after the arguments during the parse.
@@ -83,10 +82,8 @@ func (ex *extractor) parseMacroArgs(args *tree_sitter.Node) *parser.Tree {
 		tree, err = ex.ranges.ParseRange(ex.scratch, r)
 		ex.scratch[semicolon] = ex.src[semicolon]
 	}
-	if errors.Is(err, parser.ErrTreeTooDeep) {
-		ex.err = err
-	}
 	if err != nil {
+		ex.err = err
 		return nil
 	}
 	if native, ok := tree.Inner().(*tree_sitter.Tree); !ok || native.RootNode().HasError() {

@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"runtime"
+	"runtime/debug"
 	"slices"
 	"strconv"
 	"strings"
@@ -266,12 +267,13 @@ func textShapes(length, n int) map[string]map[string]string {
 	}
 }
 
-// TestTextLimit covers the requirement "The text that one file gives is
+// TestSizeLimit covers the requirement "The size of what one file gives is
 // bounded".
-func TestTextLimit(t *testing.T) {
-	// The text of each source is 2 GB with no limit. A stop only at the end
-	// of the extraction passes maxAllocated.
-	const length, n, maxAllocated = 1_000_000, 2_000, 8 * nodeid.MaxText
+func TestSizeLimit(t *testing.T) {
+	// The text of each source is 2 GB with no limit. Where each use makes a
+	// new string, as for a member, a stop only at the end of the extraction
+	// passes maxAllocated. The scenario for members allows 200 MiB.
+	const length, n, maxAllocated = 1_000_000, 2_000, 200 << 20
 	shapes := textShapes(length, n)
 	for _, id := range shippedLanguages() {
 		if len(shapes[id]) == 0 {
@@ -293,8 +295,8 @@ func TestTextLimit(t *testing.T) {
 				if err != nil {
 					t.Fatalf("extract.File: %v", err)
 				}
-				if !errors.Is(got.Err, nodeid.ErrTooMuchText) {
-					t.Fatalf("the error of the file is %v, want ErrTooMuchText", got.Err)
+				if !errors.Is(got.Err, nodeid.ErrTooLarge) {
+					t.Fatalf("the error of the file is %v, want ErrTooLarge", got.Err)
 				}
 				allocated := after.TotalAlloc - before.TotalAlloc
 				t.Logf("a source of %d KB: %d MiB allocated", len(source)>>10, allocated>>20)
@@ -311,9 +313,62 @@ func TestTextLimit(t *testing.T) {
 	}
 }
 
-// TestTextLimitInAnIndex covers the scenarios of the same requirement that
+// recordShapes returns small sources whose references grow with the product
+// of two counts, by language.
+func recordShapes(depth, width int) map[string]map[string]string {
+	calls := strings.Repeat("a();", width)
+	return map[string]map[string]string{
+		"go": {
+			"names and values": "package p\n\nvar " + numbered(depth, "a%d", ",") + " = " + strings.Repeat("b,", width) + "b\n",
+			"names and calls":  "package p\n\nvar " + numbered(depth, "a%d", ",") + " = " + strings.Repeat("b(),", width) + "b()\n",
+		},
+		"java":       {"nested classes": "class C { void f() { " + strings.Repeat("class D { void g() { ", depth) + calls + strings.Repeat(" } }", depth) + " } }\n"},
+		"javascript": {"nested functions": strings.Repeat("function f(){", depth) + calls + strings.Repeat("}", depth) + "\n"},
+		"python": {"nested classes": numberedLines(depth, func(i int) string {
+			return strings.Repeat(" ", 2*i) + "class C:\n" + strings.Repeat(" ", 2*i+1) + "def f():\n"
+		}) + strings.Repeat(" ", 2*depth) + calls + "\n"},
+		"ruby":       {"nested classes": strings.Repeat("class C;def f;", depth) + calls + strings.Repeat("end;end;", depth) + "\n"},
+		"typescript": {"a pattern and arguments": "const [" + numbered(depth, "a%d", ",") + "] = f(" + strings.Repeat("x,", width) + "x);\n"},
+	}
+}
+
+func numberedLines(n int, line func(i int) string) string {
+	var b strings.Builder
+	for i := range n {
+		b.WriteString(line(i))
+	}
+	return b.String()
+}
+
+// TestReferencesCount covers the requirement "Each declaration and each
+// reference counts for the size of a file". The references of a small file
+// can grow with a product, so each one counts, however short its name is.
+// Each source has 900,000 of them or more with no limit.
+func TestReferencesCount(t *testing.T) {
+	// The references up to the limit are large. This keeps the test below
+	// 500 MB.
+	defer debug.SetGCPercent(debug.SetGCPercent(10))
+	for id, shapes := range recordShapes(150, 6_000) {
+		spec, _ := extract.ByID(id)
+		for shape, source := range shapes {
+			t.Run(id+"/"+shape, func(t *testing.T) {
+				p, err := spec.NewParser()
+				if err != nil {
+					t.Fatalf("new parser: %v", err)
+				}
+				defer p.Close()
+				got, err := extract.File(spec, p, "key", "big"+spec.Extensions[0], []byte(source))
+				if err != nil || !errors.Is(got.Err, nodeid.ErrTooLarge) {
+					t.Errorf("a source of %d KB gives %d references and the errors %v and %v, want ErrTooLarge", len(source)>>10, len(got.Unresolved), err, got.Err)
+				}
+			})
+		}
+	}
+}
+
+// TestSizeLimitInAnIndex covers the scenarios of the same requirement that
 // name the whole run.
-func TestTextLimitInAnIndex(t *testing.T) {
+func TestSizeLimitInAnIndex(t *testing.T) {
 	const digits = "0123456789abcdefghijklmnopqrstuvwxyz"
 	long := strings.Repeat("L", 1_000_000)
 	root, storeDir := testtree.Write(t, map[string]string{
@@ -327,7 +382,7 @@ func TestTextLimitInAnIndex(t *testing.T) {
 	if _, err := Run(root, storeDir, Options{}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
-	tooMuch := []string{nodeid.ErrTooMuchText.Error()}
+	tooMuch := []string{nodeid.ErrTooLarge.Error()}
 	if diff := gocmp.Diff(map[string][]string{"big.go": tooMuch, "Big.java": tooMuch, "big.php": tooMuch, "big.c": tooMuch}, fileErrors(t, storeDir)); diff != "" {
 		t.Errorf("errors (-want +got):\n%s", diff)
 	}

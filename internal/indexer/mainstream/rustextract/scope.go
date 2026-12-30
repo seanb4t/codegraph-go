@@ -7,7 +7,7 @@ import (
 	tree_sitter "github.com/tree-sitter/go-tree-sitter"
 
 	"github.com/seanb4t/codegraph-go/internal/indexer/goextract"
-	"github.com/seanb4t/codegraph-go/internal/parser"
+	"github.com/seanb4t/codegraph-go/internal/indexer/nodeid"
 )
 
 // maxModuleDepth is the number of inline modules inside each other that
@@ -32,12 +32,6 @@ const (
 	// maxLeafReads is the number of times that the lookups of one file read
 	// a leaf of a use declaration.
 	maxLeafReads = 1 << 21
-	// maxPathText is the length of all paths of one file together. Each
-	// declaration of a module and each use of a name repeats a path, and
-	// one name can be as long as the file. A module whose declarations
-	// need more than what is left is skipped. A glob import can hold a path
-	// two times, so the paths stay below nodeid.MaxText.
-	maxPathText = 4 * parser.MaxSourceBytes
 )
 
 // scope is a module of the file under extraction: the file itself, or an
@@ -98,7 +92,7 @@ type scope struct {
 	// its highest value in the lookup that remember runs. leafReads and
 	// globReads the numbers of leaves and globs that the lookups read, and
 	// pathText the length of the paths of the declarations and of the
-	// lookups. cuts counts the lookups that ended early, at a lookup that
+	// lookups (takeText). cuts counts the lookups that ended early, at a lookup that
 	// had not ended or at maxImportHops (kept). Only the scope of the file
 	// counts them, for all its modules.
 	hops, deepest, leafReads, globReads, pathText, cuts int
@@ -220,11 +214,11 @@ func newScopes(key, relPath string, root *tree_sitter.Node, src []byte) []*scope
 			}
 			text := name.Utf8Text(src)
 			body, module := decl.ChildByFieldName("body"), modulePath(text)
-			if decl.Kind() != "mod_item" || body == nil || depth == maxModuleDepth ||
-				!s.fits((len(s.path)+len("::")+len(module))*declarationsIn(body)) {
+			if decl.Kind() != "mod_item" || body == nil || depth == maxModuleDepth {
 				s.declare(decl, text, src)
 				continue
 			}
+			s.takeText((len(s.path) + len("::") + len(module)) * declarationsIn(body))
 			child := &scope{
 				node: body, parent: s, path: joinRustPath(s.path, module),
 				key: s.key + "::" + module, crate: s.crate, base: s.base + "::" + module,
@@ -257,20 +251,20 @@ func declarationsIn(body *tree_sitter.Node) int {
 	return total
 }
 
-// fits reports whether the file of s has size bytes left for the text of
-// its paths (maxPathText), and takes them.
-func (s *scope) fits(size int) bool {
+// takeText counts size bytes for the paths of the file of s, and stops the
+// extraction when they are above nodeid.MaxSize (nodeid.CheckSize). Each
+// declaration of a module and each use of a name repeats a path, and one
+// name can be as long as the file. A lookup can make a path that no symbol
+// holds, so the paths have a count of their own.
+func (s *scope) takeText(size int) {
 	file := s.file()
-	if size > maxPathText-file.pathText {
-		return false
-	}
 	file.pathText += size
-	return true
+	nodeid.CheckSize(file.pathText)
 }
 
 // readUses reads the use declarations of s.
 func (s *scope) readUses(src []byte) {
-	leaves, complete := useLeaves(s.node, src, s.fits)
+	leaves, complete := useLeaves(s.node, src, s.takeText)
 	s.leaves, s.partial = leaves, !complete
 	s.imported, s.places = make(map[string][]int), make(map[leafKey]kept)
 	s.open, s.reading = make(map[nameKey]bool), make(map[leafKey]bool)
@@ -479,7 +473,7 @@ func namespaceOf(rest []string, ns namespace) namespace {
 }
 
 // pathTo returns the pathPlace of names below path, which can be "". A path
-// past one of the limits (maxPathNames, maxPathText) gives a blockedPlace.
+// of more than maxPathNames names gives a blockedPlace.
 func (s *scope) pathTo(path string, names []string) place {
 	if path == "" && len(names) == 1 {
 		return place{kind: pathPlace, path: names[0]}
@@ -489,13 +483,14 @@ func (s *scope) pathTo(path string, names []string) place {
 		count += strings.Count(path, "::") + 1
 		names = slices.Concat([]string{path}, names)
 	}
+	if count > maxPathNames {
+		return place{kind: blockedPlace}
+	}
 	size := 0
 	for _, name := range names {
 		size += len("::") + len(name)
 	}
-	if count > maxPathNames || !s.fits(size) {
-		return place{kind: blockedPlace}
-	}
+	s.takeText(size)
 	return place{kind: pathPlace, path: strings.Join(names, "::")}
 }
 
@@ -624,11 +619,7 @@ func (s *scope) throughGlobs(names []string, ns namespace, inUse bool, missing p
 	case p.kind == noPlace:
 		return missing
 	case p.kind == globPlace && p.path == "":
-		text, ok := s.textOf(missing)
-		if !ok {
-			return place{kind: blockedPlace}
-		}
-		p.path = text
+		p.path = s.textOf(missing)
 		if s.parent != nil && missing.unknown() {
 			p.path = "::" + p.path
 		}
@@ -648,7 +639,7 @@ func (s *scope) fromGlobs(name string, ns namespace) place {
 	own, modules, ok := s.readGlobs(name, ns, false)
 	ownText := ""
 	if ok && len(own) == 1 && len(modules) > 0 {
-		ownText, ok = s.textOf(own[0])
+		ownText = s.textOf(own[0])
 	}
 	var p place
 	switch {
@@ -724,9 +715,7 @@ func (s *scope) readGlobs(name string, ns namespace, ownOnly bool) (own []place,
 				if ownOnly {
 					continue
 				}
-				if !s.fits(len(g.path) + len("::") + len(name)) {
-					return own, modules, false
-				}
+				s.takeText(len(g.path) + len("::") + len(name))
 				if !seenPaths[g.path] {
 					seenPaths[g.path] = true
 					modules = append(modules, g.path)
@@ -795,18 +784,15 @@ func (p place) text() string {
 	return ""
 }
 
-// textOf returns the text of p and takes its size from what the file of s
-// has left (maxPathText). It reports false when the text does not fit.
-// Only textOf calls place.text, because a text repeats the path of a module.
-func (s *scope) textOf(p place) (string, bool) {
+// textOf returns the text of p and counts it (takeText). Only textOf calls
+// place.text, because a text repeats the path of a module.
+func (s *scope) textOf(p place) string {
 	size := len(p.path)
 	if p.kind == itemPlace {
 		size += len(p.scope.path)
 	}
-	if !s.fits(size) {
-		return "", false
-	}
-	return p.text(), true
+	s.takeText(size)
+	return p.text()
 }
 
 // noCrate returns p for a name that can name no crate, because it is a
@@ -825,13 +811,11 @@ func (ex *extractor) noCrate(p place) place {
 	return p
 }
 
-// text returns p as pass 2 reads it, and "" when the file has no room left
-// for it (maxPathText). A globPlace gets an entry in GlobNames, and its
-// text is the alias of the entry.
+// text returns p as pass 2 reads it. A globPlace gets an entry in GlobNames,
+// and its text is the alias of the entry.
 func (ex *extractor) text(p place) string {
 	if p.kind != globPlace {
-		text, _ := ex.scope.textOf(p)
-		return text
+		return ex.scope.textOf(p)
 	}
 	use := globUse{names: p.glob, missing: p.path}
 	alias, ok := ex.globAliases[use]

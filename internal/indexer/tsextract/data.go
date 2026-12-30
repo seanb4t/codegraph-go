@@ -205,7 +205,7 @@ func (ex *extractor) emitField(typeID, typeName string, fields *goextract.TypeEn
 func (ex *extractor) captureInitializer(fromID string, value *tree_sitter.Node, whole bool) {
 	before := len(ex.result.Unresolved)
 	ex.captureExprRead(fromID, value)
-	goextract.BindInitializer(ex.result, ex.fileID, fromID, before, whole, ex.valueRef(value) != nil, mayHoldFunction(value))
+	goextract.BindInitializer(ex.result, ex.alloc, ex.fileID, fromID, before, whole, ex.valueRef(value) != nil, mayHoldFunction(value))
 	walkDescendants(value, func(n *tree_sitter.Node) bool {
 		switch n.Kind() {
 		case "arrow_function", "function_expression", "generator_function", "class":

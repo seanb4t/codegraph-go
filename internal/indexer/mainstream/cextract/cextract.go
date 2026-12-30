@@ -638,7 +638,7 @@ func (ex *extractor) recordCall(fromID string, call *tree_sitter.Node) {
 		args := ex.callArgs(ex.env, call.ChildByFieldName("arguments"))
 		ex.result.AddRef(ex.alloc, goextract.UnresolvedRef{
 			FromID: fromID, Name: fn.Utf8Text(ex.src), Kind: goextract.RefKindCalls, Line: line, Col: col, EndLine: goextract.EndLine(call), EndCol: goextract.EndCol(call),
-			ArgCount: args.Count(), HasSpread: args.Spread, ArgTypes: args.Types,
+			ArgCount: args.Count(), HasSpread: args.Spread, ArgTypes: args.Types(),
 		})
 	case "field_expression":
 		field := fn.ChildByFieldName("field")
@@ -650,7 +650,7 @@ func (ex *extractor) recordCall(fromID string, call *tree_sitter.Node) {
 		args := ex.callArgs(ex.env, call.ChildByFieldName("arguments"))
 		ex.result.AddRef(ex.alloc, goextract.UnresolvedRef{
 			FromID: fromID, Name: field.Utf8Text(ex.src), PkgAlias: pkgAlias, Kind: goextract.RefKindCalls, Line: line, Col: col, EndLine: goextract.EndLine(call), EndCol: goextract.EndCol(call),
-			ReceiverType: receiverType, ArgCount: args.Count(), HasSpread: args.Spread, ArgTypes: args.Types,
+			ReceiverType: receiverType, ArgCount: args.Count(), HasSpread: args.Spread, ArgTypes: args.Types(),
 		})
 	case "qualified_identifier":
 		nameNode := fn.ChildByFieldName("name")
@@ -673,7 +673,7 @@ func (ex *extractor) recordCall(fromID string, call *tree_sitter.Node) {
 		args := ex.callArgs(ex.env, call.ChildByFieldName("arguments"))
 		ex.result.AddRef(ex.alloc, goextract.UnresolvedRef{
 			FromID: fromID, Name: name, Kind: goextract.RefKindCalls, Line: line, Col: col, EndLine: goextract.EndLine(call), EndCol: goextract.EndCol(call),
-			ReceiverType: receiverType, ArgCount: args.Count(), HasSpread: args.Spread, ArgTypes: args.Types,
+			ReceiverType: receiverType, ArgCount: args.Count(), HasSpread: args.Spread, ArgTypes: args.Types(),
 		})
 	}
 }

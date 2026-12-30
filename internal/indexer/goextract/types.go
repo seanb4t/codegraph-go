@@ -359,15 +359,14 @@ func UnknownWrite(fileID, id string) IntraEdge {
 // symbol to the name's ref, which the capture appended last. A part of a
 // value, or a value with no name that can be a function, is a write of
 // an unknown value.
-func BindInitializer(r *FileResult, fileID, id string, before int, whole, named, mayHoldFunction bool) {
+func BindInitializer(r *FileResult, a *nodeid.Allocator, fileID, id string, before int, whole, named, mayHoldFunction bool) {
 	switch {
-	case !whole:
-		r.IntraEdges = append(r.IntraEdges, UnknownWrite(fileID, id))
-	case named:
+	case whole && named:
 		if len(r.Unresolved) > before {
 			r.Unresolved[len(r.Unresolved)-1].Binding = true
 		}
-	case mayHoldFunction:
+	case !whole || mayHoldFunction:
+		a.AddRecord(0)
 		r.IntraEdges = append(r.IntraEdges, UnknownWrite(fileID, id))
 	}
 }
@@ -395,26 +394,31 @@ const DeferredTypePrefix = "@call "
 var ErrInternal = errors.New("goextract: internal error")
 
 // CallArgs is the argument data of one call site, as the extractors
-// build it for an UnresolvedRef: Types and Labels have one entry per
+// build it for an UnresolvedRef. The types and Labels have one entry per
 // argument.
 type CallArgs struct {
 	Spread bool
-	Types  []string
 	Labels []string
+	types  []string
 }
 
-// AddType adds the type of the next argument. It counts as text of the file
-// (nodeid.Allocator.AddText) here and not in AddRef, because one call can
+// Types returns the type of each argument, "" for an unknown one.
+func (c CallArgs) Types() []string {
+	return c.types
+}
+
+// AddType adds the type of the next argument. It counts for the file
+// (nodeid.Allocator.AddSize) here and not in AddRef, because one call can
 // have many arguments, and the type of an expression such as x[0] can be a
 // new string for each of them.
 func (c *CallArgs) AddType(a *nodeid.Allocator, typ string) {
-	a.AddText(len(typ))
-	c.Types = append(c.Types, typ)
+	a.AddSize(len(typ))
+	c.types = append(c.types, typ)
 }
 
 // Count is the number of arguments.
 func (c CallArgs) Count() int32 {
-	return int32(len(c.Types))
+	return int32(len(c.types))
 }
 
 // GlobName is a name that glob imports can give. Pass 2 takes the one
@@ -523,14 +527,18 @@ func NewFileResult(language, moduleKey, relPath string, src []byte) FileResult {
 	}
 }
 
-// AddRef appends ref to r.Unresolved. Its names and types count as text of
-// the file (nodeid.Allocator.AddText). CallArgs.AddType counted ArgTypes.
+// AddRef appends ref to r.Unresolved and counts it with its names and types
+// (nodeid.Allocator.AddRecord). CallArgs.AddType counted ArgTypes. A Value
+// that an extractor sets later counts in nodeid.Allocator.Finalize.
 func (r *FileResult) AddRef(a *nodeid.Allocator, ref UnresolvedRef) {
 	size := len(ref.Name) + len(ref.PkgAlias) + len(ref.ReceiverType) + len(ref.ReceiverPath)
 	for _, label := range ref.ArgLabels {
 		size += len(label)
 	}
-	a.AddText(size)
+	if v := ref.Value; v != nil {
+		size += len(v.Name) + len(v.PkgAlias) + len(v.ReceiverType)
+	}
+	a.AddRecord(size)
 	r.Unresolved = append(r.Unresolved, ref)
 }
 
