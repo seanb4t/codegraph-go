@@ -11,8 +11,8 @@ import (
 )
 
 const (
-	// depDecl declares the names of the package dep that a selector on the
-	// package reaches.
+	// depDecl declares the exported names of the package dep, the function
+	// that V holds and a method of T.
 	depDecl = `package dep
 
 type T string
@@ -31,8 +31,9 @@ var V = impl
 
 var D = 1
 `
-	// depMethods gives a method the name of each declaration of depDecl,
-	// and more to a type with the name of the package.
+	// depMethods gives a method the name of each exported declaration of
+	// depDecl. Only and Hidden are names that no other declaration has. The
+	// type dep has the name of the package, and Box has a field.
 	depMethods = `package dep
 
 type Bus struct{}
@@ -50,6 +51,7 @@ type Box struct{ Size int }
 type dep struct{}
 
 func (d dep) F(s string) string { return s }
+func (d dep) D(s string) string { return s }
 func (d dep) Hidden(s string) string { return s }
 `
 )
@@ -204,9 +206,21 @@ func TestGoPackageSelectorSyncEquivalence(t *testing.T) {
 			steps: []syncStep{edit("dep/type.go", "package dep\n\nfunc T(s string) string { return s }\n")},
 			check: edges(callEdges, "calls main.go:run -> dep/type.go:T"),
 		},
+		{
+			name: "A function that a literal holds appears beside the method",
+			files: map[string]string{
+				"dep/bus.go": methodFile,
+				"main.go":    "package m\n\nimport \"example.com/m/dep\"\n\ntype O struct{ H func(string) string }\n\nfunc run(s string) {\n\to := O{H: dep.T}\n\to.H(s)\n}\n",
+			},
+			steps: []syncStep{edit("dep/func.go", "package dep\n\nfunc T(s string) string { return s }\n")},
+			check: edges(callEdges, "calls main.go:run -> dep/func.go:T"),
+		},
 	}
 	for _, tc := range cases {
-		tc.files["go.mod"], tc.files["main.go"] = goMod, mainFile
+		tc.files["go.mod"] = goMod
+		if tc.files["main.go"] == "" {
+			tc.files["main.go"] = mainFile
+		}
 	}
 	runSyncCases(t, cases)
 }

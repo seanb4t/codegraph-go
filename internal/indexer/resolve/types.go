@@ -220,6 +220,11 @@ func Types(view symbols.View, modulePath string, r goextract.FileResult) TypeOut
 				continue
 			}
 			metadata := rs.dataRefMetadata(r, ref)
+			if v := ref.Value; r.Language == "go" && v != nil && v.PkgAlias != "" && metadata[goextract.MetaBinds] == goextract.BindsUnknown {
+				// The value of a field in a literal has no reference of
+				// its own that waits on the name.
+				wait(v.PkgAlias, v.Name)
+			}
 			out.edges = append(out.edges, &schema.Edge{
 				Source: ref.FromID, Target: targetID, Kind: goextract.RefKindReferences,
 				Line: ref.Line, Col: ref.Col, Provenance: "ast", Metadata: metadata,
