@@ -14,7 +14,7 @@ One source file can also use gigabytes of memory. A Go file with a type name of 
 ## What Changes
 
 - The parser refuses a file whose syntax tree is more than 10,000 levels deep. This is one check for all languages, before an extractor sees the tree.
-- An extraction stops when the names and types of one file reach more than 100 MiB of text. This is one check for all languages too.
+- An extraction stops when the names and types of one file reach more than 64 MiB of text. This is one check for all languages too.
 - A file over one of these limits is skipped whole. It keeps its file record with the reason, as a file with an extraction error does today. All other files are indexed.
 - A Ruby file that aborts the process today is indexed. The Ruby grammar moves to a commit that holds the fix of its maintainers, which no release has yet.
 - A Python file with more than 380 different indentation widths is skipped before the parse. The fix for the Python grammar is not merged yet. Python itself refuses more than 100 levels of indentation.
@@ -34,7 +34,7 @@ One source file can also use gigabytes of memory. A Go file with a type name of 
 | Limit | Value | Largest in 85,761 real files | Margin |
 |---|---|---|---|
 | Levels of the syntax tree | 10,000 | 968, `tables17.0.0.go` of `golang.org/x/text` | 10 times |
-| Text of names and types | 100 MiB | 12.1 MB, a build of sql.js | 8 times |
+| Text of names and types | 64 MiB | 12.1 MB, a build of sql.js | 5 times |
 | Indentation widths of a Python file | 380 | 105, `test_email.py` of Python | 3 times |
 
 The files are the locked corpora, pebble, ripgrep, a Go module cache and 40 npm packages. For the last row they are 39,916 Python files of the corpora and of installed Python versions. The test suites of compilers, which hold files made to be deep, were not measured.

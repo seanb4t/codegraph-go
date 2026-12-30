@@ -37,7 +37,7 @@ const (
 	// one name can be as long as the file. A module whose declarations
 	// need more than what is left is skipped. A glob import can hold a path
 	// two times, so the paths stay below nodeid.MaxText.
-	maxPathText = 8 * parser.MaxSourceBytes
+	maxPathText = 4 * parser.MaxSourceBytes
 )
 
 // scope is a module of the file under extraction: the file itself, or an

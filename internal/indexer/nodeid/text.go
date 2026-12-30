@@ -5,13 +5,14 @@ import "errors"
 // MaxText is the largest number of bytes that the names and types of one
 // file can have. Each reference holds its own copy of a type name in the
 // later passes, and the qualified name of a member holds the name of its
-// owner. So a small file can give gigabytes of text. The largest real file
-// among 85,000 gave 12 MB.
-const MaxText = 100 << 20
+// owner. So a small file can give gigabytes of text. A run uses up to 11
+// times the text of its largest file, and the largest real file among 85,000
+// gave 12 MB.
+const MaxText = 64 << 20
 
 // ErrTooMuchText is the error of a file whose extraction stopped because of
 // MaxText. Its text is the reason that a user reads.
-var ErrTooMuchText = errors.New("its names and types add up to more than 100 MiB")
+var ErrTooMuchText = errors.New("its names and types add up to more than 64 MiB")
 
 // tooMuchText is the panic that stops an extraction.
 type tooMuchText struct{}
