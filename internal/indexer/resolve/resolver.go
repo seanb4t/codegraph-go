@@ -592,6 +592,28 @@ func bareTargets(lang string, cands []symbols.Candidate) []symbols.Candidate {
 	})
 }
 
+// namesPackage reports whether the resolver reads the operand of the
+// selector ref in lang as a package only: in Go, the name of an import that
+// no local shadows. An import with no written name has the last element of
+// its path as its name. In each other language, the operand can be a type.
+// A field key in a literal is no selector: its receiver type is the type
+// of the literal, also when an import has the same name.
+func namesPackage(lang string, ref goextract.UnresolvedRef) bool {
+	return lang == "go" && !ref.Member && ref.PkgAlias != "" && ref.PkgAlias == ref.ReceiverType
+}
+
+// importedNames returns the candidates named name in module, for a
+// reference in lang through an import of module. In Go it leaves out the
+// methods: a selector on a package names a function, a type, a variable or
+// a constant. In each other language it returns every candidate.
+func (rs *resolver) importedNames(lang, module, name string) []symbols.Candidate {
+	cands := rs.view.CandidatesIn(module, name)
+	if lang != "go" {
+		return cands
+	}
+	return bareTargets(lang, cands)
+}
+
 // resolveRef resolves a reference that is not a call: an embeds,
 // returns, type_of, instantiates, contains or references ref. A bare
 // name resolves in the file's lexical scope first (D15), then in the
@@ -625,7 +647,7 @@ func (rs *resolver) resolveName(r goextract.FileResult, ref goextract.Unresolved
 		if own, ok := strings.CutPrefix(mod, goextract.OwnModule); ok && aliasIsPath(r.Language) {
 			cands = rs.inModule(r, own, ref.Name, want)
 		} else {
-			cands = rs.view.CandidatesIn(mod, ref.Name)
+			cands = rs.importedNames(r.Language, mod, ref.Name)
 		}
 	}
 	var kept []symbols.Candidate
@@ -650,14 +672,15 @@ func (rs *resolver) resolveName(r goextract.FileResult, ref goextract.Unresolved
 // known type, as `p.X`, names a member of that type: a field, or a method
 // used as a value. It never falls back to a module-level name, so `p.X`
 // cannot reach an unrelated declaration named X. A receiver that is both
-// an alias and a type name, as `Point.X` or `pkg.X`, names a member of
+// an alias and a type name, as `Point.X` or `ns.X`, names a member of
 // the type when one exists, and a module-level name of the module the
-// alias imports otherwise. A bare name with an implicit receiver names a
+// alias imports otherwise. In Go, a selector on a package names a
+// module-level name only (namesPackage). A bare name with an implicit receiver names a
 // member of the enclosing type when one exists, and resolves as a bare
 // name otherwise. Every other ref resolves as resolveRef does.
 func (rs *resolver) resolveDataRef(r goextract.FileResult, ref goextract.UnresolvedRef) (string, bool) {
 	recv := ref.ReceiverType
-	if recv == "" {
+	if recv == "" || namesPackage(r.Language, ref) {
 		return rs.resolveRef(r, ref, false)
 	}
 	moduleAlias := ref.PkgAlias != "" && ref.PkgAlias == recv
@@ -1053,12 +1076,13 @@ func (rs *resolver) callTarget(r goextract.FileResult, ref goextract.UnresolvedR
 	switch {
 	case ref.PkgAlias != "" && aliasIsPath(r.Language):
 		return rs.throughPath(r, ref, argTypes)
-	case recv != "":
+	case recv != "" && !namesPackage(r.Language, ref):
 		owner, module, ok := rs.findType(r, ref.PkgAlias, recv, recvWrittenIn, ref.Line, ref.Col)
 		if ok {
 			cands := rs.membersOf(r.Language, owner.ID, ref.Name)
 			if len(cands) == 0 && ref.PkgAlias != "" && ref.PkgAlias == recv {
-				// The alias named a module after all: `util.Parse()`.
+				// The alias named a module after all, as `util.parse()`
+				// in a language other than Go.
 				if mod, ok := r.Imports[ref.PkgAlias]; ok {
 					cands = rs.view.CandidatesIn(mod, ref.Name)
 					module = mod
@@ -1088,7 +1112,7 @@ func (rs *resolver) callTarget(r goextract.FileResult, ref goextract.UnresolvedR
 			// A synthetic alias: a receiver whose type is unknown.
 			return callOutcome{}
 		}
-		return rs.choose(r, ref, rs.view.CandidatesIn(mod, ref.Name), argTypes, mod)
+		return rs.choose(r, ref, rs.importedNames(r.Language, mod, ref.Name), argTypes, mod)
 	default:
 		// A bare name: the innermost same-file declaration in scope, the
 		// enclosing type's member, the file's module-level declaration,
