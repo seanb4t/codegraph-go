@@ -3,18 +3,23 @@ package nodeid
 import "fmt"
 
 // MaxSize is the largest size, in bytes, of what the extraction of one file
-// can give: its names, types and paths, and RecordSize for each declaration
-// and each reference. The source has at most 4 MiB, but one long name can
-// come back in each reference, and each function around a call can give a
-// reference of its own. So a small file can give gigabytes. One file just
-// below the limit used at most 1.1 GB in a run. The largest real file among
-// 740,000 gave 26 MiB.
+// can give: its names, types and paths, RecordSize for each declaration and
+// each reference, and ArgumentSize for each argument of a call. The source
+// has at most 4 MiB, but one long name can come back in each reference, and
+// each function around a call can give a reference of its own. So a small
+// file can give gigabytes. One file just below the limit used at most 1.1 GB
+// in a run. The largest real file among 740,000 gave 28 MiB.
 const MaxSize = 64 << 20
 
 // RecordSize is what a declaration or a reference counts besides its text.
 // With it, a file with many short references and a file with a few long
 // names use about the same memory at the limit.
 const RecordSize = 96
+
+// ArgumentSize is what an argument of a call counts besides its type. Each
+// function around a call repeats the arguments, and one without a type has
+// no text.
+const ArgumentSize = 16
 
 // ErrTooLarge is the error of a file whose extraction stopped because of
 // MaxSize. Its text is the reason that a user reads.
@@ -58,6 +63,12 @@ func (a *Allocator) AddSize(size int) {
 
 // AddRecord counts a declaration or a reference with size bytes of text.
 func (a *Allocator) AddRecord(size int) {
-	a.records++
+	a.fixed += RecordSize
 	a.AddSize(RecordSize + size)
+}
+
+// AddArgument counts an argument with size bytes of text.
+func (a *Allocator) AddArgument(size int) {
+	a.fixed += ArgumentSize
+	a.AddSize(ArgumentSize + size)
 }

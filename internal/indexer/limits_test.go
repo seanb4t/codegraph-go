@@ -328,6 +328,7 @@ func recordShapes(depth, width int) map[string]map[string]string {
 			return strings.Repeat(" ", 2*i) + "class C:\n" + strings.Repeat(" ", 2*i+1) + "def f():\n"
 		}) + strings.Repeat(" ", 2*depth) + calls + "\n"},
 		"ruby":       {"nested classes": strings.Repeat("class C;def f;", depth) + calls + strings.Repeat("end;end;", depth) + "\n"},
+		"rust":       {"globs and calls": numbered(10*depth, "use m%d::*;", "") + "\nfn f() {" + numbered(width/4, "a%d();", "") + "}\n"},
 		"typescript": {"a pattern and arguments": "const [" + numbered(depth, "a%d", ",") + "] = f(" + strings.Repeat("x,", width) + "x);\n"},
 	}
 }
@@ -343,7 +344,8 @@ func numberedLines(n int, line func(i int) string) string {
 // TestReferencesCount covers the requirement "Each declaration and each
 // reference counts for the size of a file". The references of a small file
 // can grow with a product, so each one counts, however short its name is.
-// Each source has 900,000 of them or more with no limit.
+// Each source has 900,000 of them or more with no limit. The calls of the
+// Rust file have a path for each glob import instead.
 func TestReferencesCount(t *testing.T) {
 	// The references up to the limit are large. This keeps the test below
 	// 500 MB.

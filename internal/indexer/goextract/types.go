@@ -408,11 +408,11 @@ func (c CallArgs) Types() []string {
 }
 
 // AddType adds the type of the next argument. It counts for the file
-// (nodeid.Allocator.AddSize) here and not in AddRef, because one call can
+// (nodeid.Allocator.AddArgument) here and not in AddRef, because one call can
 // have many arguments, and the type of an expression such as x[0] can be a
 // new string for each of them.
 func (c *CallArgs) AddType(a *nodeid.Allocator, typ string) {
-	a.AddSize(len(typ))
+	a.AddArgument(len(typ))
 	c.types = append(c.types, typ)
 }
 

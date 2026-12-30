@@ -29,6 +29,9 @@ const (
 	// maxGlobReads is the number of times that the lookups of one file read
 	// a glob import.
 	maxGlobReads = 1 << 23
+	// globPathSize is what a path that a glob import can give counts besides
+	// its text. Each name of the file can have a path for each glob.
+	globPathSize = 32
 	// maxLeafReads is the number of times that the lookups of one file read
 	// a leaf of a use declaration.
 	maxLeafReads = 1 << 21
@@ -715,7 +718,7 @@ func (s *scope) readGlobs(name string, ns namespace, ownOnly bool) (own []place,
 				if ownOnly {
 					continue
 				}
-				s.takeText(len(g.path) + len("::") + len(name))
+				s.takeText(globPathSize + len(g.path) + len("::") + len(name))
 				if !seenPaths[g.path] {
 					seenPaths[g.path] = true
 					modules = append(modules, g.path)

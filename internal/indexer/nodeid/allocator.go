@@ -108,9 +108,9 @@ type Allocator struct {
 	filePath string
 	decls    []declaration
 	seen     map[string]bool
-	// size is the sum that AddSize counts, and records the number of calls
-	// of AddRecord.
-	size, records int
+	// size is the sum that AddSize counts, and fixed the part of it that is
+	// no text (AddRecord, AddArgument).
+	size, fixed int
 }
 
 type declaration struct {
@@ -148,7 +148,7 @@ func (a *Allocator) Declare(kind, qualifiedName, signatureKey string, startByte 
 // returns an error if a provisional id is left anywhere, for example in a
 // field that RewriteIDs does not know, so that a provisional id never
 // reaches the store. The scan also adds up the strings, and stops the
-// extraction when they and the records are above MaxSize (Bounded). So the
+// extraction when they and the fixed sizes are above MaxSize (Bounded). So the
 // limit holds for a field that no call of AddSize counts. A string counts as
 // often as result holds it. An id does not count, because RecordSize covers
 // it.
@@ -192,7 +192,7 @@ func (a *Allocator) Finalize(result IDFields) error {
 		return id
 	})
 
-	text := a.records * RecordSize
+	text := a.fixed
 	if path, ok := findString(reflect.ValueOf(result), func(s string) bool {
 		text += len(s)
 		return a.seen[s]

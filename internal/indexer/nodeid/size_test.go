@@ -31,7 +31,7 @@ func TestCountStopsAtTheLimit(t *testing.T) {
 		"values": {nodeid.RecordSize, func(a *nodeid.Allocator, _ int, text string) {
 			r.AddRef(a, goextract.UnresolvedRef{Value: &goextract.ValueRef{ReceiverType: text}})
 		}},
-		"arguments": {0, func(a *nodeid.Allocator, _ int, text string) {
+		"arguments": {nodeid.ArgumentSize, func(a *nodeid.Allocator, _ int, text string) {
 			new(goextract.CallArgs).AddType(a, text)
 		}},
 		"variables": {0, func(a *nodeid.Allocator, i int, text string) {
@@ -101,8 +101,8 @@ func TestSignatureKeyStopsAboveTheLimit(t *testing.T) {
 	}
 }
 
-// TestShortRecordsCount: a reference and an unknown write count with no
-// text, in the extraction and in Finalize.
+// TestShortRecordsCount: a reference, an unknown write and an argument count
+// with no text, in the extraction and in Finalize.
 func TestShortRecordsCount(t *testing.T) {
 	const most = nodeid.MaxSize / nodeid.RecordSize
 	for name, add := range map[string]func(r *goextract.FileResult, a *nodeid.Allocator){
@@ -127,15 +127,16 @@ func TestShortRecordsCount(t *testing.T) {
 		})
 	}
 	const records = most / 2
-	const room = nodeid.MaxSize - records*nodeid.RecordSize
+	const room = nodeid.MaxSize - records*nodeid.RecordSize - nodeid.ArgumentSize
 	for size, want := range map[int]error{room: nil, room + 1: nodeid.ErrTooLarge} {
 		a := nodeid.NewAllocator(testFile)
+		new(goextract.CallArgs).AddType(a, "")
 		for range records {
 			a.AddRecord(0)
 		}
 		r := &goextract.FileResult{Language: strings.Repeat("n", size)}
 		if err := nodeid.Bounded(func() error { return a.Finalize(r) }); !errors.Is(err, want) {
-			t.Errorf("%d records and %d bytes of text give the error %v, want %v", records, size, err, want)
+			t.Errorf("%d records, an argument and %d bytes of text give the error %v, want %v", records, size, err, want)
 		}
 	}
 }
