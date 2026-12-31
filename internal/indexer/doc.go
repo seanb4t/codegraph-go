@@ -43,7 +43,9 @@
 // reads the previous graph until the exchange.
 //
 // Sync resolves the files that it reparses in one step, through
-// resolve.Link, which loops over the same per-file assembly.
+// resolve.Link, which loops over the same per-file assembly. It repeats
+// that step for a larger set of files when the resolved graph changes a
+// binding that files outside the set read.
 //
 // This package is the only layer that imports internal/graphstore and the
 // only one that starts goroutines.
