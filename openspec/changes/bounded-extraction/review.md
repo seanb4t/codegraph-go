@@ -1,9 +1,9 @@
 ---
-verdict: changes-requested
+verdict: approve
 phase: implementation
-reviewed_at: 2026-12-31T00:22:32+00:00
-head: 891b3b55c021f2e01419855f2974835a5b32f530
-round: 4
+reviewed_at: 2026-12-31T02:07:49+00:00
+head: 5b796ed54a31479e0744d721c40f1190a98078de
+round: 5
 next_id: 27
 lenses:
   spec-lint: not-applicable
@@ -19,11 +19,6 @@ lenses:
 
 | id | lens | severity | scope | claim | evidence | action | mark | judge | consequence |
 |---|---|---|---|---|---|---|---|---|---|
-| R-22 | verify | blocker | in-change | the requirement 'Each declaration and each reference counts for the size of a file' is PARTIAL: The three scenarios hold and have tests, and the example of R-18 is now refused. The code still breaks two parts of the sentence. (1) `each path that a glob import can give for a name SHALL count 32 bytes and its length`: the path from a module of the same file counts no 32 bytes (ver-1). A Rust file of 2 MB with 444 modules that each hold `use super::aa::*; use z::*;` and call the 900 functions of `aa` has a size of about 74 MB, and the code counts about 63 MB and indexes it. (2) `the length of each name, type and path that they hold, counted as often as it is held`: two partial sums meet the limit, and not their union (ver-2). The code of ver-1 is wrong. For ver-2, either the code or the requirement must change, because D2 states the two sums. | review > requirement — "Each declaration and each reference counts for the size of a file" | change the code or the test so that the requirement is met, or change the delta spec | regression |  | unmet-requirement |
-| R-23 | verify | blocker | in-change | the requirement 'Status lists the skipped source files on request' is PARTIAL: Each scenario holds and has a test, and a moved repository no longer shows its old path. The code still breaks this part of the sentence: "SHALL give the text of the error, with no path outside the repository". Input: a repository at /app with the dangling link app/foo.py. The record holds `reading ./app/foo.py: no such file or directory`, and the replacement of the root /app inside that path makes the row say `reading ../foo.py: no such file or directory`. See ver-1. | review > requirement — "Status lists the skipped source files on request" | change the code or the test so that the requirement is met, or change the delta spec | regression |  | unmet-requirement |
-| R-24 | verify | blocker | in-change | A path that a glob import of a module of the same file gives for a name does not count its 32 bytes. readGlobs adds globPathSize only for a module of another file, and fromGlobs appends the own path with its text alone. Example of about 2 MB: `mod aa` with 900 public functions of two letters, and 444 modules that each hold `use super::aa::*; use z::*;` and call the 900 names. By a count from the code, each of the 400,000 calls adds about 152 bytes (111 for the reference, 37 for `z::a0`, 4 for the own path), together 61 MB, and Finalize reaches about 63 MB. The limit is 67.1 MB, so the file is indexed. With 32 bytes for each own path the size is about 74 MB, and the file must be skipped. | internal/indexer/mainstream/rustextract/scope.go:654 — "p.glob.paths = append(p.glob.paths, goextract.GlobPath{Path: p.path})" | Call s.takeText(globPathSize) in fromGlobs where it appends the own path, and add a case with an own glob beside a foreign one to the Rust size tests. |  | severity? should-fix 0.70 | unmet-requirement |
-| R-25 | verify | blocker | deviates-design | The code compares two partial sums with the limit and never the whole size. The sum of AddSize holds the long variable types and the Rust glob paths with their 32 bytes, but only one of the names that a declaration holds. The sum of Finalize holds each string of the result, but starts at `fixed`, which has neither the variable types nor the 32 bytes. Example: a Rust file with 1,000 imports `use m<i>::*;`, one call of each of 1,480 names, and three functions whose names have 1,000,000 characters (3.1 MB). By a count from the code, the first sum is about 65.7 MB and the second about 22 MB, both below 67.1 MB. Each function node holds its name two times (Name, QualifiedName), so the size of the requirement is about 68.7 MB. The file is indexed and not skipped. The glob paths of R-18 are now in the first sum, and this gap is what remains between the two sums. | internal/indexer/nodeid/allocator.go:195 — "text := a.fixed"; scope basis: design.md > D2: One count for the size of what a file gives — "It counts them in a second sum, with the same limit, which starts at the records of the first." | Let the sum of Finalize start with everything that the result does not hold: add the long variable types and globPathSize to `fixed` too. Or, if two sums are what the operator wants, say in the requirement that each of the two sums has the limit, and which parts belong to it. |  | scope? in-change 0.82 | unmet-requirement |
-| R-26 | verify | blocker | in-change | The row of an unreadable file can name a wrong path outside the repository. The record now holds a path from the root of the repository, but coverageExtractionDetail still replaces each occurrence of the absolute root, also in the middle of that path. For a repository at /app with the dangling link app/foo.py, the record holds `reading ./app/foo.py: no such file or directory`, and status --skipped prints `reading ../foo.py: no such file or directory` in the text and in the JSON detail. With pkg/app/foo.py it prints `./pkg./foo.py`. It needs a root whose path occurs again inside the repository, such as /app or /src in a container. | internal/query/coverage.go:354 — "detail = strings.ReplaceAll(detail, repoRoot, ".")" | In coverageExtractionDetail, replace the root only where it starts a path (at the start of the text or after a space, and before a slash or the end), or drop the replacement because no record of this revision holds an absolute path. Add a case to TestSkippedSources with the root /app and the error `reading ./app/foo.py: no such file or directory`, which expects the text unchanged. |  | severity? should-fix 0.68 | wrong-behaviour |
 
 ## Repeats
 
@@ -41,10 +36,11 @@ None.
 | 2 | plan | check | 9879beefcfbf760c81be775193b16d2ef5b83fd9 | 477e58d2f60456edc9a29a4fdba74988310f819e21da8fec55fe6cb64f053145 | c7aeeb9f327c | approve | 0 | 0 | 0 | 0 |  |
 | 3 | implementation | pass | b54cb7683894481955899b22b2c2c7700a77ef39 | bb32db03fe6b19b5c3b824dbb18412f1ab0905658b75246dac7def1c04462f27 | 42fe7f48ae52 | changes-requested | 6 | 0 | 0 | 17 |  |
 | 4 | implementation | retry | 891b3b55c021f2e01419855f2974835a5b32f530 | 0d8b2f7824ea89e511d6e1eb2f8aed62581b7ba7d937cb670d2cc4481725cdca | 42fe7f48ae52 | changes-requested | 3 | 0 | 2 | 4 |  |
+| 5 | implementation | retry | 5b796ed54a31479e0744d721c40f1190a98078de | a7028cc58795992f02abe9f8bc0b2ba289be08aaeef084284532d40f578bfe8a | 42fe7f48ae52 | approve | 0 | 0 | 0 | 5 |  |
 
 ## Judge
 
-judge: 6 questions, 0.000 USD
+judge: 0 questions, 0.000 USD
 
 ## Requirements
 
@@ -54,12 +50,12 @@ judge: 6 questions, 0.000 USD
 | Affected says when the index skipped test files | MET | internal/query/skipped.go:153 — "if s.TestFiles > 0 {"; internal/query/skipped.go:77 — "isTestPath(f.GetPath()))"; internal/query/skipped.go:97 — "x.GetReason() != schema.ExclusionReason_EXCLUSION_REASON_IGNORED_NAME && isTestPath(x.GetPath()))"; internal/cli/affected_skipped_test.go:70 — "the index skipped 1 test file, so a test can be missing; see codegraph status --skipped"; internal/cli/affected_skipped_test.go:138 — "if got := run(tc.args...); got != tc.want {"; internal/cli/build_constraint_test.go:99 — "TestLogin (function) test/a_test.go:5 [integration]" |  | 3 |
 | A file that is nested too deeply does not stop a run | MET | internal/parser/cgo/parser_cgo.go:188 — "if deeperThan(result.RootNode(), parser.MaxTreeDepth) {"; internal/indexer/mainstream/rustextract/rustextract.go:90 — "result.Err = ex.err"; internal/indexer/limits_test.go:116 — "if diff := gocmp.Diff(map[string][]string{"deep.js": tooDeep}, fileErrors(t, storeDir)); diff != "" {"; internal/indexer/limits_test.go:142 — "if diff := gocmp.Diff(wantErrors, fileErrors(t, storeDir)); diff != "" {"; internal/indexer/limits_test.go:164 — "if diff := gocmp.Diff(map[string][]string{"deep.rs": tooDeep}, fileErrors(t, storeDir)); diff != "" {"; internal/indexer/limits_test.go:184 — "if diff := gocmp.Diff([]string{"After", "T"}, got); diff != "" {"; internal/cli/status_skipped_test.go:303 — "gen/deep.go  extraction failed, nested more than 10,000 levels deep" |  | 3 |
 | The size of what one file gives is bounded | MET | internal/indexer/extract/languages.go:154 — "r = goextract.NewFileResult(spec.ID, moduleKey, relPath, src)"; internal/indexer/nodeid/size.go:61 — "CheckSize(a.size)"; internal/indexer/limits_test.go:387 — "tooMuch := []string{"its symbols and references add up to more than 64 MiB"}"; internal/indexer/limits_test.go:303 — "if allocated > maxAllocated {"; internal/indexer/limits_test.go:417 — "if len(got.Nodes) != fields+2 {" |  | 4 |
-| Each declaration and each reference counts for the size of a file | PARTIAL | internal/indexer/mainstream/rustextract/scope.go:263 — "func (s *scope) takeText(size int) { s.file().alloc.AddSize(size) }"; internal/indexer/mainstream/rustextract/scope.go:654 — "p.glob.paths = append(p.glob.paths, goextract.GlobPath{Path: p.path})"; internal/indexer/nodeid/allocator.go:195 — "text := a.fixed"; internal/indexer/limits_test.go:363 — "if err != nil \|\| !errors.Is(got.Err, nodeid.ErrTooLarge) {"; internal/indexer/mainstream/rustextract/scope_test.go:285 — "{paths + references, nodeid.ErrTooLarge}," | The three scenarios hold and have tests, and the example of R-18 is now refused. The code still breaks two parts of the sentence. (1) `each path that a glob import can give for a name SHALL count 32 bytes and its length`: the path from a module of the same file counts no 32 bytes (ver-1). A Rust file of 2 MB with 444 modules that each hold `use super::aa::*; use z::*;` and call the 900 functions of `aa` has a size of about 74 MB, and the code counts about 63 MB and indexes it. (2) `the length of each name, type and path that they hold, counted as often as it is held`: two partial sums meet the limit, and not their union (ver-2). The code of ver-1 is wrong. For ver-2, either the code or the requirement must change, because D2 states the two sums. | 4 |
+| Each declaration and each reference counts for the size of a file | MET | internal/indexer/nodeid/allocator.go:133 — "a.AddRecord(len(qualifiedName) + len(signatureKey) + len(a.filePath))"; internal/indexer/nodeid/allocator.go:195 — "size := a.besides"; internal/indexer/nodeid/allocator.go:202 — "CheckSize(size - ids)"; internal/indexer/nodeid/size.go:70 — "a.besides += besides"; internal/indexer/goextract/types.go:541 — "a.AddRecord(size)"; internal/indexer/goextract/types.go:415 — "a.AddArgument(len(typ))"; internal/indexer/goextract/typeenv.go:84 — "if len(typ) > MaxRecordedTypeLen {"; internal/indexer/mainstream/rustextract/scope.go:718 — "s.takeText(globPathSize + len(g.path) + len("::") + len(name))"; internal/indexer/mainstream/rustextract/scope.go:735 — "s.takeText(globPathSize + p.size())"; internal/indexer/limits_test.go:363 — "if err != nil \|\| !errors.Is(got.Err, nodeid.ErrTooLarge) {"; internal/indexer/nodeid/size_test.go:138 — "if err := nodeid.Bounded(func() error { return a.Finalize(r) }); !errors.Is(err, want) {"; internal/indexer/nodeid/size_test.go:152 — "if err := nodeid.Bounded(func() error { return a.Finalize(r) }); !errors.Is(err, want) {"; internal/indexer/mainstream/rustextract/scope_test.go:333 — "if got := counted(t, tc.src, true) - counted(t, tc.src, false); got != tc.want {" |  | 5 |
 | The state of a grammar scanner does not end a run | MET | go.mod:37 — "github.com/tree-sitter/tree-sitter-ruby v0.23.2-0.20260310062741-ad907a69da0c"; internal/parser/cgo/indents.go:47 — "if len(widths)+joined > maxIndentWidths {"; internal/parser/cgo/parser_cgo.go:172 — "if err := p.check(source); err != nil {"; internal/indexer/limits_test.go:456 — "wantErrors: map[string][]string{"a.py": {"more than 380 indentation widths"}},"; internal/indexer/limits_test.go:474 — "if diff := gocmp.Diff(tc.want, declaredIn(t, storeDir)); diff != "" {" |  | 3 |
 | A sync treats a file over a limit as a full index does | MET | internal/indexer/extract/languages.go:154 — "r = goextract.NewFileResult(spec.ID, moduleKey, relPath, src)"; internal/indexer/sync.go:231 — "if hash == stored.GetContentHash() {"; internal/indexer/sync_cinclude_test.go:50 — "requireSyncEqualsRun(t, root, storeDir)"; internal/indexer/sync_limits_test.go:52 — "check: graphHolds([]string{}, "b.js"),"; internal/indexer/sync_limits_test.go:58 — "check: graphHolds(call, "a.js", "b.js"),"; internal/indexer/sync_limits_test.go:78 — "if stats.FilesReparsed != 0 {"; internal/cli/status_skipped_test.go:322 — "requireStatusForms(t, dir, nil," |  | 3 |
 | Status counts the skipped source files | MET | internal/query/skipped.go:75 — "if f := files.File(); extractionFailed(f) {"; internal/query/skipped.go:126 — "return fmt.Sprintf("%s source %s (%s); list: codegraph status --skipped","; internal/query/render_status.go:312 — "if skipped := r.Skipped.Summary(); skipped != "" {"; internal/cli/status_skipped_test.go:295 — "2 source files (extraction failed 1, size limit 1); list: codegraph status --skipped"; internal/cli/status_skipped_test.go:138 — "344 source files (build tag 343, size limit 1); list: codegraph status --skipped" |  | 3 |
 | Status in JSON carries the counts of the skipped source files | MET | internal/query/status.go:68 — "Skipped          *SkippedSources   `json:"skipped,omitempty"`"; internal/query/skipped.go:14 — "const reasonExtractionFailed = "extraction-failed""; internal/cli/status_skipped_test.go:324 — ""skipped":{"sourceFiles":1,"byReason":{"extraction-failed":1}}"; internal/cli/status_skipped_test.go:170 — ""skipped":{"sourceFiles":343,"byReason":{"build-tag":343}}" |  | 3 |
-| Status lists the skipped source files on request | PARTIAL | internal/query/skipped.go:168 — "return ReasonText(f.Reason) + ", " + f.Detail"; internal/query/coverage.go:354 — "detail = strings.ReplaceAll(detail, repoRoot, ".")"; internal/cli/status_skipped_test.go:303 — "gen/deep.go  extraction failed, nested more than 10,000 levels deep"; internal/indexer/coverage_fixture_test.go:114 — ""reading ./broken.py: no such file or directory"; got != want {" | Each scenario holds and has a test, and a moved repository no longer shows its old path. The code still breaks this part of the sentence: "SHALL give the text of the error, with no path outside the repository". Input: a repository at /app with the dangling link app/foo.py. The record holds `reading ./app/foo.py: no such file or directory`, and the replacement of the root /app inside that path makes the row say `reading ../foo.py: no such file or directory`. See ver-1. | 4 |
+| Status lists the skipped source files on request | MET | internal/indexer/extract.go:162 — "fmt.Errorf("reading ./%s: %w", f.RelPath, err)"; internal/query/coverage.go:355 — "detail = strings.ReplaceAll(" "+detail, " "+repoRoot+"/", " ./")[1:]"; internal/query/coverage.go:357 — "return truncateAtRuneBoundary(detail, coverageDetailMaxBytes)"; internal/query/skipped.go:103 — "slices.SortFunc(s.Files, func(a, b SkippedFile) int { return cmp.Compare(a.Path, b.Path) })"; internal/query/skipped.go:168 — "return ReasonText(f.Reason) + ", " + f.Detail"; internal/cli/present/status.go:211 — "pal.Path.Render(sanitizeControl(f.Path)), sanitizeControl(f.Text())"; internal/cli/status_skipped_test.go:303 — "  gen/deep.go  extraction failed, nested more than 10,000 levels deep\\n"; internal/cli/status_skipped_test.go:178 — "  test/a_test.go  build tag, not in a darwin/arm64 build\\n"; internal/indexer/coverage_fixture_test.go:114 — "r.Err.Error(), "reading ./broken.py: no such file or directory"; got != want"; internal/query/skipped_test.go:330 — ""reading ./app/foo.py: no":      "reading ./app/foo.py: no","; internal/query/skipped_test.go:208 — "Detail: strings.Repeat("e", 256), SizeBytes: 9}" |  | 5 |
 
 ## Coverage matrix
 
@@ -106,15 +102,15 @@ judge: 6 questions, 0.000 USD
 | One long text that many names share | [{"file":"internal/indexer/limits_test.go","test":"TestSizeLimitInAnIndex"}] | covered | pass | 4 |
 | Many short declarations | [{"file":"internal/indexer/limits_test.go","test":"TestSizeLimitInAnIndex"}] | covered | pass | 4 |
 | A large generated file | [{"file":"internal/indexer/limits_test.go","test":"TestSizeLimitInAnIndex"}] | covered | pass | 4 |
-| Calls in nested functions | [{"file":"internal/indexer/limits_test.go","test":"TestReferencesCount"}] | covered | pass | 4 |
-| Many names and many values | [{"file":"internal/indexer/limits_test.go","test":"TestReferencesCount"}] | covered | pass | 4 |
-| Many glob imports and many names | [{"file":"internal/indexer/limits_test.go","test":"TestReferencesCount"}] | covered | pass | 4 |
-| The list | [{"file":"internal/cli/status_skipped_test.go","test":"TestStatusSkippedForms"}] | covered | pass | 4 |
-| The list in JSON | [{"file":"internal/cli/status_skipped_test.go","test":"TestStatusSkippedForms"}] | covered | pass | 4 |
-| The order of the list | [{"file":"internal/cli/status_skipped_test.go","test":"TestStatusSkippedForms"},{"file":"internal/query/skipped_test.go","test":"TestSkippedSources"}] | covered | pass | 4 |
-| No skipped source file | [{"file":"internal/cli/status_skipped_test.go","test":"TestStatusSkippedForms"}] | covered | pass | 4 |
-| A path with a control character | [{"file":"internal/cli/status_skipped_test.go","test":"TestStatusSkippedForms"}] | covered | pass | 4 |
-| A failed extraction in the list | [{"file":"internal/cli/status_skipped_test.go","test":"TestStatusOfAFailedFile"}] | covered | pass | 4 |
+| Calls in nested functions | [{"file":"internal/indexer/limits_test.go","test":"TestReferencesCount"},{"file":"internal/indexer/limits_test.go","test":"TestSizeLimitInAnIndex"}] | covered | pass | 5 |
+| Many names and many values | [{"file":"internal/indexer/limits_test.go","test":"TestReferencesCount"},{"file":"internal/indexer/limits_test.go","test":"TestSizeLimitInAnIndex"}] | covered | pass | 5 |
+| Many glob imports and many names | [{"file":"internal/indexer/limits_test.go","test":"TestReferencesCount"},{"file":"internal/indexer/mainstream/rustextract/scope_test.go","test":"TestRustGlobPathsCount"},{"file":"internal/indexer/limits_test.go","test":"TestSizeLimitInAnIndex"}] | covered | pass | 5 |
+| The list | [{"file":"internal/cli/status_skipped_test.go","test":"TestStatusSkippedForms"}] | covered | pass | 5 |
+| The list in JSON | [{"file":"internal/cli/status_skipped_test.go","test":"TestStatusSkippedForms"}] | covered | pass | 5 |
+| The order of the list | [{"file":"internal/cli/status_skipped_test.go","test":"TestStatusSkippedForms"},{"file":"internal/query/skipped_test.go","test":"TestSkippedSources"}] | covered | pass | 5 |
+| No skipped source file | [{"file":"internal/cli/status_skipped_test.go","test":"TestStatusSkippedForms"}] | covered | pass | 5 |
+| A path with a control character | [{"file":"internal/cli/status_skipped_test.go","test":"TestStatusSkippedForms"}] | covered | pass | 5 |
+| A failed extraction in the list | [{"file":"internal/cli/status_skipped_test.go","test":"TestStatusOfAFailedFile"}] | covered | pass | 5 |
 
 ### Not run
 
@@ -122,40 +118,44 @@ None.
 
 ## Verification runs
 
-- exit 0: `mise exec -- task corpora:drift` (round 4)
-- exit 0: `mise exec -- task test` (round 4)
-- exit 0: `mise exec -- task lint` (round 4)
-- exit 0: `mise exec -- go test -count=1 -run TestParseRefusesADeepTree ./internal/parser/cgo/` (round 4)
-- exit 0: `mise exec -- go test -count=1 -run TestDeepFileIsSkipped ./internal/indexer/` (round 4)
-- exit 0: `mise exec -- go test -count=1 ./internal/indexer/goextract/ ./internal/indexer/tsextract/ ./internal/indexer/pyextract/ ./internal/indexer/javaextract/ ./internal/indexer/csharpextract/ ./internal/indexer/mainstream/...` (round 4)
-- exit 0: `mise exec -- go test -count=1 -run 'TestCountStopsAtTheLimit|TestFinalizeCountsSharedText' ./internal/indexer/nodeid/` (round 4)
-- exit 0: `mise exec -- go test -count=1 -run TestBoundedKeepsOtherPanics ./internal/indexer/nodeid/` (round 4)
-- exit 0: `mise exec -- go test -count=1 -run TestSizeLimit ./internal/indexer/` (round 4)
-- exit 0: `mise exec -- go test -count=1 -run 'TestReferencesCount|TestShortRecordsCount|TestRustPathText' ./internal/indexer/ ./internal/indexer/nodeid/ ./internal/indexer/mainstream/rustextract/` (round 4)
-- exit 0: `mise exec -- go test -count=1 -run TestScannerStateDoesNotEndARun ./internal/indexer/` (round 4)
-- exit 0: `mise exec -- go test -count=1 -run TestIndentWidths ./internal/parser/cgo/` (round 4)
-- exit 0: `mise exec -- go test -count=1 -run 'TestLimitSyncEquivalence|TestStatusAfterSyncOfAFailedFile' ./internal/indexer/ ./internal/cli/` (round 4)
-- exit 0: `mise exec -- go test -count=1 -run 'Skipped' ./internal/query/ ./internal/cli/... ./internal/mcp/` (round 4)
-- exit 0: `mise exec -- go test -count=1 -run TestAffectedNotesSkippedTests ./internal/cli/` (round 4)
-- exit 0: `mise exec -- go test -count=1 ./internal/mcp/` (round 4)
-- exit 0: `mise exec -- task docs:cli` (round 4)
-- exit 0: `mise exec -- task indexer:revision:drift` (round 4)
-- exit 0: `git status --short .changes/unreleased` (round 4)
-- exit 0: `mise exec -- go test -count=1 -v -run ^TestAffectedNotesSkippedTests$ ./internal/cli/` (round 4)
-- exit 0: `mise exec -- go test -count=1 -v -run ^TestBuildConstraintRows$ ./internal/cli/` (round 4)
-- exit 0: `mise exec -- go test -count=1 -v -run ^TestStatusAfterSyncOfAFailedFile$ ./internal/cli/` (round 4)
-- exit 0: `mise exec -- go test -count=1 -v -run ^TestStatusOfAFailedFile$ ./internal/cli/` (round 4)
-- exit 0: `mise exec -- go test -count=1 -v -run ^TestStatusSkippedForms$ ./internal/cli/` (round 4)
-- exit 0: `mise exec -- go test -count=1 -v -run ^TestDeepFileIsSkipped$ ./internal/indexer/` (round 4)
-- exit 0: `mise exec -- go test -count=1 -v -run ^TestReferencesCount$ ./internal/indexer/` (round 4)
-- exit 0: `mise exec -- go test -count=1 -v -run ^TestScannerStateDoesNotEndARun$ ./internal/indexer/` (round 4)
-- exit 0: `mise exec -- go test -count=1 -v -run ^TestSizeLimit$ ./internal/indexer/` (round 4)
-- exit 0: `mise exec -- go test -count=1 -v -run ^TestSizeLimitInAnIndex$ ./internal/indexer/` (round 4)
-- exit 0: `mise exec -- go test -count=1 -v -run ^TestLimitSyncEquivalence$ ./internal/indexer/` (round 4)
-- exit 0: `mise exec -- go test -count=1 -v -run ^TestStatusToolSkippedLine$ ./internal/mcp/` (round 4)
-- exit 0: `mise exec -- go test -count=1 -v -run ^TestParseRefusesADeepTree$ ./internal/parser/cgo/` (round 4)
-- exit 0: `mise exec -- go test -count=1 -v -run ^TestIndentWidths$ ./internal/parser/cgo/` (round 4)
-- exit 0: `mise exec -- go test -count=1 -v -run ^TestSkippedSources$ ./internal/query/` (round 4)
+- exit 0: `mise exec -- task corpora:drift` (round 5)
+- exit 0: `mise exec -- task test` (round 5)
+- exit 0: `mise exec -- task lint` (round 5)
+- exit 0: `mise exec -- go test -count=1 -run TestParseRefusesADeepTree ./internal/parser/cgo/` (round 5)
+- exit 0: `mise exec -- go test -count=1 -run TestDeepFileIsSkipped ./internal/indexer/` (round 5)
+- exit 0: `mise exec -- go test -count=1 ./internal/indexer/goextract/ ./internal/indexer/tsextract/ ./internal/indexer/pyextract/ ./internal/indexer/javaextract/ ./internal/indexer/csharpextract/ ./internal/indexer/mainstream/...` (round 5)
+- exit 0: `mise exec -- go test -count=1 -run 'TestCountStopsAtTheLimit|TestFinalizeCountsSharedText' ./internal/indexer/nodeid/` (round 5)
+- exit 0: `mise exec -- go test -count=1 -run TestBoundedKeepsOtherPanics ./internal/indexer/nodeid/` (round 5)
+- exit 0: `mise exec -- go test -count=1 -run TestSizeLimit ./internal/indexer/` (round 5)
+- exit 0: `mise exec -- go test -count=1 -run 'TestReferencesCount|TestShortRecordsCount|TestRustPathText' ./internal/indexer/ ./internal/indexer/nodeid/ ./internal/indexer/mainstream/rustextract/` (round 5)
+- exit 0: `mise exec -- go test -count=1 -run TestScannerStateDoesNotEndARun ./internal/indexer/` (round 5)
+- exit 0: `mise exec -- go test -count=1 -run TestIndentWidths ./internal/parser/cgo/` (round 5)
+- exit 0: `mise exec -- go test -count=1 -run 'TestLimitSyncEquivalence|TestStatusAfterSyncOfAFailedFile' ./internal/indexer/ ./internal/cli/` (round 5)
+- exit 0: `mise exec -- go test -count=1 -run 'Skipped' ./internal/query/ ./internal/cli/... ./internal/mcp/` (round 5)
+- exit 0: `mise exec -- go test -count=1 -run TestAffectedNotesSkippedTests ./internal/cli/` (round 5)
+- exit 0: `mise exec -- go test -count=1 ./internal/mcp/` (round 5)
+- exit 0: `mise exec -- task docs:cli` (round 5)
+- exit 0: `mise exec -- task indexer:revision:drift` (round 5)
+- exit 0: `git status --short .changes/unreleased` (round 5)
+- exit 0: `mise exec -- go test -count=1 -v -run ^TestAffectedNotesSkippedTests$ ./internal/cli/` (round 5)
+- exit 0: `mise exec -- go test -count=1 -v -run ^TestBuildConstraintRows$ ./internal/cli/` (round 5)
+- exit 0: `mise exec -- go test -count=1 -v -run ^TestStatusAfterSyncOfAFailedFile$ ./internal/cli/` (round 5)
+- exit 0: `mise exec -- go test -count=1 -v -run ^TestStatusOfAFailedFile$ ./internal/cli/` (round 5)
+- exit 0: `mise exec -- go test -count=1 -v -run ^TestStatusSkippedForms$ ./internal/cli/` (round 5)
+- exit 0: `mise exec -- go test -count=1 -v -run ^TestDeepFileIsSkipped$ ./internal/indexer/` (round 5)
+- exit 0: `mise exec -- go test -count=1 -v -run ^TestReferencesCount$ ./internal/indexer/` (round 5)
+- exit 0: `mise exec -- go test -count=1 -v -run ^TestScannerStateDoesNotEndARun$ ./internal/indexer/` (round 5)
+- exit 0: `mise exec -- go test -count=1 -v -run ^TestSizeLimit$ ./internal/indexer/` (round 5)
+- exit 0: `mise exec -- go test -count=1 -v -run ^TestSizeLimitInAnIndex$ ./internal/indexer/` (round 5)
+- exit 0: `mise exec -- go test -count=1 -v -run ^TestLimitSyncEquivalence$ ./internal/indexer/` (round 5)
+- exit 0: `mise exec -- go test -count=1 -v -run ^TestStatusToolSkippedLine$ ./internal/mcp/` (round 5)
+- exit 0: `mise exec -- go test -count=1 -v -run ^TestParseRefusesADeepTree$ ./internal/parser/cgo/` (round 5)
+- exit 0: `mise exec -- go test -count=1 -v -run ^TestIndentWidths$ ./internal/parser/cgo/` (round 5)
+- exit 0: `mise exec -- go test -count=1 -v -run ^TestSkippedSources$ ./internal/query/` (round 5)
+- exit 0: `mise exec -- go test -count=1 -v -run ^TestRustPathsAndReferences$ ./internal/indexer/mainstream/rustextract/` (round 5)
+- exit 0: `mise exec -- go test -count=1 -v -run ^TestRustGlobPathsCount$ ./internal/indexer/mainstream/rustextract/` (round 5)
+- exit 0: `mise exec -- go test -count=1 -v -run ^TestFinalizeCountsWhatTheResultDoesNotHold$ ./internal/indexer/nodeid/` (round 5)
+- exit 0: `mise exec -- go test -count=1 -v -run ^TestDetailReplacesTheRootAtTheStartOfAPath$ ./internal/query/` (round 5)
 
 ## Dropped
 
@@ -163,13 +163,18 @@ None.
 
 ## Lens notes
 
-- verify: The defects of R-18, R-20, R-21 and R-22 are gone as those rows state them: the Rust paths count in the allocator of the file, TestRustPathsAndReferences proves the one sum, and TestSizeLimitInAnIndex holds the literal text of the error.
-- verify: R-19 and R-23 belong to the requirement 'Status lists the skipped source files on request', which batch 2 grades. This batch did not judge them.
-- verify: The requirement 'The size of what one file gives is bounded' is MET with the size that the code counts. ver-1 and ver-2 are about how the size is counted, so they lower only the requirement that defines it.
-- verify: The sizes in ver-1 and ver-2 are counts from a read of the code. No run measured them.
-- verify: The read checks of the tasks 5.3, 6.1 and 6.2 hold at head.
-- verify: The defect of R-19 and R-23 is gone: extractOne stores the path from the root of the repository and the bare cause of the error, and TestDanglingSymlinkIsDiscoveredAndFailsExtraction compares the literal text. ver-1 is another cause of a wrong path in the same row.
-- verify: A store of an older version can still hold an absolute path of a moved repository until the next sync. The higher indexer revision makes that sync rebuild the store, as the migration plan says.
+- verify: R-22 and R-24 are gone: the paths of globs of other files and of modules of the same file both add 32 bytes and their length to the one count of the allocator (scope.go:718 and scope.go:735).
+- verify: R-25 is gone: Finalize starts at all that the result does not hold and adds each string of the result, so it compares the whole size. TestFinalizeCountsWhatTheResultDoesNotHold fails when the start leaves out the types of variables.
+- verify: R-23 and R-26 belong to the requirement of batch 2 and were not read here.
+- verify: The read checks of tasks 5.3, 6.1 and 6.2 hold.
+- verify: Finalize also adds strings that the requirement does not name, such as the kind of a reference and the provenance of an edge. So the count can be some percent above the size of the requirement, and never lets a file above the limit pass. Design D2 says that Finalize reads every string.
+- verify: unlisted-edge: a glob import that gives a module of the same file for a name counts 32 bytes and not the length of the module path, because place.size reads an empty path for a modulePlace. The extraction makes no path text for it.
+- verify: R-23 is gone: extractOne stores the path of an unreadable file from the root of the repository, and TestDanglingSymlinkIsDiscoveredAndFailsExtraction asserts the literal text. A repository that moves after an index run of this version shows no old path.
+- verify: R-26 is gone: coverageExtractionDetail replaces the root only after a space or at the start of the text, and TestDetailReplacesTheRootAtTheStartOfAPath has the inputs ./app/foo.py and ./pkg/app/foo.py with the root /app.
+- verify: R-22, R-24 and R-25 belong to the requirement of batch 1 and were not read here.
+- verify: unlisted-edge: a store that an older version wrote, in a repository that moved and holds an unreadable file, can still show the old absolute path in status --skipped until the next sync. The older record holds that path, and only the root of today is replaced. It lowers no grade: status says for such a store that the next sync rebuilds it, and the rebuild writes the new text. This was read from the code and from the claim of R-23, not from the code of the older version.
+- verify: unlisted-edge: a file below a directory whose name ends in a space, where the path of the root follows again (root /app, file 'my /app/foo.py'), shows 'reading ./my ./foo.py' in the detail. The row still has the right path, and the text names no path outside the repository.
+- verify: The section Reuse of design.md says that the record of a failed file stays as it is. The text of the error of an unreadable file did change, to a path from the root of the repository. No decision states the old text, so this is no drift finding.
 
 ## Ledger
 
@@ -196,11 +201,11 @@ None.
 | R-19 | 3 | 4 | blocker | in-change | unmet-requirement | ["path","internal/indexer/extract.go",155] | resolved | resolved in round 4 from fixed 62ee05b2f4d85ea6edc26404d80736a3cca8af0c | 3 |  | severity? should-fix 0.85 | The row of an unreadable file can name a path outside the repository. The file record stores the absolute path of the index run, and the list only replaces the root of today. After the repository directory moves, for example with a dangling link broken.py in it, status --skipped prints /old/repo/broken.py in the text and in the JSON detail. A sync keeps that record, because the time and the size of the file did not change. |
 | R-20 | 3 | 4 | should-fix | in-change | false-test | ["path","internal/indexer/limits_test.go",387] | resolved | resolved in round 4 from fixed 62ee05b2f4d85ea6edc26404d80736a3cca8af0c | 3 |  |  | The scenario names the text of the error of big.go. The test compares the file record with nodeid.ErrTooLarge.Error(), the variable that the production code writes, so it passes with any text. No test at head holds the text `its symbols and references add up to more than 64 MiB`. A wrong message, or a MaxSize of 80 MiB with its message, fails no test of this scenario. The depth error and the indentation error each have a test with the literal text. |
 | R-21 | 3 | 4 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"The size of what one file gives is bounded"] | resolved | resolved in round 4 from fixed 62ee05b2f4d85ea6edc26404d80736a3cca8af0c | 3 |  |  | the requirement 'The size of what one file gives is bounded' is PARTIAL: The code stops and skips each source of the scenarios, and the tests prove the stop, the skip and the other files. The scenario `A long type name and many calls` also names the text of the error, and its only test compares the record with the production variable (ver-2), so no test fails when the text or its 64 MiB is wrong. A literal text in that test closes the gap. |
-| R-22 | 3 | 4 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"Each declaration and each reference counts for the size of a file"] | fixed | 7eedafabde622762b1f1fda7eaaf8b03da4f3539 | 4 |  |  | the requirement 'Each declaration and each reference counts for the size of a file' is PARTIAL: The three scenarios hold and have tests. The code breaks this sentence: `In a Rust file, each path that a glob import can give for a name SHALL count 32 bytes and its length.` The paths count in a sum of their own and not in the size of the file (ver-1). A Rust file with 1,000 glob imports, calls of 1,000 names and 380,000 calls `a0();` has a size of about 78 MiB by the requirement, and the code indexes it. Either the requirement must say that these paths have a limit of their own, as D2 does, or the code must add them to the one count. |
-| R-23 | 3 | 4 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"Status lists the skipped source files on request"] | fixed | 7eedafabde622762b1f1fda7eaaf8b03da4f3539 | 4 |  |  | the requirement 'Status lists the skipped source files on request' is PARTIAL: Each scenario holds and has a test. The code breaks this part of the sentence: "SHALL give the text of the error, with no path outside the repository". Input: a repository with a dangling link broken.py is indexed at /old/repo and then moved to /new/repo. The record holds "indexer: reading /old/repo/broken.py: open /old/repo/broken.py: ...", and coverageExtractionDetail replaces only /new/repo, so the row and the JSON detail name /old/repo/broken.py, also after a sync. See ver-1. |
-| R-24 | 4 | 4 | blocker | in-change | unmet-requirement | ["path","internal/indexer/mainstream/rustextract/scope.go",654] | fixed | 7eedafabde622762b1f1fda7eaaf8b03da4f3539 | 4 |  | severity? should-fix 0.70 | A path that a glob import of a module of the same file gives for a name does not count its 32 bytes. readGlobs adds globPathSize only for a module of another file, and fromGlobs appends the own path with its text alone. Example of about 2 MB: `mod aa` with 900 public functions of two letters, and 444 modules that each hold `use super::aa::*; use z::*;` and call the 900 names. By a count from the code, each of the 400,000 calls adds about 152 bytes (111 for the reference, 37 for `z::a0`, 4 for the own path), together 61 MB, and Finalize reaches about 63 MB. The limit is 67.1 MB, so the file is indexed. With 32 bytes for each own path the size is about 74 MB, and the file must be skipped. |
-| R-25 | 4 | 4 | blocker | deviates-design | unmet-requirement | ["path","internal/indexer/nodeid/allocator.go",195] | fixed | 7eedafabde622762b1f1fda7eaaf8b03da4f3539 | 4 |  | scope? in-change 0.82 | The code compares two partial sums with the limit and never the whole size. The sum of AddSize holds the long variable types and the Rust glob paths with their 32 bytes, but only one of the names that a declaration holds. The sum of Finalize holds each string of the result, but starts at `fixed`, which has neither the variable types nor the 32 bytes. Example: a Rust file with 1,000 imports `use m<i>::*;`, one call of each of 1,480 names, and three functions whose names have 1,000,000 characters (3.1 MB). By a count from the code, the first sum is about 65.7 MB and the second about 22 MB, both below 67.1 MB. Each function node holds its name two times (Name, QualifiedName), so the size of the requirement is about 68.7 MB. The file is indexed and not skipped. The glob paths of R-18 are now in the first sum, and this gap is what remains between the two sums. |
-| R-26 | 4 | 4 | blocker | in-change | wrong-behaviour | ["path","internal/query/coverage.go",354] | fixed | 7eedafabde622762b1f1fda7eaaf8b03da4f3539 | 4 |  | severity? should-fix 0.68 | The row of an unreadable file can name a wrong path outside the repository. The record now holds a path from the root of the repository, but coverageExtractionDetail still replaces each occurrence of the absolute root, also in the middle of that path. For a repository at /app with the dangling link app/foo.py, the record holds `reading ./app/foo.py: no such file or directory`, and status --skipped prints `reading ../foo.py: no such file or directory` in the text and in the JSON detail. With pkg/app/foo.py it prints `./pkg./foo.py`. It needs a root whose path occurs again inside the repository, such as /app or /src in a container. |
+| R-22 | 3 | 5 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"Each declaration and each reference counts for the size of a file"] | resolved | resolved in round 5 from fixed 7eedafabde622762b1f1fda7eaaf8b03da4f3539 | 4 |  |  | the requirement 'Each declaration and each reference counts for the size of a file' is PARTIAL: The three scenarios hold and have tests. The code breaks this sentence: `In a Rust file, each path that a glob import can give for a name SHALL count 32 bytes and its length.` The paths count in a sum of their own and not in the size of the file (ver-1). A Rust file with 1,000 glob imports, calls of 1,000 names and 380,000 calls `a0();` has a size of about 78 MiB by the requirement, and the code indexes it. Either the requirement must say that these paths have a limit of their own, as D2 does, or the code must add them to the one count. |
+| R-23 | 3 | 5 | blocker | in-change | unmet-requirement | ["artifact",["review","requirement"],"Status lists the skipped source files on request"] | resolved | resolved in round 5 from fixed 7eedafabde622762b1f1fda7eaaf8b03da4f3539 | 4 |  |  | the requirement 'Status lists the skipped source files on request' is PARTIAL: Each scenario holds and has a test. The code breaks this part of the sentence: "SHALL give the text of the error, with no path outside the repository". Input: a repository with a dangling link broken.py is indexed at /old/repo and then moved to /new/repo. The record holds "indexer: reading /old/repo/broken.py: open /old/repo/broken.py: ...", and coverageExtractionDetail replaces only /new/repo, so the row and the JSON detail name /old/repo/broken.py, also after a sync. See ver-1. |
+| R-24 | 4 | 5 | blocker | in-change | unmet-requirement | ["path","internal/indexer/mainstream/rustextract/scope.go",654] | resolved | resolved in round 5 from fixed 7eedafabde622762b1f1fda7eaaf8b03da4f3539 | 4 |  | severity? should-fix 0.70 | A path that a glob import of a module of the same file gives for a name does not count its 32 bytes. readGlobs adds globPathSize only for a module of another file, and fromGlobs appends the own path with its text alone. Example of about 2 MB: `mod aa` with 900 public functions of two letters, and 444 modules that each hold `use super::aa::*; use z::*;` and call the 900 names. By a count from the code, each of the 400,000 calls adds about 152 bytes (111 for the reference, 37 for `z::a0`, 4 for the own path), together 61 MB, and Finalize reaches about 63 MB. The limit is 67.1 MB, so the file is indexed. With 32 bytes for each own path the size is about 74 MB, and the file must be skipped. |
+| R-25 | 4 | 5 | blocker | deviates-design | unmet-requirement | ["path","internal/indexer/nodeid/allocator.go",195] | resolved | resolved in round 5 from fixed 7eedafabde622762b1f1fda7eaaf8b03da4f3539 | 4 |  | scope? in-change 0.82 | The code compares two partial sums with the limit and never the whole size. The sum of AddSize holds the long variable types and the Rust glob paths with their 32 bytes, but only one of the names that a declaration holds. The sum of Finalize holds each string of the result, but starts at `fixed`, which has neither the variable types nor the 32 bytes. Example: a Rust file with 1,000 imports `use m<i>::*;`, one call of each of 1,480 names, and three functions whose names have 1,000,000 characters (3.1 MB). By a count from the code, the first sum is about 65.7 MB and the second about 22 MB, both below 67.1 MB. Each function node holds its name two times (Name, QualifiedName), so the size of the requirement is about 68.7 MB. The file is indexed and not skipped. The glob paths of R-18 are now in the first sum, and this gap is what remains between the two sums. |
+| R-26 | 4 | 5 | blocker | in-change | wrong-behaviour | ["path","internal/query/coverage.go",354] | resolved | resolved in round 5 from fixed 7eedafabde622762b1f1fda7eaaf8b03da4f3539 | 4 |  | severity? should-fix 0.68 | The row of an unreadable file can name a wrong path outside the repository. The record now holds a path from the root of the repository, but coverageExtractionDetail still replaces each occurrence of the absolute root, also in the middle of that path. For a repository at /app with the dangling link app/foo.py, the record holds `reading ./app/foo.py: no such file or directory`, and status --skipped prints `reading ../foo.py: no such file or directory` in the text and in the JSON detail. With pkg/app/foo.py it prints `./pkg./foo.py`. It needs a root whose path occurs again inside the repository, such as /app or /src in a container. |
 
 ## Reviewed files
 
@@ -244,14 +249,14 @@ None.
 | internal/indexer/mainstream/rustextract/names.go | 631743d63a40252419898f77abfd14c6e38b83bc | sha256:6b5ce0a2675a6fb8959adf9dcb7e9cc6b5b377626395ee4be1cb2d506831bb73 |
 | internal/indexer/mainstream/rustextract/names_test.go | 1ba46106fbbfa61dca2fc5766a9fd78378eb2ad2 | sha256:15b43e24bd12c31b3211eed8324fc8cd42a42b8d37428d455282fc797243a026 |
 | internal/indexer/mainstream/rustextract/rustextract.go | 961e47934f7036cad49b3d3a589ce366c13e0f51 | sha256:cca5f955ba97c34403ada270a1355c369c817d39ae53282e887e9be75752b058 |
-| internal/indexer/mainstream/rustextract/scope.go | 40d62082e867236d07020746a499f1b7b4abcc4b | sha256:eb40476e5f427a96efc3b718d7b1407b2c4807530c9e820eb7bf52b38bcb9107 |
-| internal/indexer/mainstream/rustextract/scope_test.go | 2387aa68867c65c821a77426b52aa19963438d0e | sha256:4027bdda20ad1528a068ed07303bd395a37a98eaa3b10731487c907e8a9bc707 |
+| internal/indexer/mainstream/rustextract/scope.go | c93ed7a7223d7e8403cebcf66d67b0813f8050c3 | sha256:abb402c00812eccab1da3bed71693f89cc585203b473792d3d4d0498ecd64b81 |
+| internal/indexer/mainstream/rustextract/scope_test.go | 8fce58a009b31cb99a6e339e9099535281d8ad61 | sha256:614bacf95365872dea362cbdf090a8a879a041262408278ddcf8ce0a4fc417cc |
 | internal/indexer/mainstream/rustextract/typeenv.go | 01cc31b67957fcfe6ca7a61d44e8068813f07e8f | sha256:b32f176eb2e30bee3b3c631d348ded637e53cfff71c066a0df9a14f12865478b |
 | internal/indexer/mainstream/swiftextract/swiftextract.go | 9891739c8c2173302daa37da1cd70e2c694c4757 | sha256:715ca193f821b676132941cf46257696469bbc4ce341ea9617f6915260a4522b |
 | internal/indexer/mainstream/swiftextract/typeenv.go | 6bfd1c6039b0096784646db524712da55727c414 | sha256:7966d9dea9d6488cc18003b858ba9746eb5d46b55797910739126ffa2d58b3f5 |
-| internal/indexer/nodeid/allocator.go | af669bcce238c25ff099b625640fa5529757a69a | sha256:295c88ad34950d68607cf63479ef358bf7f52eec2e0c72fb8f9fc3bc42bcb9b0 |
-| internal/indexer/nodeid/size.go | f2b0712ba3fc08f772ccf3dc9dece8fb71fe4399 | sha256:e4e52ed495977022a38bdfd4d38f35665a7c02b51c8e2c9ffd47ef276c0fe462 |
-| internal/indexer/nodeid/size_test.go | bed88798cf0b242b75a804825d74ef4f1ba093e7 | sha256:07ffe22a6b5bda21302cf11e76cc7e1a71bd121ee7dcfb1e07a53149c0ea2224 |
+| internal/indexer/nodeid/allocator.go | c1b2bc85dfcb2438928b411b559775d383659d94 | sha256:f36aa5e194f2e3fd6c8e518f14225a48d20b76524083323873469b3b64b686f3 |
+| internal/indexer/nodeid/size.go | 6e73c3ad44642d541ddfc2dfc97e3eeebf311697 | sha256:13e68501bb1bd5de3166d0c2afb9d12f68a4622257dd0025315c654029bf907d |
+| internal/indexer/nodeid/size_test.go | 85d437abad668df70951ce0343dca1c1ee61ab2c | sha256:9e27b5d109f64dac7a73cd4326c3e911de4adb157beb1e2976e9298af7458e46 |
 | internal/indexer/pyextract/data.go | 5cb72fd868d526e08ca43b093cfe32fa1a3f7cbb | sha256:cb6bd8be05b6f05c7c593795971715479e6bda0c309350b2fc6a5bfb9573004c |
 | internal/indexer/pyextract/pyextract.go | d5f17ae4680c1863b57732e0b7fec9fd1c720916 | sha256:9c7dde28dcf885478e095262a6847fa6b8fd098ae0eac9142c3cf69bd91b145a |
 | internal/indexer/pyextract/typeenv.go | 926a296881e0f7135afe752860840242bf0316b4 | sha256:ddce02b54278a00cd2542c3015b152936474a21aca1ac53e9a442d37eacd88b3 |
@@ -268,18 +273,18 @@ None.
 | internal/parser/cgo/indents_test.go | ad4f20c88656faf323465e7abdc8f16ffcbfbaf7 | sha256:e49352ae7b752016c344d46dbb5ea1ba82dc331e1105e7ee81d0a8812627a3dc |
 | internal/parser/cgo/parser_cgo.go | 4cfb2fc4678f70765ec35f8cc0b5e21830e90f5e | sha256:a25a824b9dfc997a35a6b4930607a3e8daa9248a1a6af00586e2fe98db0f8890 |
 | internal/parser/parser.go | 819de03b250a022fe83c3d5003bc799c906eab3b | sha256:4733e60a3686a7e3013aee5d0d132df2223677b8ff430c4c23687d13cc2ba2a6 |
-| internal/query/coverage.go | 6f1cc30805bc8726e153635ae19fd1f09bd007e4 | sha256:44b891db80496060a3294cc5bd3820c0661fb382b3d4efed5d3ec97180b59561 |
+| internal/query/coverage.go | de66031948374c9d1c8c40e990fa147413f597c9 | sha256:db8c72ff113da334e8b061a14a7de36e3ba16fe75f4dd0833aeae331041c80a0 |
 | internal/query/skipped.go | 8b377e8c29bd058a8d81df247d3f8cd733a8372a | sha256:9b1894205cc7509ba0e15c6f1ebe6f881a335dafc706fbf3ea662a0da5b2dd7f |
-| internal/query/skipped_test.go | 2b7f6d1baa8782ae688ac0437d6fbea42c116b80 | sha256:342326cbb7c23bf67b239e2fa1694015a3afeb00303c313381f9f3c69992eacc |
+| internal/query/skipped_test.go | 4c6c7aa1975544efd93b0eb1615bbcc747f1ebe1 | sha256:ee4ee668cb00a8d6ffcd548f940860f4f8eb03804aa50406c85cab9bcff62b04 |
 | internal/query/status.go | d1cc98c7f8dc29cb180f224aa600389a39f8b1eb | sha256:1d3c8dece9dfbcb34b15f5b67e4e8e58a36cf2c8591617fc7f43276ed084755b |
 | internal/query/traverse.go | 4e5a6190db1a525edad013f31688c8350f13db86 | sha256:63fc0b8258334eea7c4d28b6b103c960c11a14b49fee741cfdbaf3bd36f4c983 |
-| internal/schema/extractor_revision_gen.go | 0cd158c017a62051dbf99be301f1f5fa6a84caf7 | sha256:b6daa87839084f163d7b1277648ec70dd9e063de1cbd4eaae8623628796d1f52 |
+| internal/schema/extractor_revision_gen.go | 2b4a7deb2202061bdec139476b40a4860fab3e23 | sha256:6f608c356575c6ae5436229015fb600ccdec2b541821b568efc534fd207e97a2 |
 | internal/testtree/nested.go | 4bebff25087fefec51b0c53340166c827f4be900 | sha256:13892625458d6dae8a4746e66fcfa5944a1448f22bb5270901fdd8d8ea0dad7c |
 | openspec/changes/bounded-extraction/.openspec.yaml | 79f5993be61bb21fa909cc918628c5939110f4cc |  |
 | openspec/changes/bounded-extraction/clarify.md | c3828e2cc57e7e029acc58512bbbd7dafec03399 |  |
-| openspec/changes/bounded-extraction/design.md | ee005f227b5b2178926bf5c4d9fa547ce737adf4 |  |
+| openspec/changes/bounded-extraction/design.md | 31dc01426007a6a0d2e2a675b50ac7edd926b797 |  |
 | openspec/changes/bounded-extraction/explore.md | 557cf4b89c00f7298f659979cf6841f9a7182632 |  |
-| openspec/changes/bounded-extraction/proposal.md | 4e0d2088329f4105e67c54d43756e31a1b8e2857 |  |
+| openspec/changes/bounded-extraction/proposal.md | ffe2b8b79a5c80cb598e6e7c9c34dd4cac56ee50 |  |
 | openspec/changes/bounded-extraction/specs/graph-queries/spec.md | fc57ae30cec0ea3ceffc54d208a3022c0765cd9e |  |
 | openspec/changes/bounded-extraction/specs/index-build/spec.md | 36a233192a58fe19de647b0481e8fd2b57f4710b |  |
 | openspec/changes/bounded-extraction/specs/index-status/spec.md | f2be5857927e93b0058f898f819ec50ed4722fe9 |  |
