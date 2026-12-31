@@ -1,7 +1,6 @@
 package indexer
 
 import (
-	"maps"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -156,6 +155,52 @@ func TestSyncReparsesDamagedBindingDependents(t *testing.T) {
 	})
 }
 
+// TestSyncReparsesMovedWriteDependents moves the one write of a Go package
+// variable from a file to a test file of the same package. The variable
+// keeps its value, but the write counts only in a test now, so the calling
+// file is reparsed.
+func TestSyncReparsesMovedWriteDependents(t *testing.T) {
+	const write = "package set\n\nimport (\n\t\"example.com/m/fn\"\n\t\"example.com/m/lib\"\n)\n\nfunc init() { fn.Fn = lib.List }\n"
+	runReparseSteps(t, map[string]string{
+		"go.mod":          "module example.com/m\n\ngo 1.27\n",
+		"lib/lib.go":      "package lib\n\nfunc List() {}\n",
+		"fn/fn.go":        "package fn\n\nvar Fn func()\n",
+		"set/set.go":      write,
+		"set/set_test.go": "package set\n",
+		"call/call.go":    "package call\n\nimport \"example.com/m/fn\"\n\nfunc run() { fn.Fn() }\n",
+	}, []reparseStep{
+		{name: "the write moves", files: map[string]*string{"set/set.go": new("package set\n"), "set/set_test.go": new(write)},
+			reparsed: []string{"call/call.go", "set/set.go", "set/set_test.go"}},
+	})
+}
+
+// TestSyncReparsesLiteralDependents gives a Go struct field its value in a
+// keyed literal, which has no edge to the value. The value is a variable
+// with no initializer and no write. An edit that ends the declaration of
+// the variable reparses the file of the literal and the file that calls
+// through the field.
+func TestSyncReparsesLiteralDependents(t *testing.T) {
+	const variable = "package lib\n\nvar Run func()\n"
+	use := declRef{"use/use.go", goextract.KindFunction, "use"}
+	readers := func(edited ...string) []string {
+		return append(edited, "make/make.go", "use/use.go")
+	}
+	runReparseSteps(t, map[string]string{
+		"go.mod":       "module example.com/m\n\ngo 1.27\n",
+		"lib/lib.go":   variable,
+		"conf/conf.go": "package conf\n\ntype Conf struct{ Hook func() }\n",
+		"make/make.go": "package make\n\nimport (\n\t\"example.com/m/conf\"\n\t\"example.com/m/lib\"\n)\n\nfunc Make() conf.Conf { return conf.Conf{Hook: lib.Run} }\n",
+		"use/use.go":   "package use\n\nimport \"example.com/m/conf\"\n\nfunc use(c conf.Conf) { c.Hook() }\n",
+	}, []reparseStep{
+		{"a comment", map[string]*string{"lib/lib.go": new(variable + "\n// a comment\n")}, []string{"lib/lib.go"}, callsOnly(use)},
+		{"a function in place of the variable", map[string]*string{"lib/lib.go": new("package lib\n\nfunc Run() {}\n")}, readers("lib/lib.go"), callsOnly(use, "lib/lib.go Run")},
+		{"the variable again", map[string]*string{"lib/lib.go": new(variable)}, readers("lib/lib.go"), callsOnly(use)},
+		{"the variable moves", map[string]*string{"lib/lib.go": new("package lib\n"), "lib/moved.go": new(variable)}, readers("lib/lib.go", "lib/moved.go"), callsOnly(use)},
+		{"the variable goes", map[string]*string{"lib/moved.go": nil}, readers(), callsOnly(use)},
+		{"a function of that name in a new file", map[string]*string{"lib/run.go": new("package lib\n\nfunc Run() {}\n")}, readers("lib/run.go"), callsOnly(use, "lib/run.go Run")},
+	})
+}
+
 // TestSyncReparsesFieldBindingDependents has a constant or a variable that
 // holds a class field, and a file that calls through it. A subclass can
 // write a field, so a first subclass in a new file ends the call, and the
@@ -201,13 +246,13 @@ func TestSyncReparsesFieldBindingDependents(t *testing.T) {
 // initializes a field of a second class, which a third class reads. Only the
 // second class reads the edited file.
 func TestSyncReparsesJavaFieldReaders(t *testing.T) {
-	files := map[string]string{
-		"p/First.java":  "package p;\n\npublic class First {\n    static int size = 1;\n}\n",
+	const first = "package p;\n\npublic class First {\n    static int size = 1;\n}\n"
+	runReparseSteps(t, map[string]string{
+		"p/First.java":  first,
 		"p/Second.java": "package p;\n\npublic class Second {\n    static int size = First.size;\n}\n",
 		"p/Third.java":  "package p;\n\npublic class Third {\n    int use() { return Second.size; }\n}\n",
-	}
-	runReparseSteps(t, maps.Clone(files), []reparseStep{
-		{name: "a comment", files: map[string]*string{"p/First.java": new(files["p/First.java"] + "\n// a comment\n")},
+	}, []reparseStep{
+		{name: "a comment", files: map[string]*string{"p/First.java": new(first + "\n// a comment\n")},
 			reparsed: []string{"p/First.java", "p/Second.java"}},
 	})
 }

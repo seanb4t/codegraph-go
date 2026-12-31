@@ -1,6 +1,7 @@
 package indexer
 
 import (
+	"maps"
 	"path/filepath"
 	"strings"
 
@@ -21,10 +22,12 @@ func isDataID(id string) bool {
 // reads no other fact of these files for such a call (resolve.Global). Each
 // fact is one key, so two sets of facts compare as sets.
 type bindingFacts struct {
-	// values are the values that the files write to data symbols. A symbol
-	// that a file declares is no fact of its own: the values that name it
-	// come and go with it.
+	// values are the values that the files write to data symbols.
 	values map[valueFact]bool
+	// declared are the ids that the files declare and that a stored binding
+	// of any file has as a value. A value in a Go keyed literal has no edge
+	// of its own, so only this fact leads from it to the literal.
+	declared map[string]bool
 	// damaged are the files with a syntax error. A syntax error in a module
 	// ends the calls through each symbol that a file of the module declares
 	// or writes.
@@ -35,7 +38,7 @@ type bindingFacts struct {
 }
 
 type (
-	valueFact   struct{ symbol, value, file, module string }
+	valueFact   struct{ symbol, value, file string }
 	subtypeFact struct{ super, sub string }
 	damageFact  struct{ module, file string }
 )
@@ -43,16 +46,17 @@ type (
 func newBindingFacts() bindingFacts {
 	return bindingFacts{
 		values:   make(map[valueFact]bool),
+		declared: make(map[string]bool),
 		damaged:  make(map[damageFact]bool),
 		subtypes: make(map[subtypeFact]bool),
 	}
 }
 
 // addValues adds what the binding edge e of a file writes.
-func (f bindingFacts) addValues(e *schema.Edge, file, module string) {
+func (f bindingFacts) addValues(e *schema.Edge, file string) {
 	symbol, values := boundValues(e)
 	for _, v := range values {
-		f.values[valueFact{symbol, v, file, module}] = true
+		f.values[valueFact{symbol, v, file}] = true
 	}
 }
 
@@ -74,7 +78,13 @@ func storedBindingFacts(idx *storeIndex, paths map[string]bool) (bindingFacts, e
 	}
 	for _, e := range idx.binding {
 		if p := idx.pathOf[e.Source]; paths[p] {
-			f.addValues(e, p, idx.modules[p])
+			f.addValues(e, p)
+		}
+		_, values := boundValues(e)
+		for _, v := range values {
+			if paths[idx.pathOf[v]] {
+				f.declared[v] = true
+			}
 		}
 	}
 	for p := range idx.damaged {
@@ -94,12 +104,18 @@ func storedBindingFacts(idx *storeIndex, paths map[string]bool) (bindingFacts, e
 }
 
 // resolvedBindingFacts returns the facts that g, the graph of results over
-// view, holds for the files of results.
-func resolvedBindingFacts(view symbols.View, g resolve.Graph, results []goextract.FileResult) bindingFacts {
+// view, holds for the files of results. before are the stored facts of these
+// files.
+func resolvedBindingFacts(view symbols.View, g resolve.Graph, results []goextract.FileResult, before bindingFacts) bindingFacts {
 	f := newBindingFacts()
 	for _, r := range results {
 		if r.SyntaxErrors {
 			f.damaged[damageFact{r.ImportPath, r.RelPath}] = true
+		}
+		for _, n := range r.Nodes {
+			if id := n.Node.Id; before.declared[id] {
+				f.declared[id] = true
+			}
 		}
 	}
 	for _, e := range g.Edges {
@@ -109,7 +125,7 @@ func resolvedBindingFacts(view symbols.View, g resolve.Graph, results []goextrac
 			// A shared node has no file, and its language has no data
 			// symbols.
 		case resolve.IsBindingEdge(e):
-			f.addValues(e, file, view.ModuleOf(file))
+			f.addValues(e, file)
 		case isSupertypeEdge(e):
 			f.subtypes[subtypeFact{e.Target, e.Source}] = true
 		}
@@ -121,19 +137,23 @@ func resolvedBindingFacts(view symbols.View, g resolve.Graph, results []goextrac
 // symbol whose calls can reach another function when the facts of the
 // files in inBatch change from before to after, in path order. A call
 // through a data symbol is a reference to it, so these files hold every
-// such call.
+// such call. They do not include the callers of a function that a file
+// starts or stops to replace: the index has no readers of a function.
 //
-// The affected symbols are the ones with a changed value, the fields of a
-// type that gains or loses a subtype, and the ones that a file declares or
-// writes in a module that gains or loses a file with a syntax error. The set then grows over the stored binding edges: a symbol that
-// holds an affected symbol is affected. The stored edges are enough: a
-// chain of values that changes has a first symbol that changes, and the
-// edges before that symbol are the stored ones.
+// The affected symbols are the ones with a changed value, the values that
+// no file declares any more, the fields of a type that gains or loses a
+// subtype, and the symbols that a file declares or writes in a module that
+// gains or loses a file with a syntax error. The set then grows over the
+// stored binding edges: a symbol that holds an affected symbol is affected.
+// The stored edges are enough: a chain of values that changes has a first
+// symbol that changes, and the edges before that symbol are the stored
+// ones.
 func bindingDependents(idx *storeIndex, before, after bindingFacts, inBatch map[string]bool) ([]string, error) {
 	affected := make(map[string]bool)
 	for v := range symmetricDifference(before.values, after.values) {
 		affected[v.symbol] = true
 	}
+	maps.Copy(affected, symmetricDifference(before.declared, after.declared))
 	damaged := symmetricDifference(before.damaged, after.damaged)
 	subtypes := symmetricDifference(before.subtypes, after.subtypes)
 	if len(affected) == 0 && len(damaged) == 0 && len(subtypes) == 0 {

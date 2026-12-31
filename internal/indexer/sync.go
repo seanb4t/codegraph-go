@@ -666,9 +666,11 @@ func syncIncremental(repoRoot, storeDir string, opts Options, start time.Time) (
 					return Stats{}, err
 				}
 				dependentPaths[path] = struct{}{}
+				// The path joins the batch in each case, so no pass returns it
+				// again and the loops end.
+				inBatch[path] = true
 				if f, ok := discovered[path]; ok {
 					waitingFiles = append(waitingFiles, f)
-					inBatch[path] = true
 				}
 			}
 			wave, err := Extract(waitingFiles, workers)
@@ -745,7 +747,7 @@ func syncIncremental(repoRoot, storeDir string, opts Options, start time.Time) (
 		// A file that calls through a data symbol is reparsed too when the
 		// batch changes what the symbol holds, so its derived calls follow
 		// the writes.
-		if waiting, err = bindingDependents(deps, before, resolvedBindingFacts(view, g, results), inBatch); err != nil {
+		if waiting, err = bindingDependents(deps, before, resolvedBindingFacts(view, g, results, before), inBatch); err != nil {
 			w.Close()
 			return Stats{}, err
 		}
