@@ -291,9 +291,10 @@ func TestSyncReparsesLiteralValueRivals(t *testing.T) {
 
 // TestSyncReparsesUnknownReceiverWriters has a write to a field through a
 // package variable. A type with the name of the variable, in any package,
-// ends the write.
+// ends the write, and the write is back when the type goes.
 func TestSyncReparsesUnknownReceiverWriters(t *testing.T) {
 	use := declRef{"z/z.go", goextract.KindFunction, "Use"}
+	all := []string{"l/l.go", "s/s.go", "w/w.go", "z/z.go"}
 	runReparseSteps(t, map[string]string{
 		"go.mod": "module example.com/m\n\ngo 1.27\n",
 		"l/l.go": "package l\n",
@@ -301,7 +302,8 @@ func TestSyncReparsesUnknownReceiverWriters(t *testing.T) {
 		"w/w.go": "package w\n\nimport \"example.com/m/s\"\n\nvar conf = pick()\n\nfunc pick() *s.S { return nil }\n\nfunc clear() { conf.F = nil }\n",
 		"z/z.go": "package z\n\nimport \"example.com/m/s\"\n\nfunc Use(x s.S) { x.F() }\n",
 	}, []reparseStep{
-		{"the type comes", map[string]*string{"l/l.go": new("package l\n\ntype conf struct{}\n")}, []string{"l/l.go", "s/s.go", "w/w.go", "z/z.go"}, callsOnly(use, "s/s.go A")},
+		{"the type comes", map[string]*string{"l/l.go": new("package l\n\ntype conf struct{}\n")}, all, callsOnly(use, "s/s.go A")},
+		{"the type goes", map[string]*string{"l/l.go": new("package l\n")}, all, callsOnly(use)},
 	})
 }
 

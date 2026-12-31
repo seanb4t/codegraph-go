@@ -719,8 +719,8 @@ func (rs *resolver) inheritedRef(r goextract.FileResult, ref goextract.Unresolve
 
 // AnyModule is the module key of an unresolved name that a symbol of
 // that name in any module can resolve: the exported field that a write
-// through a receiver of unknown type can reach, and the type that makes
-// such a receiver known.
+// through a receiver of unknown type can reach, and the type that decides
+// whether a receiver is known.
 const AnyModule = "*"
 
 // IncludeModule is the module key of the wait of a C or C++ include on a
@@ -735,17 +735,31 @@ const IncludeModule = "\x00include"
 // of another package, as http.Client, is known, and so is a receiver
 // whose type is a struct with no name.
 func (rs *resolver) isUnknownReceiverWrite(r goextract.FileResult, ref goextract.UnresolvedRef) bool {
-	if r.Language != "go" || !ref.Member || !goextract.IsWriteAccess(ref.Access) {
+	if !isGoMemberWrite(r, ref) {
 		return false
 	}
-	recv := ref.ReceiverType
-	switch {
-	case recv == "" || isDeferred(recv):
+	if recv := ref.ReceiverType; recv == "" || isDeferred(recv) {
 		return true
-	case ref.PkgAlias != "" || strings.Contains(recv, "."), goextract.IsNamelessStruct(recv):
-		return false
 	}
-	return !rs.view.IsTypeName(recv)
+	name, ok := bareReceiver(r, ref)
+	return ok && !rs.view.IsTypeName(name)
+}
+
+// isGoMemberWrite reports whether ref is a Go write to a member.
+func isGoMemberWrite(r goextract.FileResult, ref goextract.UnresolvedRef) bool {
+	return r.Language == "go" && ref.Member && goextract.IsWriteAccess(ref.Access)
+}
+
+// bareReceiver returns the bare name that is the receiver of the Go write
+// ref to a member. The types of the index decide whether the receiver is
+// known, so the result of the write depends on this name.
+func bareReceiver(r goextract.FileResult, ref goextract.UnresolvedRef) (string, bool) {
+	recv := ref.ReceiverType
+	if !isGoMemberWrite(r, ref) || recv == "" || isDeferred(recv) || ref.PkgAlias != "" ||
+		strings.Contains(recv, ".") || goextract.IsNamelessStruct(recv) {
+		return "", false
+	}
+	return recv, true
 }
 
 // unknownReceiverWrites returns the edges of an unknown-receiver write

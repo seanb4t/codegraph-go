@@ -220,12 +220,12 @@ func Types(view symbols.View, modulePath string, r goextract.FileResult) TypeOut
 			if !ok {
 				out.unresolved++
 				waitMember(ref)
+				if recv, ok := bareReceiver(r, ref); ok {
+					// A type of this name that comes or goes, in any
+					// module, changes the result of the write.
+					waiting = append(waiting, &schema.UnresolvedName{ModuleKey: AnyModule, Name: recv})
+				}
 				if rs.isUnknownReceiverWrite(r, ref) {
-					if recv := ref.ReceiverType; recv != "" && !isDeferred(recv) {
-						// A type of this name in any module makes the
-						// receiver a known one.
-						waiting = append(waiting, &schema.UnresolvedName{ModuleKey: AnyModule, Name: recv})
-					}
 					out.edges = append(out.edges, rs.unknownReceiverWrites(r, ref)...)
 					// A field of this name that a later sync adds can
 					// take the write too.

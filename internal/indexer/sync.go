@@ -580,7 +580,8 @@ func syncIncremental(repoRoot, storeDir string, opts Options, start time.Time) (
 	}
 
 	// A file that waits on a name is re-extracted when this sync adds the
-	// name, and for Rust also when it removes a declaration of the name or
+	// name, and also when it removes a type of the name. For Rust, it is
+	// re-extracted too when the sync removes any declaration of the name or
 	// changes its visibility. Its owned edges are pruned like a
 	// dependent's, before any edge below is staged.
 	addedNames, err := newNames(r0, results)
@@ -588,7 +589,7 @@ func syncIncremental(repoRoot, storeDir string, opts Options, start time.Time) (
 		w.Close()
 		return Stats{}, err
 	}
-	if err := goneRustNames(r0, goneIDs, results, addedNames); err != nil {
+	if err := addGoneNames(r0, goneIDs, results, addedNames); err != nil {
 		w.Close()
 		return Stats{}, err
 	}
@@ -1434,12 +1435,15 @@ type unresolvedKey struct {
 // path holds a NUL byte, so no module key of a symbol equals it.
 const anyRustModule = "\x00rust"
 
-// goneRustNames adds to names each function and type of a Rust file that
-// this sync removes: the ids of gone that results do not declare again. A
-// name that two glob imports gave has one declaration after that, and the
-// file that waits on the name has no edge to the one that went away. An id
-// that r0 does not hold has no name to add.
-func goneRustNames(r0 graphstore.Reader, gone map[string]struct{}, results []goextract.FileResult, names map[unresolvedKey]struct{}) error {
+// addGoneNames adds to names the declarations that this sync removes and
+// that a file can wait on: the ids of gone that results do not declare
+// again. They are each function and type of a Rust file, and each type,
+// under resolve.AnyModule. A Rust name that two glob imports gave has one
+// declaration after that, and the file that waits on the name has no edge
+// to the one that went away. A Go write through a name depends on the types
+// of that name, and it has no edge to them. An id that r0 does not hold has
+// no name to add.
+func addGoneNames(r0 graphstore.Reader, gone map[string]struct{}, results []goextract.FileResult, names map[unresolvedKey]struct{}) error {
 	kept := make(map[string]bool)
 	for _, r := range results {
 		for _, en := range r.Nodes {
@@ -1459,6 +1463,9 @@ func goneRustNames(r0 graphstore.Reader, gone map[string]struct{}, results []goe
 		}
 		if n.Language == "rust" && symbols.BareNameCandidate(n.Kind) && n.Kind != goextract.KindMethod {
 			names[unresolvedKey{moduleKey: anyRustModule, name: n.Name}] = struct{}{}
+		}
+		if symbols.IsTypeKind(n.Kind) {
+			names[unresolvedKey{moduleKey: resolve.AnyModule, name: n.Name}] = struct{}{}
 		}
 	}
 	return nil
@@ -1561,13 +1568,13 @@ func storedFileExports(r0 graphstore.Reader, path string) (bool, error) {
 
 // filesResolvingToChangedSets returns, sorted, the paths of r0's
 // unchanged files that own an edge into a candidate set this sync
-// changes (design D11). A set is the
+// changes, or that bind a member of one as a value (design D11). A set is the
 // declarations of one name under one module key. It changes when the
 // reparsed files add a candidate to it or remove one from it, which can
 // change the outcome of resolution for a call that already resolved: a
 // new overload can fit better, or the old winner can be gone. The files
-// that own an edge into any candidate of such a set, before or after, or
-// into any overload_set node with that name, are reparsed like a file
+// that own an edge into any candidate of such a set, before or after, that
+// bind one as a value, or that own an edge into any overload_set node with that name, are reparsed like a file
 // waiting on a new name. The set lookup is by bare name, so a set of the
 // same name under another owner is reparsed too. A same-file contains edge is made by the extractor and is
 // left out. The sync's own batch and dependents are left out as well.
