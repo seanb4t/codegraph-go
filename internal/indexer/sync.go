@@ -640,21 +640,21 @@ func syncIncremental(repoRoot, storeDir string, opts Options, start time.Time) (
 		return Stats{}, err
 	}
 	waiting = mergeSortedPaths(waiting, outbid, more, includers, owners)
-	// The reparse grows in rounds. A round adds waves of files until no pass
-	// over the extraction results adds one, and then resolves the batch. The
-	// resolved graph shows which binding facts change, and the files that
-	// read an affected data symbol start the next round. The last round, and
-	// for most edits the only one, is the one that adds no file.
+	// The reparse grows in rounds. A round adds waves of files until a wave
+	// leads to no other file, and then resolves the batch. The resolved
+	// graph shows which binding facts change. The files outside the batch
+	// that refer to an affected symbol start the next round. When there is
+	// no such file, the round is the last one.
 	var (
 		stored *storeView
 		view   symbols.View
 		g      resolve.Graph
 	)
 	for resolved := false; !resolved; {
-		// A file of a wave can emit a shared id that the cycle did not hold
-		// yet, include another file, or change the owner chain of a member,
-		// and the files that emit that id, include that file or refer to
-		// that member then form the next wave.
+		// The next wave holds the files that include a file of this wave,
+		// directly or not, the files that refer to a member whose owner
+		// chain this wave changes, and the files that emit a shared id that
+		// this wave adds to the cycle.
 		for len(waiting) > 0 {
 			waitingFiles := make([]discover.DiscoveredFile, 0, len(waiting))
 			for _, path := range waiting {
@@ -666,8 +666,8 @@ func syncIncremental(repoRoot, storeDir string, opts Options, start time.Time) (
 					return Stats{}, err
 				}
 				dependentPaths[path] = struct{}{}
-				// The path joins the batch in each case, so no pass returns it
-				// again and the loops end.
+				// A path that is not in discovered joins inBatch too: a pass
+				// can return it again if not, and then the loops do not end.
 				inBatch[path] = true
 				if f, ok := discovered[path]; ok {
 					waitingFiles = append(waitingFiles, f)
@@ -718,14 +718,16 @@ func syncIncremental(repoRoot, storeDir string, opts Options, start time.Time) (
 		// a shared node takes its copies in the order of the declarations.
 		sort.SliceStable(results, func(i, j int) bool { return results[i].RelPath < results[j].RelPath })
 
-		// The index and the view each hold most of the store, so the index
-		// does not stay in memory beside the view. A later pass fills it
-		// again.
+		// This reads the loaded index, so it comes before the index is
+		// replaced.
 		before, err := storedBindingFacts(deps, inBatch)
 		if err != nil {
 			w.Close()
 			return Stats{}, err
 		}
+		// The index and the view are both large. The empty index frees the
+		// loaded one while the batch resolves, and a pass that needs the
+		// index loads it again.
 		deps = newStoreIndex(r0, discovered)
 		// The view takes from the store no file of the batch, whose symbols
 		// the results replace, and no deleted file, so that a deleted symbol
@@ -747,7 +749,7 @@ func syncIncremental(repoRoot, storeDir string, opts Options, start time.Time) (
 		// A file that calls through a data symbol is reparsed too when the
 		// batch changes what the symbol holds, so its derived calls follow
 		// the writes.
-		if waiting, err = bindingDependents(deps, before, resolvedBindingFacts(view, g, results, before), inBatch); err != nil {
+		if waiting, err = bindingDependents(deps, reverse, before, resolvedBindingFacts(view, g, results), inBatch); err != nil {
 			w.Close()
 			return Stats{}, err
 		}

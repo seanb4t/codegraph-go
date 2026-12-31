@@ -13,8 +13,8 @@ import (
 	"github.com/seanb4t/codegraph-go/internal/indexer/goextract"
 )
 
-// The holders of a bindingTree are h0 to h3, one per file, and the callers
-// are r0 and r1.
+// The holders of a bindingTree are h0 to h3, and the callers are r0 and r1.
+// Each one is a file, or a package in Go.
 const (
 	bindingHolders = 4
 	bindingCallers = 2
@@ -23,14 +23,14 @@ const (
 	noValue = -3
 )
 
-// bindingHolder is one file with a variable that holds a function. Value is
+// bindingHolder is a file with a variable that holds a function. Value is
 // the number of the holder that it takes its value from, always a lower
 // one, or -1 and -2 for the two functions of the library file, or noValue.
 // Broken adds a syntax error to the module of the file. With Field, the
 // variable takes the value through a static field of a class of the file. In
-// Go the file has a keyed literal of a struct with the value instead, and
-// the callers call through the field of that struct. Func puts a function
-// in place of a Go variable.
+// Go another file of the package has a keyed literal of a struct with the
+// value instead, and the callers call through the field of that struct.
+// Func puts a function in place of a Go variable.
 type bindingHolder struct {
 	Present, Field, Broken, Func bool
 	Value                        int
@@ -140,12 +140,14 @@ func (m *bindingTree) edit(t *rapid.T) string {
 	case "subclass":
 		m.Subclass = rapid.IntRange(-1, bindingHolders-1).Draw(t, "subclass")
 		return fmt.Sprintf("the subclass extends the class of h%d", m.Subclass)
+	case "comment":
+		files := m.files()
+		delete(files, "go.mod")
+		path := rapid.SampledFrom(slices.Sorted(maps.Keys(files))).Draw(t, "path")
+		m.Comments[path]++
+		return "append a comment to " + path
 	}
-	files := m.files()
-	delete(files, "go.mod")
-	path := rapid.SampledFrom(slices.Sorted(maps.Keys(files))).Draw(t, "path")
-	m.Comments[path]++
-	return "append a comment to " + path
+	panic("no such edit")
 }
 
 // files renders the tree as a map from a path to the text of the file.
@@ -198,17 +200,22 @@ func (m *bindingTree) renderGo(out map[string]string) {
 		name := fmt.Sprintf("h%d", i)
 		if h.Present {
 			dir, expr := value(h.Value)
-			decl, literal, imports := "var Held = "+expr, expr, []string{dir}
+			decl, imports := "var Held = "+expr, []string{dir}
 			if h.Value == noValue {
-				decl, literal, imports = "var Held func()", "Held", nil
+				decl, imports = "var Held func()", nil
 			}
 			if h.Func {
-				decl = "func Held() {}"
-			}
-			if h.Field {
-				decl += "\n\ntype Conf struct{ Hook func() }\n\nfunc Make() Conf { return Conf{Hook: " + literal + "} }"
+				decl, imports = "func Held() {}", nil
 			}
 			out[name+"/held.go"] = header(name, imports...) + decl + "\n"
+		}
+		if h.Field {
+			dir, expr := value(h.Value)
+			imports := []string{dir}
+			if h.Value == noValue {
+				expr, imports = "Held", nil
+			}
+			out[name+"/make.go"] = header(name, imports...) + "type Conf struct{ Hook func() }\n\nfunc Make() Conf { return Conf{Hook: " + expr + "} }\n"
 		}
 		if h.Broken {
 			out[name+"/broken.go"] = header(name) + damage
@@ -232,11 +239,6 @@ func (m *bindingTree) renderGo(out map[string]string) {
 		}
 		out[paths[0]] = header("w", dir, from) + "func write() { " + expr + " = " + fn + " }\n"
 		out[paths[1]] = header("w")
-		// The model has no write to a function: a sync does not follow it
-		// to the callers of the function.
-		if m.Holders[w.Holder].Func {
-			out[paths[0]] = header("w")
-		}
 		if w.Broken {
 			out["w/broken.go"] = header("w") + damage
 		}

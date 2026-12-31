@@ -73,8 +73,8 @@ type storeIndex struct {
 	includers map[string][]string
 }
 
-// dataNode is one stored data symbol and the module key of its file.
-type dataNode struct{ id, name, path, module string }
+// dataNode is one stored data symbol.
+type dataNode struct{ id, path string }
 
 // methodNode is one stored method or overload set. The path of a set
 // whose members span files is empty.
@@ -146,7 +146,7 @@ func (x *storeIndex) load() error {
 		x.pathOf[n.Id] = n.FilePath
 		switch {
 		case isDataID(n.Id):
-			x.data = append(x.data, dataNode{n.Id, n.Name, n.FilePath, x.modules[n.FilePath]})
+			x.data = append(x.data, dataNode{n.Id, n.FilePath})
 			if n.Kind == goextract.KindField {
 				x.fieldName[n.Id] = n.Name
 			}

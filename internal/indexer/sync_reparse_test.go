@@ -57,7 +57,7 @@ func runReparseSteps(t *testing.T, files map[string]string, steps []reparseStep)
 	}
 }
 
-// TestSyncReparsesBindingDependents edits one end of a chain of Go package
+// TestSyncReparsesBindingDependents edits the files of a chain of Go package
 // variables: fn.Fn holds a function of lib, alias.Alias holds fn.Fn, and
 // call.run calls through alias.Alias. far.go reads another variable of the
 // file call.go. An edit that changes no binding reparses the edited file and
@@ -199,6 +199,68 @@ func TestSyncReparsesLiteralDependents(t *testing.T) {
 		{"the variable goes", map[string]*string{"lib/moved.go": nil}, readers(), callsOnly(use)},
 		{"a function of that name in a new file", map[string]*string{"lib/run.go": new("package lib\n\nfunc Run() {}\n")}, readers("lib/run.go"), callsOnly(use, "lib/run.go Run")},
 	})
+}
+
+// TestSyncReparsesBareLiteralDependents has a keyed literal whose value is
+// a function of the same package, named with no qualifier. The file of the
+// struct also calls the function. When the function gets another name and
+// then the first one again, the literal takes its value again.
+func TestSyncReparsesBareLiteralDependents(t *testing.T) {
+	const handler = "package p\n\nfunc handler() {}\n"
+	use := declRef{"use.go", goextract.KindFunction, "use"}
+	all := []string{"conf.go", "handler.go", "make.go", "use.go"}
+	runReparseSteps(t, map[string]string{
+		"go.mod":     "module example.com/m\n\ngo 1.27\n",
+		"conf.go":    "package p\n\ntype Conf struct{ Hook func() }\n\nfunc other() { handler() }\n",
+		"make.go":    "package p\n\nvar made = Conf{Hook: handler}\n",
+		"use.go":     "package p\n\nfunc use() { made.Hook() }\n",
+		"handler.go": handler,
+	}, []reparseStep{
+		{"another name", map[string]*string{"handler.go": new("package p\n\nfunc handle() {}\n")}, all, callsOnly(use)},
+		{"the first name again", map[string]*string{"handler.go": new(handler)}, all, callsOnly(use, "handler.go handler")},
+	})
+}
+
+// TestSyncReparsesReplacedFunctionCallers has a file that assigns another
+// function to a function or a method. While that file is there, a call by
+// the name of the function is no call of it, so the calling file is
+// reparsed when the file comes and when it goes, and not for a comment in
+// it.
+func TestSyncReparsesReplacedFunctionCallers(t *testing.T) {
+	for _, tc := range []struct {
+		name, ext, comment, target string
+		lib, call, patch           string
+	}{
+		{
+			name: "Python function", ext: ".py", comment: "\n# a comment\n", target: "run",
+			lib:   "def run():\n    pass\n\n\ndef other():\n    pass\n",
+			call:  "from lib import run\n\n\ndef go():\n    run()\n",
+			patch: "import lib\n\n\ndef patch():\n    lib.run = lib.other\n",
+		},
+		{
+			name: "Python method", ext: ".py", comment: "\n# a comment\n", target: "Conf.run",
+			lib:   "class Conf:\n    @staticmethod\n    def run():\n        pass\n\n\ndef other():\n    pass\n",
+			call:  "from lib import Conf\n\n\ndef go():\n    Conf.run()\n",
+			patch: "from lib import Conf, other\n\n\ndef patch():\n    Conf.run = other\n",
+		},
+		{
+			name: "TypeScript method", ext: ".ts", comment: "\n// a comment\n", target: "Conf.run",
+			lib:   "export class Conf { static run() {} }\nexport function other() {}\n",
+			call:  "import { Conf } from './lib'\nexport function go() { Conf.run() }\n",
+			patch: "import { Conf, other } from './lib'\nexport function patch() { Conf.run = other }\n",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			lib, call, patch := "lib"+tc.ext, "call"+tc.ext, "patch"+tc.ext
+			src := declRef{call, goextract.KindFunction, "go"}
+			called, none := callsOnly(src, lib+" "+tc.target), callsOnly(src)
+			runReparseSteps(t, map[string]string{lib: tc.lib, call: tc.call}, []reparseStep{
+				{"the write comes", map[string]*string{patch: new(tc.patch)}, []string{call, patch}, none},
+				{"a comment", map[string]*string{patch: new(tc.patch + tc.comment)}, []string{patch}, none},
+				{"the write goes", map[string]*string{patch: nil}, []string{call}, called},
+			})
+		})
+	}
 }
 
 // TestSyncReparsesFieldBindingDependents has a constant or a variable that
