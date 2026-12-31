@@ -1,8 +1,6 @@
 package phpextract
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
 
 	tree_sitter "github.com/tree-sitter/go-tree-sitter"
@@ -28,14 +26,7 @@ import (
 // identical parse-time-override pattern (C#'s `namespace` declaration is
 // likewise only knowable after parsing).
 func Extract(p parser.Parser, moduleKey, relPath string, src []byte) (goextract.FileResult, error) {
-	sum := sha256.Sum256(src)
-	result := goextract.FileResult{
-		ImportPath:  moduleKey,
-		RelPath:     relPath,
-		Language:    "php",
-		ContentHash: hex.EncodeToString(sum[:]),
-		Imports:     make(map[string]string),
-	}
+	result := goextract.NewFileResult("php", moduleKey, relPath, src)
 
 	tree, err := p.Parse(src, nil)
 	if err != nil {
@@ -238,7 +229,7 @@ func (ex *extractor) emitUseClause(prefix string, clause *tree_sitter.Node) {
 	ex.result.Imports[alias] = fullPath
 
 	pos := clause.StartPosition()
-	ex.result.Unresolved = append(ex.result.Unresolved, goextract.UnresolvedRef{
+	ex.result.AddRef(ex.alloc, goextract.UnresolvedRef{
 		FromID: ex.fileID, Name: fullPath, Kind: goextract.RefKindImports,
 		Line: int32(pos.Row) + 1, Col: int32(pos.Column),
 	})
@@ -340,7 +331,7 @@ func (ex *extractor) emitSupertypeRef(id string, n *tree_sitter.Node) {
 		pkgAlias = simple
 	}
 	pos := n.StartPosition()
-	ex.result.Unresolved = append(ex.result.Unresolved, goextract.UnresolvedRef{
+	ex.result.AddRef(ex.alloc, goextract.UnresolvedRef{
 		FromID: id, Name: simple, PkgAlias: pkgAlias, Kind: goextract.RefKindEmbeds,
 		Line: int32(pos.Row) + 1, Col: int32(pos.Column),
 	})
@@ -491,9 +482,9 @@ func (ex *extractor) recordFunctionCall(fromID string, call *tree_sitter.Node) {
 	switch fn.Kind() {
 	case "name":
 		args := ex.callArgs(ex.env, call.ChildByFieldName("arguments"))
-		ex.result.Unresolved = append(ex.result.Unresolved, goextract.UnresolvedRef{
+		ex.result.AddRef(ex.alloc, goextract.UnresolvedRef{
 			FromID: fromID, Name: fn.Utf8Text(ex.src), Kind: goextract.RefKindCalls, Line: line, Col: col, EndLine: goextract.EndLine(call), EndCol: goextract.EndCol(call),
-			ArgCount: args.Count(), HasSpread: args.Spread, ArgTypes: args.Types, ArgLabels: args.Labels,
+			ArgCount: args.Count(), HasSpread: args.Spread, ArgTypes: args.Types(), ArgLabels: args.Labels,
 		})
 	case "qualified_name", "relative_name":
 		simple, _ := phpSimpleAndFullName(fn, ex.src)
@@ -501,9 +492,9 @@ func (ex *extractor) recordFunctionCall(fromID string, call *tree_sitter.Node) {
 			return
 		}
 		args := ex.callArgs(ex.env, call.ChildByFieldName("arguments"))
-		ex.result.Unresolved = append(ex.result.Unresolved, goextract.UnresolvedRef{
+		ex.result.AddRef(ex.alloc, goextract.UnresolvedRef{
 			FromID: fromID, Name: simple, Kind: goextract.RefKindCalls, Line: line, Col: col, EndLine: goextract.EndLine(call), EndCol: goextract.EndCol(call),
-			ArgCount: args.Count(), HasSpread: args.Spread, ArgTypes: args.Types, ArgLabels: args.Labels,
+			ArgCount: args.Count(), HasSpread: args.Spread, ArgTypes: args.Types(), ArgLabels: args.Labels,
 		})
 	default:
 		// A dynamic callee (a variable holding a callable, an expression
@@ -522,9 +513,9 @@ func (ex *extractor) recordMemberCall(fromID string, call *tree_sitter.Node) {
 
 	pkgAlias, receiverType := ex.receiver(ex.env, object)
 	args := ex.callArgs(ex.env, call.ChildByFieldName("arguments"))
-	ex.result.Unresolved = append(ex.result.Unresolved, goextract.UnresolvedRef{
+	ex.result.AddRef(ex.alloc, goextract.UnresolvedRef{
 		FromID: fromID, Name: nameNode.Utf8Text(ex.src), PkgAlias: pkgAlias, Kind: goextract.RefKindCalls, Line: line, Col: col, EndLine: goextract.EndLine(call), EndCol: goextract.EndCol(call),
-		ReceiverType: receiverType, ArgCount: args.Count(), HasSpread: args.Spread, ArgTypes: args.Types, ArgLabels: args.Labels,
+		ReceiverType: receiverType, ArgCount: args.Count(), HasSpread: args.Spread, ArgTypes: args.Types(), ArgLabels: args.Labels,
 	})
 }
 
@@ -539,9 +530,9 @@ func (ex *extractor) recordScopedCall(fromID string, call *tree_sitter.Node) {
 
 	pkgAlias, receiverType := ex.scope(ex.env, scope)
 	args := ex.callArgs(ex.env, call.ChildByFieldName("arguments"))
-	ex.result.Unresolved = append(ex.result.Unresolved, goextract.UnresolvedRef{
+	ex.result.AddRef(ex.alloc, goextract.UnresolvedRef{
 		FromID: fromID, Name: nameNode.Utf8Text(ex.src), PkgAlias: pkgAlias, Kind: goextract.RefKindCalls, Line: line, Col: col, EndLine: goextract.EndLine(call), EndCol: goextract.EndCol(call),
-		ReceiverType: receiverType, ArgCount: args.Count(), HasSpread: args.Spread, ArgTypes: args.Types, ArgLabels: args.Labels,
+		ReceiverType: receiverType, ArgCount: args.Count(), HasSpread: args.Spread, ArgTypes: args.Types(), ArgLabels: args.Labels,
 	})
 }
 

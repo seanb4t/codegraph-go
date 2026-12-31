@@ -620,8 +620,8 @@ type AffectedResult struct {
 	Files         []string   `json:"files"`
 	AffectedTests []Location `json:"affectedTests"`
 	// Notes says why the list can miss a test: the index skipped a test
-	// file, or a language has a limit (testLimit). Affected says which
-	// files give a note.
+	// file or one of Files, or a language has a limit (testLimit). Affected
+	// says which files give a note.
 	Notes []string `json:"notes,omitempty"`
 }
 
@@ -872,9 +872,10 @@ func isTestSymbol(n *schema.Node) bool {
 // The walk follows only stored calls, as Callers does. A test that
 // reaches a changed file only through an interface value is not listed.
 //
-// Notes starts with the note about the test files that the index skipped, if
-// there is one. It does not depend on files, because the index does not know
-// what a skipped file calls.
+// Notes starts with the note about the files that the index skipped among
+// files, and the note about the test files that it skipped, if there are any.
+// The second does not depend on files, because the index does not know what a
+// skipped file calls.
 //
 // Notes also holds the testLimit of each given file, and of each file that the
 // walk reaches and that is no test file by its name. A given file can be a
@@ -987,9 +988,7 @@ func (e *Engine) Affected(files []string, depth int) (AffectedResult, error) {
 	if err != nil {
 		return AffectedResult{}, err
 	}
-	if note := skipped.testNote(); note != "" {
-		notes = slices.Insert(notes, 0, note)
-	}
+	notes = slices.Concat(skipped.affectedNotes(fileSet), notes)
 
 	return AffectedResult{Files: files, AffectedTests: tests, Notes: notes}, nil
 }

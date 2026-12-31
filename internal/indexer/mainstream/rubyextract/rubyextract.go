@@ -1,8 +1,6 @@
 package rubyextract
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
 	"path"
 	"strings"
@@ -27,14 +25,7 @@ import (
 // LanguageSpec.ModuleKey (an unconditional, directory-relative path
 // identity) — Extract never overrides FileResult.ImportPath.
 func Extract(p parser.Parser, moduleKey, relPath string, src []byte) (goextract.FileResult, error) {
-	sum := sha256.Sum256(src)
-	result := goextract.FileResult{
-		ImportPath:  moduleKey,
-		RelPath:     relPath,
-		Language:    "ruby",
-		ContentHash: hex.EncodeToString(sum[:]),
-		Imports:     make(map[string]string),
-	}
+	result := goextract.NewFileResult("ruby", moduleKey, relPath, src)
 
 	tree, err := p.Parse(src, nil)
 	if err != nil {
@@ -161,7 +152,7 @@ func (ex *extractor) maybeEmitRequire(call *tree_sitter.Node) {
 	}
 
 	pos := call.StartPosition()
-	ex.result.Unresolved = append(ex.result.Unresolved, goextract.UnresolvedRef{
+	ex.result.AddRef(ex.alloc, goextract.UnresolvedRef{
 		FromID: ex.fileID, Name: requirePath, Kind: goextract.RefKindImports,
 		Line: int32(pos.Row) + 1, Col: int32(pos.Column),
 	})
@@ -310,7 +301,7 @@ func (ex *extractor) emitSuperclass(classID string, scNode *tree_sitter.Node) {
 		pkgAlias = name
 	}
 	pos := scNode.StartPosition()
-	ex.result.Unresolved = append(ex.result.Unresolved, goextract.UnresolvedRef{
+	ex.result.AddRef(ex.alloc, goextract.UnresolvedRef{
 		FromID: classID, Name: name, PkgAlias: pkgAlias, Kind: goextract.RefKindEmbeds,
 		Line: int32(pos.Row) + 1, Col: int32(pos.Column),
 	})
@@ -457,17 +448,17 @@ func (ex *extractor) recordCall(fromID string, call *tree_sitter.Node) {
 
 	receiver := call.ChildByFieldName("receiver")
 	if receiver == nil {
-		ex.result.Unresolved = append(ex.result.Unresolved, goextract.UnresolvedRef{
+		ex.result.AddRef(ex.alloc, goextract.UnresolvedRef{
 			FromID: fromID, Name: name, Kind: goextract.RefKindCalls, Line: line, Col: col, EndLine: goextract.EndLine(call), EndCol: goextract.EndCol(call),
-			ArgCount: args.Count(), HasSpread: args.Spread, ArgTypes: args.Types, ArgLabels: args.Labels,
+			ArgCount: args.Count(), HasSpread: args.Spread, ArgTypes: args.Types(), ArgLabels: args.Labels,
 		})
 		return
 	}
 
 	pkgAlias, receiverType := ex.receiver(ex.env, receiver)
-	ex.result.Unresolved = append(ex.result.Unresolved, goextract.UnresolvedRef{
+	ex.result.AddRef(ex.alloc, goextract.UnresolvedRef{
 		FromID: fromID, Name: name, PkgAlias: pkgAlias, Kind: goextract.RefKindCalls, Line: line, Col: col, EndLine: goextract.EndLine(call), EndCol: goextract.EndCol(call),
-		ReceiverType: receiverType, ArgCount: args.Count(), HasSpread: args.Spread, ArgTypes: args.Types, ArgLabels: args.Labels,
+		ReceiverType: receiverType, ArgCount: args.Count(), HasSpread: args.Spread, ArgTypes: args.Types(), ArgLabels: args.Labels,
 	})
 }
 

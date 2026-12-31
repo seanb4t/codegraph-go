@@ -270,7 +270,7 @@ func (ex *extractor) emitFieldsForClass(classID, className string, body *tree_si
 		if d.inBody {
 			if right := d.stmt.ChildByFieldName("right"); right != nil {
 				pos := d.name.StartPosition()
-				ex.result.Unresolved = append(ex.result.Unresolved, goextract.UnresolvedRef{
+				ex.result.AddRef(ex.alloc, goextract.UnresolvedRef{
 					FromID: classID, Name: name, PkgAlias: "", ReceiverType: className, Kind: goextract.RefKindReferences,
 					Line: int32(pos.Row) + 1, Col: int32(pos.Column), Access: goextract.AccessWrite, Value: ex.valueRef(right),
 				})
@@ -379,7 +379,7 @@ func (ex *extractor) emitField(classID, className, name string, d fieldDecl) str
 func (ex *extractor) captureInitializer(fromID string, value *tree_sitter.Node, whole bool) {
 	before := len(ex.result.Unresolved)
 	ex.captureExprRead(fromID, value)
-	goextract.BindInitializer(ex.result, ex.fileID, fromID, before, whole, ex.valueRef(value) != nil, mayHoldFunction(value))
+	goextract.BindInitializer(ex.result, ex.alloc, ex.fileID, fromID, before, whole, ex.valueRef(value) != nil, mayHoldFunction(value))
 	walkDescendants(value, func(n *tree_sitter.Node) bool {
 		switch n.Kind() {
 		case "lambda":
@@ -453,7 +453,7 @@ func (ex *extractor) captureWrite(fromID string, expr *tree_sitter.Node, access 
 	case "identifier":
 		alias, name := ex.bareName(expr)
 		pos := expr.StartPosition()
-		ex.result.Unresolved = append(ex.result.Unresolved, goextract.UnresolvedRef{
+		ex.result.AddRef(ex.alloc, goextract.UnresolvedRef{
 			FromID: fromID, Name: name, PkgAlias: alias, Kind: goextract.RefKindReferences,
 			Line: int32(pos.Row) + 1, Col: int32(pos.Column), Access: access, Value: value,
 		})

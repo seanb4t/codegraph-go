@@ -112,6 +112,10 @@ func (e *Engine) coverageMeta() (*schema.Meta, error) {
 	return meta, nil
 }
 
+// extractionFailed reports whether f is the record of a file whose extraction
+// failed. The index holds no symbol of such a file.
+func extractionFailed(f *schema.File) bool { return len(f.GetErrors()) > 0 }
+
 // CoverageSummary reports the discovered-vs-indexed denominator for the
 // graph e reads (Phase 10 HLT-05). A graph whose Meta lacks has_coverage
 // (a pre-Phase-10 graph, or a store with no Meta record at all) returns
@@ -131,12 +135,12 @@ func (e *Engine) CoverageSummary() (CoverageSummary, error) {
 	if err != nil {
 		return CoverageSummary{}, err
 	}
-	var indexed, extractionFailed int64
+	var indexed, failed int64
 	for fit.Next() {
-		if len(fit.File().GetErrors()) == 0 {
-			indexed++
+		if extractionFailed(fit.File()) {
+			failed++
 		} else {
-			extractionFailed++
+			indexed++
 		}
 	}
 	ferr := fit.Err()
@@ -167,10 +171,10 @@ func (e *Engine) CoverageSummary() (CoverageSummary, error) {
 
 	return CoverageSummary{
 		Known:            true,
-		Discovered:       indexed + extractionFailed + fileLevel,
+		Discovered:       indexed + failed + fileLevel,
 		Indexed:          indexed,
 		Excluded:         excludedTotal,
-		ExtractionFailed: extractionFailed,
+		ExtractionFailed: failed,
 		ExcludedByReason: byReason,
 	}, nil
 }
@@ -274,7 +278,7 @@ func (e *Engine) CoverageRows(opts CoverageRowsOptions) (CoveragePage, error) {
 				}
 			}
 			f := fit.File()
-			if len(f.GetErrors()) == 0 {
+			if !extractionFailed(f) {
 				continue
 			}
 			rows = append(rows, CoverageRow{
@@ -341,13 +345,14 @@ func (e *Engine) CoverageRows(opts CoverageRowsOptions) (CoveragePage, error) {
 }
 
 // coverageExtractionDetail joins f's Errors into one display string,
-// replacing repoRoot (when non-empty) with "." (T-10-05: never leak the
-// absolute host checkout path onto the wire) and cutting the result at
+// replacing repoRoot (when non-empty) with "." where it starts a path
+// (T-10-05: never leak the absolute host checkout path onto the wire), as
+// in "open /repo/a.go", and cutting the result at
 // coverageDetailMaxBytes on a rune boundary.
 func coverageExtractionDetail(f *schema.File, repoRoot string) string {
 	detail := strings.Join(f.GetErrors(), "; ")
 	if repoRoot != "" {
-		detail = strings.ReplaceAll(detail, repoRoot, ".")
+		detail = strings.ReplaceAll(" "+detail, " "+repoRoot+"/", " ./")[1:]
 	}
 	return truncateAtRuneBoundary(detail, coverageDetailMaxBytes)
 }

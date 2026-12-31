@@ -229,7 +229,7 @@ func dbSizeBytes(storeDir string) (int64, error) {
 // from GetMeta's indexer-stamped Meta.EdgeCount aggregate
 // (internal/indexer/resolve.go) — a separate read from edgesByKind, not a
 // sum of it. skipped holds the counts of SkippedSources, which scans the
-// records of the skipped paths.
+// file records again and the records of the skipped paths.
 //
 // A full edge scan is now UNCONDITIONAL on every status call — previously
 // this method read only Meta.EdgeCount and never scanned edges at all.

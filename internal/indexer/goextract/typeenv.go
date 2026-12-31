@@ -6,6 +6,8 @@ import (
 	"strings"
 
 	tree_sitter "github.com/tree-sitter/go-tree-sitter"
+
+	"github.com/seanb4t/codegraph-go/internal/indexer/nodeid"
 )
 
 // TypeEnv holds the names that one function body can see and their static
@@ -22,6 +24,11 @@ type TypeEnv struct {
 	// language where a bare name never names a member. A lookup from a
 	// scope below passes over it, and LookupAbove reads it.
 	members bool
+	// alloc counts the types.
+	alloc *nodeid.Allocator
+	// written is the last type that DeclareIn got, and typ is its type
+	// name. The variables of one declaration share them.
+	written, typ string
 }
 
 // binding is one declaration of a name: its type, the byte where the
@@ -37,17 +44,17 @@ type binding struct {
 const WholeBody = ^uint32(0)
 
 // NewTypeEnv returns an empty environment whose lookups fall back to
-// parent. parent can be nil.
-func NewTypeEnv(parent *TypeEnv) *TypeEnv {
-	return &TypeEnv{parent: parent, names: make(map[string][]binding)}
+// parent. parent can be nil. a counts the long types (DeclareIn).
+func NewTypeEnv(a *nodeid.Allocator, parent *TypeEnv) *TypeEnv {
+	return &TypeEnv{parent: parent, names: make(map[string][]binding), alloc: a}
 }
 
 // NewMemberEnv returns an empty environment for the members of a type
 // that code reaches only through the receiver word, as `this.f` in
 // TypeScript. Lookup and LookupAt from a scope below do not see its
 // names.
-func NewMemberEnv() *TypeEnv {
-	return &TypeEnv{names: make(map[string][]binding), members: true}
+func NewMemberEnv(a *nodeid.Allocator) *TypeEnv {
+	return &TypeEnv{names: make(map[string][]binding), members: true, alloc: a}
 }
 
 // Declare records name with its type as written, or "" for none, visible
@@ -61,11 +68,23 @@ func (e *TypeEnv) Declare(name, typ string) {
 // block that holds it. A second declaration with the same span and a
 // different type makes the type unknown. A declaration at or after the
 // end of its scope is visible nowhere and is dropped.
+//
+// A type longer than MaxRecordedTypeLen counts for the file. A shorter one
+// does not: some extractors make the environment of the fields again for
+// each method, so the sum would grow with a class of normal size.
 func (e *TypeEnv) DeclareIn(name, typ string, at, end uint32) {
 	if e == nil || name == "" || at >= end {
 		return
 	}
-	typ = TypeName(typ)
+	if typ != e.written {
+		e.written, e.typ = typ, TypeName(typ)
+	}
+	typ = e.typ
+	size := 0
+	if len(typ) > MaxRecordedTypeLen {
+		size = len(typ)
+	}
+	e.alloc.AddSize(size)
 	for i, b := range e.names[name] {
 		if b.at == at && b.end == end {
 			if b.typ != typ {

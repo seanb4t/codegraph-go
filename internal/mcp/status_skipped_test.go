@@ -1,9 +1,11 @@
 package mcp
 
 import (
+	"cmp"
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"testing"
 
 	"github.com/seanb4t/codegraph-go/internal/graphstore/storetest"
@@ -21,8 +23,10 @@ func TestStatusToolSkippedLine(t *testing.T) {
 			"\n**Languages:**\n- go: 1\n" +
 			"\nIndex is up to date.\n"
 	}
+	const oneFile = "package a\n\nfunc A() {}\n"
 	for _, tc := range []struct {
 		name    string
+		source  string // of a.go; oneFile when empty
 		records []*schema.ExcludedFile
 		want    string
 	}{
@@ -41,10 +45,19 @@ func TestStatusToolSkippedLine(t *testing.T) {
 			},
 			want: text(""),
 		},
+		{
+			name:   "a file whose extraction failed",
+			source: "package a\n\nvar deep = 1" + strings.Repeat(" + 1", 11_000) + "\n",
+			want: "**CodeGraph Status**\n\n**Files indexed:** 1\n" +
+				"**Files skipped:** 1 source file (extraction failed 1); list: codegraph status --skipped\n" +
+				"**Total nodes:** 0\n**Total edges:** 0\n**Database size:** <SIZE> MB\n**Backend:** pebble\n" +
+				"\n**Nodes by Kind:**\n\n**Edges by Kind:**\n\n**Languages:**\n- go: 1\n" +
+				"\nIndex is up to date.\n",
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
-			if err := os.WriteFile(filepath.Join(dir, "a.go"), []byte("package a\n\nfunc A() {}\n"), 0o644); err != nil {
+			if err := os.WriteFile(filepath.Join(dir, "a.go"), []byte(cmp.Or(tc.source, oneFile)), 0o644); err != nil {
 				t.Fatal(err)
 			}
 			indexFixture(t, dir)

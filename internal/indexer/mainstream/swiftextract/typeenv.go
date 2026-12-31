@@ -65,7 +65,7 @@ func (ex *extractor) declareProperty(env *goextract.TypeEnv, p *tree_sitter.Node
 
 // fieldsOf returns the environment of a type body's properties.
 func (ex *extractor) fieldsOf(typeDecl *tree_sitter.Node) *goextract.TypeEnv {
-	env := goextract.NewTypeEnv(nil)
+	env := goextract.NewTypeEnv(ex.alloc, nil)
 	if typeDecl == nil {
 		return env
 	}
@@ -91,7 +91,7 @@ func (ex *extractor) bodyEnv(decl *tree_sitter.Node) *goextract.TypeEnv {
 			typeName = n.Utf8Text(ex.src)
 		}
 	}
-	env := goextract.NewTypeEnv(fields)
+	env := goextract.NewTypeEnv(ex.alloc, fields)
 	env.Declare("self", typeName)
 	params, _, _ := collectParams(decl, ex.src)
 	for _, p := range params {
@@ -189,7 +189,7 @@ func (ex *extractor) callArgs(env *goextract.TypeEnv, call *tree_sitter.Node) go
 		} else if k := a.NamedChildCount(); k > 0 {
 			typ = ex.exprType(env, a.NamedChild(k-1))
 		}
-		ca.Types = append(ca.Types, typ)
+		ca.AddType(ex.alloc, typ)
 		ca.Labels = append(ca.Labels, label)
 	}
 	return ca

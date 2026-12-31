@@ -108,7 +108,7 @@ func (ex *extractor) captureName(fromID string, n *tree_sitter.Node, access stri
 	case ex.owner != "":
 		ref.ReceiverType, ref.ImplicitReceiver = ex.owner, true
 	}
-	ex.result.Unresolved = append(ex.result.Unresolved, ref)
+	ex.result.AddRef(ex.alloc, ref)
 }
 
 // captureWrite records the target expr of an assignment or an update

@@ -1,10 +1,12 @@
 package extract
 
 import (
+	"errors"
 	"fmt"
 	"sort"
 
 	"github.com/seanb4t/codegraph-go/internal/indexer/goextract"
+	"github.com/seanb4t/codegraph-go/internal/indexer/nodeid"
 	"github.com/seanb4t/codegraph-go/internal/parser"
 	"github.com/seanb4t/codegraph-go/internal/schema"
 )
@@ -139,9 +141,20 @@ func RegisteredLanguageExtensions() map[string]string {
 
 // File extracts one file's source with spec and the parser p. moduleKey is
 // the file's cross-file symbol-index key. A per-file problem is recorded on
-// the result's Err, and a non-nil error means the batch cannot go on.
+// the result's Err, and a non-nil error means the batch cannot go on. A file
+// whose text passes nodeid.MaxSize gets a new result with no symbols, so
+// nothing of the text stays.
 func File(spec LanguageSpec, p parser.Parser, moduleKey, relPath string, src []byte) (goextract.FileResult, error) {
-	r, err := spec.Extract(p, moduleKey, relPath, src)
+	var r goextract.FileResult
+	err := nodeid.Bounded(func() (err error) {
+		r, err = spec.Extract(p, moduleKey, relPath, src)
+		return err
+	})
+	if errors.Is(err, nodeid.ErrTooLarge) {
+		r = goextract.NewFileResult(spec.ID, moduleKey, relPath, src)
+		r.Err = err
+		return r, nil
+	}
 	if err != nil {
 		return goextract.FileResult{}, fmt.Errorf("indexer: extracting %s: %w", relPath, err)
 	}

@@ -38,7 +38,7 @@ func (ex *extractor) enclosingImplType(decl *tree_sitter.Node) string {
 // structFieldsOf returns the environment of a struct item's fields. A
 // field of a tuple struct has its index as its name.
 func (ex *extractor) structFieldsOf(structItem *tree_sitter.Node) *goextract.TypeEnv {
-	env := goextract.NewTypeEnv(nil)
+	env := goextract.NewTypeEnv(ex.alloc, nil)
 	body := structItem.ChildByFieldName("body")
 	if body == nil {
 		return env
@@ -74,7 +74,7 @@ func (ex *extractor) structFieldsOf(structItem *tree_sitter.Node) *goextract.Typ
 // because Rust code names a field only through a value (fieldType).
 func (ex *extractor) bodyEnv(decl *tree_sitter.Node) *goextract.TypeEnv {
 	implType := ex.enclosingImplType(decl)
-	env := goextract.NewTypeEnv(nil)
+	env := goextract.NewTypeEnv(ex.alloc, nil)
 	env.Declare("self", implType)
 	if params := decl.ChildByFieldName("parameters"); params != nil {
 		for i := uint(0); i < params.NamedChildCount(); i++ {
@@ -245,7 +245,7 @@ func (ex *extractor) callArgs(env *goextract.TypeEnv, args *tree_sitter.Node) go
 		if a.Kind() == "attribute_item" {
 			continue
 		}
-		ca.Types = append(ca.Types, ex.exprType(env, a))
+		ca.AddType(ex.alloc, ex.exprType(env, a))
 	}
 	return ca
 }

@@ -1,8 +1,6 @@
 package rustextract
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
 	"slices"
 	"strings"
@@ -28,14 +26,7 @@ import (
 // LanguageSpec.ModuleKey (crate name + Cargo-convention module path) —
 // Extract never overrides FileResult.ImportPath.
 func Extract(p parser.Parser, moduleKey, relPath string, src []byte) (goextract.FileResult, error) {
-	sum := sha256.Sum256(src)
-	result := goextract.FileResult{
-		ImportPath:  moduleKey,
-		RelPath:     relPath,
-		Language:    "rust",
-		ContentHash: hex.EncodeToString(sum[:]),
-		Imports:     make(map[string]string),
-	}
+	result := goextract.NewFileResult("rust", moduleKey, relPath, src)
 
 	tree, err := p.Parse(src, nil)
 	if err != nil {
@@ -83,7 +74,7 @@ func Extract(p parser.Parser, moduleKey, relPath string, src []byte) (goextract.
 	// type. Then come the types of every module, so an impl block finds its
 	// type in whatever module and order the source declares it (mirrors
 	// goextract/pyextract's ordering discipline).
-	ex.scopes = newScopes(moduleKey, relPath, root, src)
+	ex.scopes = newScopes(ex.alloc, moduleKey, relPath, root, src)
 	ex.byPath = make(map[string]*scope, len(ex.scopes))
 	for _, s := range slices.Backward(ex.scopes) {
 		ex.byPath[s.path] = s
@@ -94,6 +85,11 @@ func Extract(p parser.Parser, moduleKey, relPath string, src []byte) (goextract.
 	ex.inEachScope(ex.collectImpls)
 	ex.inEachScope(ex.collectFunctions)
 	ex.inEachScope(ex.collectRootMacros)
+	if ex.err != nil {
+		result = goextract.NewFileResult("rust", moduleKey, relPath, src)
+		result.Err = ex.err
+		return result, nil
+	}
 
 	goextract.FinalizeIDs(ex.alloc, root, &result)
 	return result, nil
@@ -133,6 +129,8 @@ type extractor struct {
 	ranges parser.RangeParser
 	// scratch is a copy of src for these parses, or nil before the first.
 	scratch []byte
+	// err is the reason to give the file no symbols, or nil.
+	err error
 	// macroDepth counts the macro invocations around the code under
 	// extraction whose arguments the extractor reads.
 	macroDepth int
@@ -224,7 +222,7 @@ func rustVisibility(decl *tree_sitter.Node) string {
 // declarations. The names that the leaves give are in the scope.
 func (ex *extractor) emitUses(leaves []useLeaf) {
 	for _, l := range leaves {
-		ex.result.Unresolved = append(ex.result.Unresolved, goextract.UnresolvedRef{
+		ex.result.AddRef(ex.alloc, goextract.UnresolvedRef{
 			FromID: ex.fileID, Name: l.written, Kind: goextract.RefKindImports, Line: l.line, Col: l.col,
 		})
 	}
@@ -267,7 +265,7 @@ func (ex *extractor) emitImpl(impl *tree_sitter.Node) {
 		if alias, traitName, ok := ex.traitRef(traitNode); ok {
 			if implID != "" {
 				pos := traitNode.StartPosition()
-				ex.result.Unresolved = append(ex.result.Unresolved, goextract.UnresolvedRef{
+				ex.result.AddRef(ex.alloc, goextract.UnresolvedRef{
 					FromID: implID, Name: traitName, PkgAlias: alias, Kind: goextract.RefKindEmbeds,
 					Line: int32(pos.Row) + 1, Col: int32(pos.Column),
 				})
@@ -544,9 +542,9 @@ func (ex *extractor) recordCall(fromID string, call *tree_sitter.Node) {
 	case "identifier":
 		pkgAlias, name := ex.bareCallee(fn.Utf8Text(ex.src))
 		args := ex.callArgs(ex.env, call.ChildByFieldName("arguments"))
-		ex.result.Unresolved = append(ex.result.Unresolved, goextract.UnresolvedRef{
+		ex.result.AddRef(ex.alloc, goextract.UnresolvedRef{
 			FromID: fromID, Name: name, PkgAlias: pkgAlias, Kind: goextract.RefKindCalls, Line: line, Col: col, EndLine: goextract.EndLine(call), EndCol: goextract.EndCol(call),
-			ArgCount: args.Count(), HasSpread: args.Spread, ArgTypes: args.Types,
+			ArgCount: args.Count(), HasSpread: args.Spread, ArgTypes: args.Types(),
 		})
 	case "field_expression":
 		field := fn.ChildByFieldName("field")
@@ -556,9 +554,9 @@ func (ex *extractor) recordCall(fromID string, call *tree_sitter.Node) {
 		}
 		pkgAlias, receiverType := ex.receiver(ex.env, value)
 		args := ex.callArgs(ex.env, call.ChildByFieldName("arguments"))
-		ex.result.Unresolved = append(ex.result.Unresolved, goextract.UnresolvedRef{
+		ex.result.AddRef(ex.alloc, goextract.UnresolvedRef{
 			FromID: fromID, Name: field.Utf8Text(ex.src), PkgAlias: pkgAlias, Kind: goextract.RefKindCalls, Line: line, Col: col, EndLine: goextract.EndLine(call), EndCol: goextract.EndCol(call),
-			ReceiverType: receiverType, ArgCount: args.Count(), HasSpread: args.Spread, ArgTypes: args.Types,
+			ReceiverType: receiverType, ArgCount: args.Count(), HasSpread: args.Spread, ArgTypes: args.Types(),
 		})
 	case "scoped_identifier":
 		nameNode := fn.ChildByFieldName("name")
@@ -567,9 +565,9 @@ func (ex *extractor) recordCall(fromID string, call *tree_sitter.Node) {
 		}
 		pkgAlias, receiverType, name := ex.pathCallee(fn.ChildByFieldName("path"), nameNode.Utf8Text(ex.src))
 		args := ex.callArgs(ex.env, call.ChildByFieldName("arguments"))
-		ex.result.Unresolved = append(ex.result.Unresolved, goextract.UnresolvedRef{
+		ex.result.AddRef(ex.alloc, goextract.UnresolvedRef{
 			FromID: fromID, Name: name, PkgAlias: pkgAlias, Kind: goextract.RefKindCalls, Line: line, Col: col, EndLine: goextract.EndLine(call), EndCol: goextract.EndCol(call),
-			ReceiverType: receiverType, ArgCount: args.Count(), HasSpread: args.Spread, ArgTypes: args.Types,
+			ReceiverType: receiverType, ArgCount: args.Count(), HasSpread: args.Spread, ArgTypes: args.Types(),
 		})
 	}
 }

@@ -8,6 +8,7 @@ import (
 	tree_sitter "github.com/tree-sitter/go-tree-sitter"
 
 	"github.com/seanb4t/codegraph-go/internal/indexer/goextract"
+	"github.com/seanb4t/codegraph-go/internal/indexer/nodeid"
 )
 
 // useLeaf is one name that a use declaration gives, or a glob.
@@ -33,12 +34,12 @@ type useLeaf struct {
 // useLeaves returns the leaves of the use declarations among the children
 // of root, in source order. complete is false when a limit left one out
 // (leavesOf).
-func useLeaves(root *tree_sitter.Node, src []byte, fits func(size int) bool) (out []useLeaf, complete bool) {
+func useLeaves(root *tree_sitter.Node, src []byte, takeText func(size int)) (out []useLeaf, complete bool) {
 	complete = true
 	for i := uint(0); i < root.NamedChildCount(); i++ {
 		decl := root.NamedChild(i)
 		if decl.Kind() == "use_declaration" {
-			leaves, all := leavesOf(decl, src, fits)
+			leaves, all := leavesOf(decl, src, takeText)
 			out = append(out, leaves...)
 			complete = complete && all
 		}
@@ -48,9 +49,9 @@ func useLeaves(root *tree_sitter.Node, src []byte, fits func(size int) bool) (ou
 
 // leavesOf returns the leaves of one use declaration, which can hold
 // lists inside lists. It leaves out what is inside more than maxPathNames
-// lists, and each path whose size fits refuses: each path in a list repeats
-// the path before the list. complete is false when it left one out.
-func leavesOf(decl *tree_sitter.Node, src []byte, fits func(size int) bool) (out []useLeaf, complete bool) {
+// lists, and complete is false when it left one out. Each path in a list
+// repeats the path before the list, so takeText counts the size of each.
+func leavesOf(decl *tree_sitter.Node, src []byte, takeText func(size int)) (out []useLeaf, complete bool) {
 	arg := decl.ChildByFieldName("argument")
 	if arg == nil {
 		return nil, true
@@ -71,14 +72,10 @@ func leavesOf(decl *tree_sitter.Node, src []byte, fits func(size int) bool) (out
 			complete = false
 			return
 		}
-		// under returns the path of c below the lists around it, or the zero
-		// leaf when the path does not fit.
+		// under returns the path of c below the lists around it.
 		under := func(c *tree_sitter.Node) useLeaf {
 			text := c.Utf8Text(src)
-			if !fits(len(written) + len(text)) {
-				complete = false
-				return useLeaf{}
-			}
+			takeText(len(written) + len(text))
 			l := useLeaf{written: joinRustPath(written, text)}
 			if c.Kind() == "self" && len(prefix) > 0 {
 				l.path, l.self = prefix, true
@@ -297,8 +294,8 @@ func (b *bodyNames) add(root *tree_sitter.Node, src []byte) {
 				b.items[local.Utf8Text(src)] = true
 			}
 		case "use_declaration":
-			left := maxPathText
-			leaves, complete := leavesOf(n, src, func(size int) bool { left -= size; return left >= 0 })
+			text := 0
+			leaves, complete := leavesOf(n, src, func(size int) { text += size; nodeid.CheckSize(text) })
 			b.partial = b.partial || !complete
 			for _, l := range leaves {
 				if l.local != "" {

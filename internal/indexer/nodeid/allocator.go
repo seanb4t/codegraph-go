@@ -108,6 +108,9 @@ type Allocator struct {
 	filePath string
 	decls    []declaration
 	seen     map[string]bool
+	// size is what the extraction counted until now, and besides the part of
+	// it that is no text of the result (add).
+	size, besides int
 }
 
 type declaration struct {
@@ -123,8 +126,11 @@ func NewAllocator(filePath string) *Allocator {
 
 // Declare records a declaration of kind, qualifiedName and signatureKey
 // that starts at startByte, and returns its provisional id. Declaring the
-// same occurrence twice returns the same id.
+// same occurrence twice returns the same id. The declaration counts with its
+// name, its key and the path of the file, which the store repeats for each
+// declaration (AddRecord).
 func (a *Allocator) Declare(kind, qualifiedName, signatureKey string, startByte uint) string {
+	a.AddRecord(len(qualifiedName) + len(signatureKey) + len(a.filePath))
 	prov := DeclID(kind, qualifiedName, a.filePath, signatureKey) + "@" + strconv.FormatUint(uint64(startByte), 10)
 	if !a.seen[prov] {
 		a.seen[prov] = true
@@ -141,7 +147,11 @@ func (a *Allocator) Declare(kind, qualifiedName, signatureKey string, startByte 
 // After the rewrite, Finalize scans every exported field of result. It
 // returns an error if a provisional id is left anywhere, for example in a
 // field that RewriteIDs does not know, so that a provisional id never
-// reaches the store.
+// reaches the store. The scan also adds up the strings, and stops the
+// extraction when they and all that the result does not hold are above MaxSize
+// (Bounded). So this is the whole size of the file, also for a field that no
+// call counted before. A string counts as often as result holds it. An id does
+// not count, because RecordSize covers it.
 func (a *Allocator) Finalize(result IDFields) error {
 	sorted := make([]declaration, len(a.decls))
 	copy(sorted, a.decls)
@@ -173,24 +183,31 @@ func (a *Allocator) Finalize(result IDFields) error {
 		}
 	}
 
+	ids := 0
 	result.RewriteIDs(func(id string) string {
 		if f, ok := final[id]; ok {
-			return f
+			id = f
 		}
+		ids += len(id)
 		return id
 	})
 
-	if path, ok := findString(reflect.ValueOf(result), a.seen); ok {
+	size := a.besides
+	if path, ok := findString(reflect.ValueOf(result), func(s string) bool {
+		size += len(s)
+		return a.seen[s]
+	}); ok {
 		return fmt.Errorf("nodeid: result%s still holds a provisional id after Finalize", path)
 	}
+	CheckSize(size - ids)
 	return nil
 }
 
 // findString walks the exported fields, elements, map keys and map values
-// reachable from v and reports the first string in want, with its path
-// relative to v. The path is built only on the way back from a match, so
+// reachable from v and reports the first string that want accepts, with its
+// path relative to v. The path is built only on the way back from a match, so
 // a walk that finds nothing builds no text.
-func findString(v reflect.Value, want map[string]bool) (string, bool) {
+func findString(v reflect.Value, want func(string) bool) (string, bool) {
 	switch v.Kind() {
 	case reflect.Pointer, reflect.Interface:
 		if v.IsNil() {
@@ -198,7 +215,7 @@ func findString(v reflect.Value, want map[string]bool) (string, bool) {
 		}
 		return findString(v.Elem(), want)
 	case reflect.String:
-		return "", want[v.String()]
+		return "", want(v.String())
 	case reflect.Struct:
 		t := v.Type()
 		for i := range v.NumField() {

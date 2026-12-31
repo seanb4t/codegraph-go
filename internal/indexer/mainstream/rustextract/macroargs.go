@@ -56,7 +56,8 @@ func (ex *extractor) macroArgs(inv *tree_sitter.Node) *tree_sitter.Node {
 // parseMacroArgs parses the token tree args as a Rust expression. Each
 // node of the result has its place in the file. The result is nil for
 // arguments that are no Rust expression, also when only a part of them is
-// none. The caller closes the tree.
+// none. The caller closes the tree. A failure of the parser sets ex.err,
+// because the calls would be lost with no reason.
 //
 // At the top level of a source the grammar takes an expression only as a
 // statement, so a semicolon stands after the arguments during the parse.
@@ -82,6 +83,7 @@ func (ex *extractor) parseMacroArgs(args *tree_sitter.Node) *parser.Tree {
 		ex.scratch[semicolon] = ex.src[semicolon]
 	}
 	if err != nil {
+		ex.err = err
 		return nil
 	}
 	if native, ok := tree.Inner().(*tree_sitter.Tree); !ok || native.RootNode().HasError() {
@@ -115,7 +117,7 @@ func (ex *extractor) readMacro(fromID string, inv *tree_sitter.Node) {
 	body, env := ex.body, ex.env
 	ex.body = newBodyNames(body)
 	ex.body.add(root, ex.src)
-	ex.env = goextract.NewTypeEnv(env)
+	ex.env = goextract.NewTypeEnv(ex.alloc, env)
 	ex.declareLocals(ex.env, root)
 	ex.macroDepth++
 	ex.readCalls(fromID, root)

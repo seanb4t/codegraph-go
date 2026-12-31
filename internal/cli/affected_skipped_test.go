@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"maps"
 	"testing"
 
 	"github.com/seanb4t/codegraph-go/internal/schema"
@@ -27,6 +28,7 @@ func TestAffectedNotesSkippedTests(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
 		records []*schema.ExcludedFile
+		more    map[string]string
 		file    string
 		args    []string
 		want    string
@@ -62,6 +64,38 @@ func TestAffectedNotesSkippedTests(t *testing.T) {
 			want: testOfA,
 		},
 		{
+			name: "a test file whose extraction failed",
+			more: map[string]string{"deep_test.go": deepGo},
+			file: "a.go",
+			want: testOfA + "note: the index skipped 1 test file, so a test can be missing; see codegraph status --skipped\n",
+		},
+		{
+			name: "a given file whose extraction failed",
+			more: map[string]string{"deep.go": deepGo},
+			file: "deep.go",
+			want: "no test files found\nnote: the index skipped 1 given file, so a test that reaches it can be missing; see codegraph status --skipped\n",
+		},
+		{
+			name:    "given files that the index skipped",
+			records: skipped(3, "big%d.go", sizeLimit),
+			file:    "big0.go",
+			args:    []string{"big1.go", "a.go"},
+			want:    testOfA + "note: the index skipped 2 given files, so a test that reaches them can be missing; see codegraph status --skipped\n",
+		},
+		{
+			name:    "a given test file that the index skipped",
+			records: goTests,
+			file:    "t/a0_test.go",
+			want: "no test files found\nnote: the index skipped 1 given file, so a test that reaches it can be missing; see codegraph status --skipped\n" +
+				"note: " + skipped329Note + "\n",
+		},
+		{
+			name:    "a given file with an ignored name",
+			records: []*schema.ExcludedFile{{Path: "_old.go", Reason: ignoredName}},
+			file:    "_old.go",
+			want:    "no test files affected\n",
+		},
+		{
 			name:    "a test file with an ignored name",
 			records: []*schema.ExcludedFile{{Path: "_old_test.go", Reason: ignoredName}},
 			file:    "a.go",
@@ -91,7 +125,9 @@ func TestAffectedNotesSkippedTests(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			dir := indexedWithSkipped(t, sources, tc.records...)
+			files := maps.Clone(sources)
+			maps.Copy(files, tc.more)
+			dir := indexedWithSkipped(t, files, tc.records...)
 			run := func(args ...string) string {
 				out, _, err := execCmd(append([]string{"affected", tc.file, "-p", dir}, args...)...)
 				if err != nil {

@@ -40,7 +40,7 @@ func (ex *extractor) declaredType(d *tree_sitter.Node) (typ, module string) {
 // be longer than the written type when the name that the module exports
 // is longer than the local name.
 func (ex *extractor) exportedType(d *tree_sitter.Node) (typ, module string) {
-	typ = ex.declaratorType(goextract.NewTypeEnv(nil), d, true)
+	typ = ex.declaratorType(goextract.NewTypeEnv(ex.alloc, nil), d, true)
 	if typ == "" || len(typ) > goextract.MaxRecordedTypeLen {
 		return "", ""
 	}

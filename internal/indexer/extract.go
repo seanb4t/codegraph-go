@@ -2,7 +2,9 @@ package indexer
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path"
 	"runtime"
@@ -146,13 +148,18 @@ func extractWithFactory(files []discover.DiscoveredFile, limit int, newParser pa
 func extractOne(parsers *parserCache, f discover.DiscoveredFile) (goextract.FileResult, error) {
 	src, err := os.ReadFile(f.AbsPath)
 	if err != nil {
+		// The index stores the text of the error, so it names the
+		// file from the root of the repository, which can move.
+		if pathErr, ok := errors.AsType[*fs.PathError](err); ok {
+			err = pathErr.Err
+		}
 		return goextract.FileResult{
 			ImportPath:  f.ImportPath,
 			RelPath:     f.RelPath,
 			Language:    f.Language,
 			MtimeUnixNs: f.MtimeUnixNs,
 			SizeBytes:   f.SizeBytes,
-			Err:         fmt.Errorf("indexer: reading %s: %w", f.AbsPath, err),
+			Err:         fmt.Errorf("reading ./%s: %w", f.RelPath, err),
 		}, nil
 	}
 	// Discover only emits files whose extension matched a registered

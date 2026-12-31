@@ -11,7 +11,7 @@ import (
 // fieldsOf returns the environment of a type body's fields and
 // properties with their declared types.
 func (ex *extractor) fieldsOf(body *tree_sitter.Node) *goextract.TypeEnv {
-	env := goextract.NewTypeEnv(nil)
+	env := goextract.NewTypeEnv(ex.alloc, nil)
 	if body == nil {
 		return env
 	}
@@ -75,7 +75,7 @@ func (ex *extractor) declareVariables(env *goextract.TypeEnv, vd *tree_sitter.No
 // bodyEnv returns the environment of one method body: `this`, the
 // parameters, and every local declared in the body.
 func (ex *extractor) bodyEnv(fields *goextract.TypeEnv, typeName string, decl *tree_sitter.Node) *goextract.TypeEnv {
-	env := goextract.NewTypeEnv(fields)
+	env := goextract.NewTypeEnv(ex.alloc, fields)
 	env.Declare("this", typeName)
 	for _, p := range collectParams(decl, ex.src) {
 		env.Declare(p.Name, p.Type)
@@ -196,7 +196,7 @@ func (ex *extractor) callArgs(env *goextract.TypeEnv, args *tree_sitter.Node) go
 		if k := a.NamedChildCount(); k > 0 {
 			typ = ex.exprType(env, a.NamedChild(k-1))
 		}
-		ca.Types = append(ca.Types, typ)
+		ca.AddType(ex.alloc, typ)
 	}
 	return ca
 }

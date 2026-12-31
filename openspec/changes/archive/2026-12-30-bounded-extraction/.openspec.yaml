@@ -1,0 +1,18 @@
+schema: spec-driven-reviewed
+created: 2026-12-30
+goal: >-
+  "Fix GitHub issue #621: one source file can crash the indexer or use gigabytes
+  of memory."
+
+  "One bad file never ends the run and never uses up the memory. The rest of the
+  repository gets its index, and the user can see which file was skipped or cut,
+  and why. This holds for each language, not only for the ones in the issue."
+
+  "Prefer one rule for all languages over a limit per extractor."
+
+  "Choose each limit from measurements with a wide margin; no real file may lose
+  a declaration or an edge."
+
+  "An incremental sync must give the same store as a new index."
+
+  The operator then chose a limit of 10,000 levels.

@@ -26,7 +26,7 @@ func structName(typ string) string {
 // under it. Each struct_type is walked one time, also when its
 // declaration names several fields.
 func (ex *extractor) structFieldsOf(structType *tree_sitter.Node) *TypeEnv {
-	env := NewTypeEnv(nil)
+	env := NewTypeEnv(ex.alloc, nil)
 	list := FirstNamedChildOfKind(structType, "field_declaration_list")
 	if list == nil {
 		return env
@@ -142,7 +142,7 @@ func rangeTypes(typ string) (first, second string) {
 // variable declaration takes the type of its right-hand side when
 // exprType knows it.
 func (ex *extractor) bodyEnv(decl *tree_sitter.Node) *TypeEnv {
-	env := NewTypeEnv(nil)
+	env := NewTypeEnv(ex.alloc, nil)
 	if tps := decl.ChildByFieldName("type_parameters"); tps != nil {
 		walkDescendants(tps, func(n *tree_sitter.Node) bool {
 			if n.Kind() != "type_parameter_declaration" {
@@ -428,10 +428,10 @@ func (ex *extractor) callArgs(env *TypeEnv, args *tree_sitter.Node) CallArgs {
 			if c.NamedChildCount() > 0 {
 				typ = ex.exprType(env, c.NamedChild(0))
 			}
-			ca.Types = append(ca.Types, typ)
+			ca.AddType(ex.alloc, typ)
 			continue
 		}
-		ca.Types = append(ca.Types, ex.exprType(env, c))
+		ca.AddType(ex.alloc, ex.exprType(env, c))
 	}
 	return ca
 }

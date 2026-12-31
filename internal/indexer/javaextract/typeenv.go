@@ -12,7 +12,7 @@ import (
 // fieldsOf returns the environment of a class body's fields: each
 // field_declaration's declarators with the field's type.
 func (ex *extractor) fieldsOf(body *tree_sitter.Node) *goextract.TypeEnv {
-	env := goextract.NewTypeEnv(nil)
+	env := goextract.NewTypeEnv(ex.alloc, nil)
 	if body == nil {
 		return env
 	}
@@ -44,7 +44,7 @@ func (ex *extractor) fieldsOf(body *tree_sitter.Node) *goextract.TypeEnv {
 // components, an enum its constants and its fields, and an interface its
 // fields. Inside the body of such a type, `this` has no known type.
 func (ex *extractor) bodyEnv(fields *goextract.TypeEnv, typeName string, decl *tree_sitter.Node) *goextract.TypeEnv {
-	env := goextract.NewTypeEnv(fields)
+	env := goextract.NewTypeEnv(ex.alloc, fields)
 	env.Declare("this", typeName)
 	for _, p := range collectParams(decl, ex.src) {
 		env.Declare(p.Name, p.Type)
@@ -59,7 +59,7 @@ func (ex *extractor) bodyEnv(fields *goextract.TypeEnv, typeName string, decl *t
 // field: `this` and every name that the expression declares, such as a
 // pattern variable or the parameter of a lambda.
 func (ex *extractor) initializerEnv(fields *goextract.TypeEnv, typeName string, value *tree_sitter.Node) *goextract.TypeEnv {
-	env := goextract.NewTypeEnv(fields)
+	env := goextract.NewTypeEnv(ex.alloc, fields)
 	env.Declare("this", typeName)
 	ex.declareLocals(env, value)
 	return env
@@ -354,7 +354,7 @@ func (ex *extractor) callArgs(env *goextract.TypeEnv, args *tree_sitter.Node) go
 	}
 	for i := uint(0); i < args.NamedChildCount(); i++ {
 		a := args.NamedChild(i)
-		ca.Types = append(ca.Types, ex.exprType(env, a))
+		ca.AddType(ex.alloc, ex.exprType(env, a))
 	}
 	return ca
 }

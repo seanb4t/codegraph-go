@@ -1,8 +1,6 @@
 package cextract
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
 	"strings"
 
@@ -27,15 +25,8 @@ import (
 // in-source module declaration, so Extract never overrides
 // FileResult.ImportPath (see types.go).
 func Extract(p parser.Parser, moduleKey, relPath string, src []byte) (goextract.FileResult, error) {
-	sum := sha256.Sum256(src)
 	language := languageForExt(relPath)
-	result := goextract.FileResult{
-		ImportPath:  moduleKey,
-		RelPath:     relPath,
-		Language:    language,
-		ContentHash: hex.EncodeToString(sum[:]),
-		Imports:     make(map[string]string),
-	}
+	result := goextract.NewFileResult(language, moduleKey, relPath, src)
 
 	tree, err := p.Parse(src, nil)
 	if err != nil {
@@ -204,7 +195,7 @@ func (ex *extractor) emitInclude(decl *tree_sitter.Node) {
 		return
 	}
 	pos := decl.StartPosition()
-	ex.result.Unresolved = append(ex.result.Unresolved, goextract.UnresolvedRef{
+	ex.result.AddRef(ex.alloc, goextract.UnresolvedRef{
 		FromID: ex.fileID, Name: trimmed, Kind: goextract.RefKindImports,
 		Line: int32(pos.Row) + 1, Col: int32(pos.Column),
 		Quoted: pathNode.Kind() == "string_literal",
@@ -283,7 +274,7 @@ func (ex *extractor) collectSupertypes(id string, decl *tree_sitter.Node) {
 				continue
 			}
 			pos := n.StartPosition()
-			ex.result.Unresolved = append(ex.result.Unresolved, goextract.UnresolvedRef{
+			ex.result.AddRef(ex.alloc, goextract.UnresolvedRef{
 				FromID: id, Name: n.Utf8Text(ex.src), Kind: goextract.RefKindEmbeds,
 				Line: int32(pos.Row) + 1, Col: int32(pos.Column),
 			})
@@ -522,7 +513,7 @@ func (ex *extractor) emitOutOfLineMethod(decl *tree_sitter.Node, scope, name str
 		// the paired header) — Pass 2 resolves this once it has a global,
 		// cross-file symbol index.
 		pos := decl.StartPosition()
-		ex.result.Unresolved = append(ex.result.Unresolved, goextract.UnresolvedRef{
+		ex.result.AddRef(ex.alloc, goextract.UnresolvedRef{
 			FromID: id, Name: scope, Kind: goextract.RefKindContains,
 			Line: int32(pos.Row) + 1, Col: int32(pos.Column),
 		})
@@ -645,9 +636,9 @@ func (ex *extractor) recordCall(fromID string, call *tree_sitter.Node) {
 	switch fn.Kind() {
 	case "identifier":
 		args := ex.callArgs(ex.env, call.ChildByFieldName("arguments"))
-		ex.result.Unresolved = append(ex.result.Unresolved, goextract.UnresolvedRef{
+		ex.result.AddRef(ex.alloc, goextract.UnresolvedRef{
 			FromID: fromID, Name: fn.Utf8Text(ex.src), Kind: goextract.RefKindCalls, Line: line, Col: col, EndLine: goextract.EndLine(call), EndCol: goextract.EndCol(call),
-			ArgCount: args.Count(), HasSpread: args.Spread, ArgTypes: args.Types,
+			ArgCount: args.Count(), HasSpread: args.Spread, ArgTypes: args.Types(),
 		})
 	case "field_expression":
 		field := fn.ChildByFieldName("field")
@@ -657,9 +648,9 @@ func (ex *extractor) recordCall(fromID string, call *tree_sitter.Node) {
 		}
 		pkgAlias, receiverType := ex.receiver(ex.env, arg)
 		args := ex.callArgs(ex.env, call.ChildByFieldName("arguments"))
-		ex.result.Unresolved = append(ex.result.Unresolved, goextract.UnresolvedRef{
+		ex.result.AddRef(ex.alloc, goextract.UnresolvedRef{
 			FromID: fromID, Name: field.Utf8Text(ex.src), PkgAlias: pkgAlias, Kind: goextract.RefKindCalls, Line: line, Col: col, EndLine: goextract.EndLine(call), EndCol: goextract.EndCol(call),
-			ReceiverType: receiverType, ArgCount: args.Count(), HasSpread: args.Spread, ArgTypes: args.Types,
+			ReceiverType: receiverType, ArgCount: args.Count(), HasSpread: args.Spread, ArgTypes: args.Types(),
 		})
 	case "qualified_identifier":
 		nameNode := fn.ChildByFieldName("name")
@@ -680,9 +671,9 @@ func (ex *extractor) recordCall(fromID string, call *tree_sitter.Node) {
 			receiverType = scope.Utf8Text(ex.src)
 		}
 		args := ex.callArgs(ex.env, call.ChildByFieldName("arguments"))
-		ex.result.Unresolved = append(ex.result.Unresolved, goextract.UnresolvedRef{
+		ex.result.AddRef(ex.alloc, goextract.UnresolvedRef{
 			FromID: fromID, Name: name, Kind: goextract.RefKindCalls, Line: line, Col: col, EndLine: goextract.EndLine(call), EndCol: goextract.EndCol(call),
-			ReceiverType: receiverType, ArgCount: args.Count(), HasSpread: args.Spread, ArgTypes: args.Types,
+			ReceiverType: receiverType, ArgCount: args.Count(), HasSpread: args.Spread, ArgTypes: args.Types(),
 		})
 	}
 }
