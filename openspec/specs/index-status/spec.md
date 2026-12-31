@@ -8,7 +8,7 @@ Tells a person or an agent what the index holds and which source files it leaves
 
 ### Requirement: Status counts the skipped source files
 
-WHEN the index skipped at least one source file, `codegraph status` SHALL print one line with their number, the number for each reason, and the command that lists them. A skipped source file is a file with the extension of a supported language that the index left out for a reason other than an ignore rule. The reasons SHALL be in order of their number, the largest first, and then by name.
+WHEN the index skipped at least one source file, `codegraph status` SHALL print one line with their number, the number for each reason, and the command that lists them. A skipped source file is a file with the extension of a supported language that the index left out for a reason other than an ignore rule, or a file whose extraction failed. The reason of the second kind is `extraction failed`. The reasons SHALL be in order of their number, the largest first, and then by name.
 
 #### Scenario: Files with a build constraint and a large file
 
@@ -45,6 +45,11 @@ WHEN the index skipped at least one source file, `codegraph status` SHALL print 
 - **WHEN** a user runs `codegraph status` in a terminal with colors on the index of the first scenario
 - **THEN** the output without its color codes is the plain output
 
+#### Scenario: A file whose extraction failed
+
+- **WHEN** the file record of `gen/deep.js` holds an extraction error, the index records 1 source file with the reason size limit, and a user runs `codegraph status`
+- **THEN** the line has `2 source files (extraction failed 1, size limit 1)`
+
 ### Requirement: The status tool prints the skipped source files in one line
 
 WHEN the index skipped at least one source file, `codegraph_status` SHALL print one line with the facts of the line of `codegraph status`. The tool SHALL accept no argument for a list.
@@ -62,7 +67,7 @@ WHEN the index skipped at least one source file, `codegraph_status` SHALL print 
 
 ### Requirement: Status in JSON carries the counts of the skipped source files
 
-`codegraph status --json` SHALL hold an object `skipped` with the number of skipped source files in `sourceFiles` and an object `byReason` from the name of a reason to its number. The other keys SHALL stay as they are. The name of a reason is in lower case with hyphens, such as `build-tag` and `size-limit`.
+`codegraph status --json` SHALL hold an object `skipped` with the number of skipped source files in `sourceFiles` and an object `byReason` from the name of a reason to its number. The other keys SHALL stay as they are. The name of a reason is in lower case with hyphens, such as `build-tag`, `size-limit` and `extraction-failed`.
 
 #### Scenario: The counts
 
@@ -74,9 +79,14 @@ WHEN the index skipped at least one source file, `codegraph_status` SHALL print 
 - **WHEN** the index records no skipped source file, and a user runs `codegraph status --json`
 - **THEN** the value of `skipped` is `{"sourceFiles":0,"byReason":{}}`
 
+#### Scenario: A failed extraction in the counts
+
+- **WHEN** the file record of one source file holds an extraction error, the index skipped no other source file, and a user runs `codegraph status --json`
+- **THEN** the value of `skipped` is `{"sourceFiles":1,"byReason":{"extraction-failed":1}}`
+
 ### Requirement: Status lists the skipped source files on request
 
-WHEN a user runs `codegraph status --skipped`, the output SHALL list each skipped source file with its reason after the output of `codegraph status`, in the order of the paths. It SHALL then give the number of the other skipped paths for each reason, in the order of the reasons in the line, and SHALL NOT list those paths. The list SHALL have no limit.
+WHEN a user runs `codegraph status --skipped`, the output SHALL list each skipped source file with its reason after the output of `codegraph status`, in the order of the paths. It SHALL then give the number of the other skipped paths for each reason, in the order of the reasons in the line, and SHALL NOT list those paths. The list SHALL have no limit. The row of a file whose extraction failed SHALL give the text of the error, with no path outside the repository and at most 256 bytes long.
 
 #### Scenario: The list
 
@@ -106,6 +116,12 @@ WHEN a user runs `codegraph status --skipped`, the output SHALL list each skippe
 
 - **WHEN** the path of a skipped source file holds an escape character, and a user runs `codegraph status --skipped` in a terminal with colors
 - **THEN** the output holds no escape character from the path
+
+#### Scenario: A failed extraction in the list
+
+- **WHEN** the file record of `gen/deep.js` holds the error `nested more than 10,000 levels deep`, and a user runs `codegraph status --skipped`
+- **THEN** the output has the row `gen/deep.js  extraction failed, nested more than 10,000 levels deep`
+- **AND** with `--json`, `skipped.files` holds `{"path":"gen/deep.js","reason":"extraction-failed","detail":"nested more than 10,000 levels deep"}`
 
 ### Requirement: Status claims nothing about an index with no record of skipped files
 
