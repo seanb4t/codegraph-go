@@ -34,10 +34,10 @@ One source file can also use gigabytes of memory. A Go file with a type name of 
 | Limit | Value | Largest in real files | Margin |
 |---|---|---|---|
 | Levels of the syntax tree | 10,000 | 968, `tables17.0.0.go` of `golang.org/x/text` | 10 times |
-| Symbols and references of a file | 64 MiB | 27.9 MiB, a build of sql.js | 2.3 times |
+| Symbols and references of a file | 64 MiB | 28.0 MiB, a build of sql.js | 2.3 times |
 | Indentation widths of a Python file | 380 | 105, `test_email.py` of Python | 3 times |
 
-The first row comes from 85,761 files: the locked corpora, pebble, ripgrep, a Go module cache and 40 npm packages. The second comes from 744,495 files: the same kinds of source, and a Cargo registry and installed tools. The next largest file of it, after three builds of sql.js, has 18.5 MiB. The third comes from 39,916 Python files of the corpora and of installed Python versions. The test suites of the Go compiler are in the second row. Those of other compilers, which hold files made to be deep, were not measured.
+The first row comes from 85,761 files: the locked corpora, pebble, ripgrep, a Go module cache and 40 npm packages. The second comes from 752,985 files: the same kinds of source, and a Cargo registry and installed tools. The next largest file of it, after three builds of sql.js, has 18.5 MiB. The third comes from 39,916 Python files of the corpora and of installed Python versions. The test suites of the Go compiler are in the second row. Those of other compilers, which hold files made to be deep, were not measured.
 
 One file below the limits uses at most 1.1 GB in a run. A higher limit gives a wider margin and a higher peak.
 
