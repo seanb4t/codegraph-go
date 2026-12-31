@@ -1,0 +1,213 @@
+package indexer
+
+import (
+	"maps"
+	"path/filepath"
+	"slices"
+	"testing"
+
+	"github.com/seanb4t/codegraph-go/internal/graphstore"
+	"github.com/seanb4t/codegraph-go/internal/indexer/goextract"
+)
+
+// reparseStep is one edit of a scenario and the files that its sync must
+// reparse, in path order. A nil content removes the file.
+type reparseStep struct {
+	name     string
+	files    map[string]*string
+	reparsed []string
+	check    func(*testing.T, graphstore.Reader)
+}
+
+// runReparseSteps indexes files, then applies and syncs each step. After
+// each one, the sync must have reparsed the files of the step and no other
+// file, and the store must equal a fresh index.
+func runReparseSteps(t *testing.T, files map[string]string, steps []reparseStep) {
+	t.Helper()
+	root := writeFixture(t, files)
+	storeDir := t.TempDir()
+	if _, err := Run(root, storeDir, Options{}); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	var reparsed []string
+	syncReparsedHook = func(paths []string) { reparsed = paths }
+	t.Cleanup(func() { syncReparsedHook = nil })
+	for _, s := range steps {
+		for path, content := range s.files {
+			if content == nil {
+				removeAt(t, root, path)
+				continue
+			}
+			writeFile(t, filepath.Join(root, path), *content)
+		}
+		reparsed = nil
+		if _, err := Sync(root, storeDir, Options{}); err != nil {
+			t.Fatalf("Sync after %q: %v", s.name, err)
+		}
+		t.Run(s.name, func(t *testing.T) {
+			if !slices.Equal(reparsed, s.reparsed) {
+				t.Errorf("the sync reparsed %q, want %q", reparsed, s.reparsed)
+			}
+			requireSyncEqualsRun(t, root, storeDir)
+			if s.check != nil {
+				r, done := openSnapshot(t, storeDir)
+				defer done()
+				s.check(t, r)
+			}
+		})
+	}
+}
+
+// TestSyncReparsesBindingDependents edits one end of a chain of Go package
+// variables: fn.Fn holds a function of lib, alias.Alias holds fn.Fn, and
+// call.run calls through alias.Alias. far.go reads another variable of the
+// file call.go. An edit that changes no binding reparses the edited file and
+// the files with an edge to one of its declarations, which for lib.go are
+// fn.go and the file of the derived call. An edit that changes what a
+// variable of the chain holds also reparses each file that reads a later
+// variable of the chain, and never far.go, whose edges cannot change.
+func TestSyncReparsesBindingDependents(t *testing.T) {
+	const (
+		lib   = "package lib\n\nfunc List() {}\n\nfunc Other() {}\n"
+		fn    = "package fn\n\nimport \"example.com/m/lib\"\n\nvar Fn = lib.List\n"
+		alias = "package alias\n\nimport \"example.com/m/fn\"\n\nvar Alias = fn.Fn\n"
+		call  = "package call\n\nimport \"example.com/m/alias\"\n\nvar Count = 1\n\nfunc run() { alias.Alias() }\n"
+		far   = "package far\n\nimport \"example.com/m/call\"\n\nvar Total = call.Count\n"
+
+		otherFn = "package fn\n\nimport \"example.com/m/lib\"\n\nvar Fn = lib.Other\n"
+		write   = "package fn\n\nimport \"example.com/m/lib\"\n\nfunc init() { Fn = lib.Other }\n"
+		broken  = "package fn\n\nfunc broken() {\n\tx := (\n}\n"
+	)
+	run := declRef{"call/call.go", goextract.KindFunction, "run"}
+	list, other, none := callsOnly(run, "lib/lib.go List"), callsOnly(run, "lib/lib.go Other"), callsOnly(run)
+	chain := func(edited ...string) []string {
+		return slices.Sorted(slices.Values(append(edited, "alias/alias.go", "call/call.go")))
+	}
+	runReparseSteps(t, map[string]string{
+		"go.mod":         "module example.com/m\n\ngo 1.27\n",
+		"lib/lib.go":     lib,
+		"fn/fn.go":       fn,
+		"alias/alias.go": alias,
+		"call/call.go":   call,
+		"far/far.go":     far,
+	}, []reparseStep{
+		{"a comment beside the function", map[string]*string{"lib/lib.go": new(lib + "\n// a comment\n")},
+			[]string{"call/call.go", "fn/fn.go", "lib/lib.go"}, list},
+		{"a comment beside the first variable", map[string]*string{"fn/fn.go": new(fn + "\n// a comment\n")},
+			[]string{"alias/alias.go", "fn/fn.go"}, list},
+		{"a comment beside the last variable", map[string]*string{"alias/alias.go": new(alias + "\n// a comment\n")},
+			[]string{"alias/alias.go", "call/call.go"}, list},
+		{"another initializer", map[string]*string{"fn/fn.go": new(otherFn)}, chain("fn/fn.go"), other},
+		{"the first initializer again", map[string]*string{"fn/fn.go": new(fn)}, chain("fn/fn.go"), list},
+		{"a new competing write", map[string]*string{"fn/write.go": new(write)}, chain("fn/write.go"), none},
+		{"a comment beside the write", map[string]*string{"fn/write.go": new(write + "\n// a comment\n")}, []string{"fn/write.go"}, none},
+		{"the write goes", map[string]*string{"fn/write.go": nil}, chain(), list},
+		{"a syntax error in the package of the variable", map[string]*string{"fn/broken.go": new(broken)}, chain("fn/broken.go"), none},
+		{"a comment in the file with the syntax error", map[string]*string{"fn/broken.go": new(broken + "\n// a comment\n")}, []string{"fn/broken.go"}, none},
+		{"the file with the syntax error goes", map[string]*string{"fn/broken.go": nil}, chain(), list},
+		{"another name for the variable", map[string]*string{"fn/fn.go": new("package fn\n\nimport \"example.com/m/lib\"\n\nvar Fn2 = lib.List\n")},
+			chain("fn/fn.go"), none},
+		{"the name that alias.go waits on", map[string]*string{"fn/fn.go": new(fn)}, chain("fn/fn.go"), list},
+		{"the function goes", map[string]*string{"lib/lib.go": new("package lib\n\nfunc Other() {}\n")}, chain("fn/fn.go", "lib/lib.go"), none},
+		{"the function comes back", map[string]*string{"lib/lib.go": new(lib)}, chain("fn/fn.go", "lib/lib.go"), list},
+	})
+}
+
+// TestSyncReparsesVariableTypeDependents changes the recorded type of a Go
+// package variable. The files that call a method through it are reparsed,
+// and a comment beside the variable does not reach the files that only read
+// a variable of those files.
+func TestSyncReparsesVariableTypeDependents(t *testing.T) {
+	const (
+		types = "package p\n\ntype A struct{}\n\nfunc (A) Run() {}\n\ntype B struct{}\n\nfunc (B) Run() {}\n"
+		value = "package p\n\nvar Value A\n"
+		use   = "package p\n\nvar Uses = 1\n\nfunc use() { Value.Run() }\n"
+		far   = "package p\n\nvar Total = Uses\n"
+	)
+	src := declRef{"use.go", goextract.KindFunction, "use"}
+	runReparseSteps(t, map[string]string{
+		"go.mod": "module example.com/m\n\ngo 1.27\n", "types.go": types, "value.go": value, "use.go": use, "far.go": far,
+	}, []reparseStep{
+		{"a comment", map[string]*string{"value.go": new(value + "\n// a comment\n")}, []string{"use.go", "value.go"}, callsOnly(src, "types.go A.Run")},
+		{"another type", map[string]*string{"value.go": new("package p\n\nvar Value B\n")}, []string{"use.go", "value.go"}, callsOnly(src, "types.go B.Run")},
+	})
+}
+
+// TestSyncReparsesDamagedBindingDependents has a Go package variable with
+// no initializer and one write from another package. A first syntax error in
+// either package ends the call through the variable, so the two files that
+// refer to the variable are reparsed although no value changes.
+func TestSyncReparsesDamagedBindingDependents(t *testing.T) {
+	const damage = "\n\nfunc damage() {\n\tx := (\n}\n"
+	src := declRef{"call/call.go", goextract.KindFunction, "run"}
+	called, none := callsOnly(src, "lib/lib.go List"), callsOnly(src)
+	runReparseSteps(t, map[string]string{
+		"go.mod":       "module example.com/m\n\ngo 1.27\n",
+		"lib/lib.go":   "package lib\n\nfunc List() {}\n",
+		"fn/fn.go":     "package fn\n\nvar Fn func()\n",
+		"set/set.go":   "package set\n\nimport (\n\t\"example.com/m/fn\"\n\t\"example.com/m/lib\"\n)\n\nfunc init() { fn.Fn = lib.List }\n",
+		"call/call.go": "package call\n\nimport \"example.com/m/fn\"\n\nfunc run() { fn.Fn() }\n",
+	}, []reparseStep{
+		{"a new file beside the write", map[string]*string{"set/more.go": new("package set\n\n// a comment\n")}, []string{"set/more.go"}, called},
+		{"an error in the package of the write", map[string]*string{"set/broken.go": new("package set" + damage)}, []string{"call/call.go", "set/broken.go", "set/set.go"}, none},
+		{"that error goes", map[string]*string{"set/broken.go": nil}, []string{"call/call.go", "set/set.go"}, called},
+		{"an error in the package of the variable", map[string]*string{"fn/broken.go": new("package fn" + damage)}, []string{"call/call.go", "fn/broken.go", "set/set.go"}, none},
+		{"the other error goes", map[string]*string{"fn/broken.go": nil}, []string{"call/call.go", "set/set.go"}, called},
+	})
+}
+
+// TestSyncReparsesFieldBindingDependents has a constant or a variable that
+// holds a class field, and a file that calls through it. A subclass can
+// write a field, so a first subclass in a new file ends the call, and the
+// calling file is reparsed although no value of the chain changes. A comment
+// beside the field reaches only the file that reads it.
+func TestSyncReparsesFieldBindingDependents(t *testing.T) {
+	for _, tc := range []struct {
+		name, ext, comment string
+		run, lib, link     string
+		call, sub          string
+	}{
+		{
+			name: "TypeScript", ext: ".ts", comment: "\n// a comment\n",
+			run:  "export function run() {}\n",
+			lib:  "import { run } from './run'\nexport class Conf { static hook = run }\n",
+			link: "import { Conf } from './lib'\nexport const direct = Conf.hook\n",
+			call: "import { direct } from './link'\nexport function go() { direct() }\n",
+			sub:  "import { Conf } from './lib'\nexport class Sub extends Conf {}\n",
+		},
+		{
+			name: "Python", ext: ".py", comment: "\n# a comment\n",
+			run:  "def run():\n    pass\n",
+			lib:  "from run import run\n\n\nclass Conf:\n    hook = run\n",
+			link: "from lib import Conf\n\ndirect = Conf.hook\n",
+			call: "from link import direct\n\n\ndef go():\n    direct()\n",
+			sub:  "from lib import Conf\n\n\nclass Sub(Conf):\n    pass\n",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			run, lib, link, call, sub := "run"+tc.ext, "lib"+tc.ext, "link"+tc.ext, "call"+tc.ext, "sub"+tc.ext
+			src := declRef{call, goextract.KindFunction, "go"}
+			runReparseSteps(t, map[string]string{run: tc.run, lib: tc.lib, link: tc.link, call: tc.call}, []reparseStep{
+				{"a comment", map[string]*string{lib: new(tc.lib + tc.comment)}, []string{lib, link}, callsOnly(src, run+" run")},
+				{"a first subclass", map[string]*string{sub: new(tc.sub)}, []string{call, link, sub}, callsOnly(src)},
+				{"a comment in the subclass", map[string]*string{sub: new(tc.sub + tc.comment)}, []string{sub}, callsOnly(src)},
+				{"the subclass goes", map[string]*string{sub: nil}, []string{call, link}, callsOnly(src, run+" run")},
+			})
+		})
+	}
+}
+
+// TestSyncReparsesJavaFieldReaders comments a Java class whose static field
+// initializes a field of a second class, which a third class reads. Only the
+// second class reads the edited file.
+func TestSyncReparsesJavaFieldReaders(t *testing.T) {
+	files := map[string]string{
+		"p/First.java":  "package p;\n\npublic class First {\n    static int size = 1;\n}\n",
+		"p/Second.java": "package p;\n\npublic class Second {\n    static int size = First.size;\n}\n",
+		"p/Third.java":  "package p;\n\npublic class Third {\n    int use() { return Second.size; }\n}\n",
+	}
+	runReparseSteps(t, maps.Clone(files), []reparseStep{
+		{name: "a comment", files: map[string]*string{"p/First.java": new(files["p/First.java"] + "\n// a comment\n")},
+			reparsed: []string{"p/First.java", "p/Second.java"}},
+	})
+}

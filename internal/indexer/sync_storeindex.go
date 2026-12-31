@@ -10,11 +10,11 @@ import (
 	"github.com/seanb4t/codegraph-go/internal/schema"
 )
 
-// storeIndex holds what bindingDependents, ownerDependents,
-// methodDependents and includeDependents read from every stored file, node and edge of the
-// sync snapshot r0. One scan of each fills it on first use. r0 is a
-// point-in-time snapshot that a sync never writes, so one index serves
-// every wave.
+// storeIndex holds what the dependency passes of a sync (bindingDependents,
+// ownerDependents, methodDependents and includeDependents) read from every
+// stored file, node and edge of the sync snapshot r0. One scan of each
+// fills it on first use. r0 is a point-in-time snapshot that a sync never
+// writes, so one index can serve every wave.
 type storeIndex struct {
 	r0         graphstore.Reader
 	discovered map[string]discover.DiscoveredFile
@@ -48,8 +48,10 @@ type storeIndex struct {
 	typed map[string][]string
 	// fieldName maps a field id to the name of the field.
 	fieldName map[string]string
-	// modules maps a path to its module key.
+	// modules maps a path to its module key, and damaged holds the paths of
+	// the files with a syntax error.
 	modules map[string]string
+	damaged map[string]bool
 	// class maps the id of a type, in any language, to its node, and
 	// classFiles to the files that declare it. A C# partial type can have
 	// several files, and the node of such a type has no path.
@@ -109,6 +111,7 @@ func (x *storeIndex) load() error {
 	x.fieldName = make(map[string]string)
 	x.includers = make(map[string][]string)
 	x.modules = make(map[string]string)
+	x.damaged = make(map[string]bool)
 	x.class = make(map[string]*schema.Node)
 	x.classFiles = make(map[string][]string)
 	x.classes = make(map[unresolvedKey][]string)
@@ -123,6 +126,9 @@ func (x *storeIndex) load() error {
 	for fit.Next() {
 		f := fit.File()
 		x.modules[f.GetPath()] = x.moduleOf(f.GetPath(), f.GetDeclaredModuleKey())
+		if f.GetSyntaxErrors() {
+			x.damaged[f.GetPath()] = true
+		}
 	}
 	err = fit.Err()
 	fit.Close()
@@ -174,7 +180,7 @@ func (x *storeIndex) load() error {
 		e := eit.Edge()
 		switch e.Kind {
 		case goextract.RefKindEmbeds, goextract.EdgeKindExtends, goextract.EdgeKindImplements:
-			if isSynthesizedEdge(e) {
+			if !isSupertypeEdge(e) {
 				continue
 			}
 			x.supers[e.Source] = append(x.supers[e.Source], e.Target)
@@ -240,6 +246,16 @@ func (x *storeIndex) load() error {
 	}
 	x.loaded = true
 	return nil
+}
+
+// isSupertypeEdge reports whether e goes from a type to a supertype that
+// its declaration names.
+func isSupertypeEdge(e *schema.Edge) bool {
+	switch e.Kind {
+	case goextract.RefKindEmbeds, goextract.EdgeKindExtends, goextract.EdgeKindImplements:
+		return !isSynthesizedEdge(e)
+	}
+	return false
 }
 
 // readsEmbedded reports whether the references edge e is the read of a

@@ -36,6 +36,12 @@ var syncBeforeCommitHook func()
 // that gap.
 var syncBeforeLockHook func()
 
+// syncReparsedHook, if not nil, gets the paths of the files that an
+// incremental sync reparsed, in path order, just before its commit. Sync
+// does not call it when no file changed. A test sets it to see which files
+// an edit reaches.
+var syncReparsedHook func(paths []string)
+
 // ErrStoreNewer is the sentinel of the error that Sync returns for a store
 // that a newer indexer wrote. errors.Is matches a *StoreNewerError against
 // it.
@@ -83,8 +89,10 @@ func needsRebuild(meta *schema.Meta, platform gobuild.Platform) bool {
 
 // Sync performs an incremental update of the graph at storeDir against the
 // current on-disk state of repoRoot (INDX-03): only content-hash-changed
-// files, plus their direct call-graph dependents and the files waiting on
-// a symbol this sync adds, are reparsed;
+// files, plus their direct call-graph dependents, the files waiting on
+// a symbol this sync adds, and the files whose edges depend on a fact of
+// another file that this sync changes (sync_bindings.go, sync_owners.go,
+// sync_methods.go and sync_includes.go), are reparsed;
 // a changed build constraint of a Go file, and a store of another platform,
 // reparse every file;
 // changed/deleted files' subgraphs are pruned via the x/ file-owned
@@ -603,8 +611,6 @@ func syncIncremental(repoRoot, storeDir string, opts Options, start time.Time) (
 		w.Close()
 		return Stats{}, err
 	}
-	// A file that calls through a data symbol whose writes the reparse
-	// can change is reparsed too, so its derived calls follow the writes.
 	reparsed := make([]string, 0, len(batchFiles)+len(deleted))
 	for _, f := range batchFiles {
 		reparsed = append(reparsed, f.RelPath)
@@ -615,12 +621,12 @@ func syncIncremental(repoRoot, storeDir string, opts Options, start time.Time) (
 	for _, p := range deleted {
 		inBatch[p] = true
 	}
-	// One scan of r0 serves every dependency pass of every wave.
+	// One scan of r0 serves every dependency pass of the waves of a round.
 	deps := newStoreIndex(r0, discovered)
-	// A file that reads a data symbol the reparse binds anew, or that
-	// includes a reparsed, added or deleted C or C++ file, directly or
-	// not, is reparsed too.
-	readers, err := waveDependents(deps, results, reparsed, inBatch)
+	// A file that includes a reparsed, added or deleted C or C++ file,
+	// directly or not, is reparsed too, so its bare calls look through the
+	// include graph that the sync leaves.
+	includers, err := includeDependents(deps, reparsed, inBatch)
 	if err != nil {
 		w.Close()
 		return Stats{}, err
@@ -633,101 +639,117 @@ func syncIncremental(repoRoot, storeDir string, opts Options, start time.Time) (
 		w.Close()
 		return Stats{}, err
 	}
-	waiting = mergeSortedPaths(waiting, outbid, more, readers, owners)
-	// The later waves. A file of a wave can emit a shared id that the
-	// cycle did not hold yet, or change the binding facts of a data
-	// symbol or the owner chain of a member, and the files that emit that
-	// id or refer to that symbol or member then form the next wave. The
-	// loop ends when a wave adds no file.
-	for len(waiting) > 0 {
-		waitingFiles := make([]discover.DiscoveredFile, 0, len(waiting))
-		for _, path := range waiting {
-			if inBatch[path] {
-				continue
+	waiting = mergeSortedPaths(waiting, outbid, more, includers, owners)
+	// The reparse grows in rounds. A round adds waves of files until no pass
+	// over the extraction results adds one, and then resolves the batch. The
+	// resolved graph shows which binding facts change, and the files that
+	// read an affected data symbol start the next round. The last round, and
+	// for most edits the only one, is the one that adds no file.
+	var (
+		stored *storeView
+		view   symbols.View
+		g      resolve.Graph
+	)
+	for resolved := false; !resolved; {
+		// A file of a wave can emit a shared id that the cycle did not hold
+		// yet, include another file, or change the owner chain of a member,
+		// and the files that emit that id, include that file or refer to
+		// that member then form the next wave.
+		for len(waiting) > 0 {
+			waitingFiles := make([]discover.DiscoveredFile, 0, len(waiting))
+			for _, path := range waiting {
+				if inBatch[path] {
+					continue
+				}
+				if err := pruneOwnedEdgesOnly(r0, w, path, &edgesRemoved); err != nil {
+					w.Close()
+					return Stats{}, err
+				}
+				dependentPaths[path] = struct{}{}
+				if f, ok := discovered[path]; ok {
+					waitingFiles = append(waitingFiles, f)
+					inBatch[path] = true
+				}
 			}
-			if err := pruneOwnedEdgesOnly(r0, w, path, &edgesRemoved); err != nil {
-				w.Close()
-				return Stats{}, err
+			wave, err := Extract(waitingFiles, workers)
+			if err == nil {
+				err = internalError(wave)
 			}
-			dependentPaths[path] = struct{}{}
-			if f, ok := discovered[path]; ok {
-				waitingFiles = append(waitingFiles, f)
-				inBatch[path] = true
-			}
-		}
-		wave, err := Extract(waitingFiles, workers)
-		if err == nil {
-			err = internalError(wave)
-		}
-		if err != nil {
-			w.Close()
-			return Stats{}, err
-		}
-		batchFiles = append(batchFiles, waitingFiles...)
-		results = append(results, wave...)
-
-		before := len(shared)
-		for _, r := range wave {
-			addSharedIDs(shared, r)
-		}
-		wavePaths := make([]string, 0, len(waitingFiles))
-		for _, f := range waitingFiles {
-			wavePaths = append(wavePaths, f.RelPath)
-		}
-		if waiting, err = waveDependents(deps, wave, wavePaths, inBatch); err != nil {
-			w.Close()
-			return Stats{}, err
-		}
-		// A file of a wave did not change, but a supertype that it names
-		// can resolve now. The pass gets the results of every wave, because
-		// an earlier wave can hold the new supertype.
-		owners, err := memberDependents(deps, results, wavePaths, inBatch)
-		if err != nil {
-			w.Close()
-			return Stats{}, err
-		}
-		waiting = mergeSortedPaths(waiting, owners)
-		if len(shared) != before {
-			more, err := emitters()
 			if err != nil {
 				w.Close()
 				return Stats{}, err
 			}
-			waiting = mergeSortedPaths(waiting, more)
+			batchFiles = append(batchFiles, waitingFiles...)
+			results = append(results, wave...)
+
+			before := len(shared)
+			for _, r := range wave {
+				addSharedIDs(shared, r)
+			}
+			wavePaths := make([]string, 0, len(waitingFiles))
+			for _, f := range waitingFiles {
+				wavePaths = append(wavePaths, f.RelPath)
+			}
+			if waiting, err = includeDependents(deps, wavePaths, inBatch); err != nil {
+				w.Close()
+				return Stats{}, err
+			}
+			// A file of a wave did not change, but a supertype that it names
+			// can resolve now. The pass gets the results of every wave, because
+			// an earlier wave can hold the new supertype.
+			owners, err := memberDependents(deps, results, wavePaths, inBatch)
+			if err != nil {
+				w.Close()
+				return Stats{}, err
+			}
+			waiting = mergeSortedPaths(waiting, owners)
+			if len(shared) != before {
+				more, err := emitters()
+				if err != nil {
+					w.Close()
+					return Stats{}, err
+				}
+				waiting = mergeSortedPaths(waiting, more)
+			}
 		}
-	}
-	// A later wave appends its files out of path order, and the merge of
-	// a shared node takes its copies in the order of the declarations.
-	sort.SliceStable(results, func(i, j int) bool { return results[i].RelPath < results[j].RelPath })
+		// A later wave appends its files out of path order, and the merge of
+		// a shared node takes its copies in the order of the declarations.
+		sort.SliceStable(results, func(i, j int) bool { return results[i].RelPath < results[j].RelPath })
 
-	// The store-seeded index must exclude every path whose symbol
-	// identity is being superseded or removed: the reparse batch (about
-	// to be overlaid fresh) AND deleted files (never re-extracted, so a
-	// deleted symbol must not remain resolvable via the stale store scan
-	// — RESEARCH Pitfall 1's store-seeding must not leak pruned symbols).
-	excludePaths := make(map[string]bool, len(batchFiles)+len(deleted))
-	for _, f := range batchFiles {
-		excludePaths[f.RelPath] = true
-	}
-	for _, p := range deleted {
-		excludePaths[p] = true
-	}
+		// The index and the view each hold most of the store, so the index
+		// does not stay in memory beside the view. A later pass fills it
+		// again.
+		before, err := storedBindingFacts(deps, inBatch)
+		if err != nil {
+			w.Close()
+			return Stats{}, err
+		}
+		deps = newStoreIndex(r0, discovered)
+		// The view takes from the store no file of the batch, whose symbols
+		// the results replace, and no deleted file, so that a deleted symbol
+		// does not resolve (RESEARCH Pitfall 1).
+		builder := symbols.NewBuilder()
+		builder.SetPlatform(platform)
+		if stored, err = loadStoreView(r0, discovered, inBatch, shared, builder); err != nil {
+			w.Close()
+			return Stats{}, err
+		}
+		builder.AddResults(declarationsOf(results))
+		stored.addOutsideMembers(builder)
+		view = builder.Freeze()
+		if g, err = resolveGraph(results, modulePath, view); err != nil {
+			w.Close()
+			return Stats{}, err
+		}
 
-	builder := symbols.NewBuilder()
-	builder.SetPlatform(platform)
-	stored, err := loadStoreView(r0, discovered, excludePaths, shared, builder)
-	if err != nil {
-		w.Close()
-		return Stats{}, err
-	}
-	builder.AddResults(declarationsOf(results))
-	stored.addOutsideMembers(builder)
-	view := builder.Freeze()
-
-	g, err := resolveGraph(results, modulePath, view)
-	if err != nil {
-		w.Close()
-		return Stats{}, err
+		// A file that calls through a data symbol is reparsed too when the
+		// batch changes what the symbol holds, so its derived calls follow
+		// the writes.
+		if waiting, err = bindingDependents(deps, before, resolvedBindingFacts(view, g, results), inBatch); err != nil {
+			w.Close()
+			return Stats{}, err
+		}
+		resolved = len(waiting) == 0
 	}
 	nodes, packageNodes, edges, fileRecords, unresolvedCount := g.Nodes, g.PackageNodes, g.Edges, g.Files, g.Unresolved
 
@@ -955,6 +977,13 @@ func syncIncremental(repoRoot, storeDir string, opts Options, start time.Time) (
 		return Stats{}, err
 	}
 
+	if syncReparsedHook != nil {
+		paths := make([]string, len(results))
+		for i, r := range results {
+			paths[i] = r.RelPath
+		}
+		syncReparsedHook(paths)
+	}
 	if syncBeforeCommitHook != nil {
 		syncBeforeCommitHook()
 	}
@@ -1750,23 +1779,6 @@ type cFunctionFacts struct {
 
 func factsOf(n *schema.Node) cFunctionFacts {
 	return cFunctionFacts{n.GetIsExported(), n.GetPrototype(), n.GetCParamKey()}
-}
-
-// waveDependents returns, sorted, the files outside inBatch that a wave
-// of paths, with their results, makes wait: the readers of the data
-// symbols the wave binds, and the files that include one of the paths,
-// directly or not, so their bare calls look through the include graph
-// that the sync leaves.
-func waveDependents(idx *storeIndex, results []goextract.FileResult, paths []string, inBatch map[string]bool) ([]string, error) {
-	readers, err := bindingDependents(idx, results, paths, inBatch)
-	if err != nil {
-		return nil, err
-	}
-	includers, err := includeDependents(idx, paths, inBatch)
-	if err != nil {
-		return nil, err
-	}
-	return mergeSortedPaths(readers, includers), nil
 }
 
 // memberDependents returns, sorted, the files outside inBatch that refer
