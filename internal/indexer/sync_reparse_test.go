@@ -221,6 +221,90 @@ func TestSyncReparsesBareLiteralDependents(t *testing.T) {
 	})
 }
 
+// TestSyncReparsesMethodValueDependents has a struct field that holds a
+// method of a type of another package, in a keyed literal or by an
+// assignment. The file of the struct uses the file of the type, so it is
+// reparsed in each step. When the method comes or goes, the field gains or
+// loses its value.
+func TestSyncReparsesMethodValueDependents(t *testing.T) {
+	const (
+		imports = "package w\n\nimport (\n\t\"example.com/m/c\"\n\t\"example.com/m/s\"\n)\n\n"
+		conf    = "package c\n\ntype Conf struct{}\n\nfunc New() {}\n"
+		hook    = conf + "\nfunc (Conf) Hook() {}\n"
+	)
+	use := declRef{"z/z.go", goextract.KindFunction, "Use"}
+	all := []string{"c/c.go", "s/s.go", "w/w.go", "z/z.go"}
+	for _, tc := range []struct{ name, write string }{
+		{"keyed literal", "func Make(x c.Conf) s.S { return s.S{F: x.Hook} }\n"},
+		{"assignment", "func Set(x c.Conf, y *s.S) { y.F = x.Hook }\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			runReparseSteps(t, map[string]string{
+				"go.mod": "module example.com/m\n\ngo 1.27\n",
+				"c/c.go": conf,
+				"s/s.go": "package s\n\nimport \"example.com/m/c\"\n\ntype S struct{ F func() }\n\nfunc other() { c.New() }\n",
+				"w/w.go": imports + tc.write,
+				"z/z.go": "package z\n\nimport \"example.com/m/s\"\n\nfunc Use(x s.S) { x.F() }\n",
+			}, []reparseStep{
+				{"the method comes", map[string]*string{"c/c.go": new(hook)}, all, callsOnly(use, "c/c.go Conf.Hook")},
+				{"the method goes", map[string]*string{"c/c.go": new(conf)}, all, callsOnly(use)},
+				{"the method comes again", map[string]*string{"c/c.go": new(hook)}, all, callsOnly(use, "c/c.go Conf.Hook")},
+			})
+		})
+	}
+}
+
+// TestSyncReparsesLiteralValueRivals changes what the value of a keyed
+// literal resolves to, in a file that does not declare the value: the type
+// of its receiver goes, or a second declaration of its name comes.
+func TestSyncReparsesLiteralValueRivals(t *testing.T) {
+	use := declRef{"use.go", goextract.KindFunction, "use"}
+	t.Run("receiver type", func(t *testing.T) {
+		const conf = "package p\n\ntype Conf struct{}\n"
+		all := []string{"conf.go", "hook.go", "make.go", "use.go"}
+		runReparseSteps(t, map[string]string{
+			"go.mod":  "module example.com/m\n\ngo 1.27\n",
+			"conf.go": conf,
+			"hook.go": "package p\n\nfunc (Conf) Hook() {}\n",
+			"s.go":    "package p\n\ntype S struct{ F func() }\n",
+			"make.go": "package p\n\nfunc Make(x Conf) S { return S{F: x.Hook} }\n",
+			"use.go":  "package p\n\nfunc use(x S) { x.F() }\n",
+		}, []reparseStep{
+			{"the type goes", map[string]*string{"conf.go": new("package p\n")}, all, callsOnly(use)},
+			{"the type comes back", map[string]*string{"conf.go": new(conf)}, all, callsOnly(use, "hook.go Conf.Hook")},
+		})
+	})
+	t.Run("second declaration", func(t *testing.T) {
+		all := []string{"a.go", "make.go", "use.go"}
+		runReparseSteps(t, map[string]string{
+			"go.mod":  "module example.com/m\n\ngo 1.27\n",
+			"b.go":    "package p\n\nfunc Run() {}\n",
+			"s.go":    "package p\n\ntype S struct{ F func() }\n",
+			"make.go": "package p\n\nvar made = S{F: Run}\n",
+			"use.go":  "package p\n\nfunc use() { made.F() }\n",
+		}, []reparseStep{
+			{"it comes", map[string]*string{"a.go": new("package p\n\nfunc Run() {}\n")}, all, callsOnly(use, "a.go Run")},
+			{"it goes", map[string]*string{"a.go": nil}, []string{"make.go", "use.go"}, callsOnly(use, "b.go Run")},
+		})
+	})
+}
+
+// TestSyncReparsesUnknownReceiverWriters has a write to a field through a
+// package variable. A type with the name of the variable, in any package,
+// ends the write.
+func TestSyncReparsesUnknownReceiverWriters(t *testing.T) {
+	use := declRef{"z/z.go", goextract.KindFunction, "Use"}
+	runReparseSteps(t, map[string]string{
+		"go.mod": "module example.com/m\n\ngo 1.27\n",
+		"l/l.go": "package l\n",
+		"s/s.go": "package s\n\ntype S struct{ F func() }\n\nfunc A() {}\n\nfunc Make() S { return S{F: A} }\n",
+		"w/w.go": "package w\n\nimport \"example.com/m/s\"\n\nvar conf = pick()\n\nfunc pick() *s.S { return nil }\n\nfunc clear() { conf.F = nil }\n",
+		"z/z.go": "package z\n\nimport \"example.com/m/s\"\n\nfunc Use(x s.S) { x.F() }\n",
+	}, []reparseStep{
+		{"the type comes", map[string]*string{"l/l.go": new("package l\n\ntype conf struct{}\n")}, []string{"l/l.go", "s/s.go", "w/w.go", "z/z.go"}, callsOnly(use, "s/s.go A")},
+	})
+}
+
 // TestSyncReparsesReplacedFunctionCallers has a file that assigns another
 // function to a function or a method. While that file is there, a call by
 // the name of the function is no call of it, so the calling file is

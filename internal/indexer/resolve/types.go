@@ -87,6 +87,19 @@ func Types(view symbols.View, modulePath string, r goextract.FileResult) TypeOut
 			waiting = append(waiting, u)
 		}
 	}
+	// waitMember records the wait of ref on its name. A Go method used as a
+	// value also waits in the module of the type of its receiver. In the
+	// other languages with such a use, a sync matches the name in every
+	// module.
+	waitMember := func(ref goextract.UnresolvedRef) {
+		wait(ref.PkgAlias, ref.Name)
+		if r.Language != "go" || ref.ReceiverType == "" || namesPackage(r.Language, ref) {
+			return
+		}
+		if _, module, _ := rs.findType(r, ref.PkgAlias, ref.ReceiverType, "", ref.Line, ref.Col); module != "" {
+			waiting = append(waiting, &schema.UnresolvedName{ModuleKey: module, Name: ref.Name})
+		}
+	}
 	for _, ref := range r.Unresolved {
 		switch ref.Kind {
 		case goextract.RefKindCalls:
@@ -206,8 +219,13 @@ func Types(view symbols.View, modulePath string, r goextract.FileResult) TypeOut
 			targetID, ok := rs.resolveDataRef(r, ref)
 			if !ok {
 				out.unresolved++
-				wait(ref.PkgAlias, ref.Name)
+				waitMember(ref)
 				if rs.isUnknownReceiverWrite(r, ref) {
+					if recv := ref.ReceiverType; recv != "" && !isDeferred(recv) {
+						// A type of this name in any module makes the
+						// receiver a known one.
+						waiting = append(waiting, &schema.UnresolvedName{ModuleKey: AnyModule, Name: recv})
+					}
 					out.edges = append(out.edges, rs.unknownReceiverWrites(r, ref)...)
 					// A field of this name that a later sync adds can
 					// take the write too.
@@ -223,7 +241,7 @@ func Types(view symbols.View, modulePath string, r goextract.FileResult) TypeOut
 			if v := ref.Value; r.Language == "go" && v != nil && metadata[goextract.MetaBinds] == goextract.BindsUnknown {
 				// The value of a field in a literal has no reference of
 				// its own that waits on the name.
-				wait(v.PkgAlias, v.Name)
+				waitMember(valueRef(ref, v))
 			}
 			out.edges = append(out.edges, &schema.Edge{
 				Source: ref.FromID, Target: targetID, Kind: goextract.RefKindReferences,

@@ -73,7 +73,18 @@ func boundValues(e *schema.Edge) (symbol string, values []string) {
 	if goextract.IsInitBinding(e) {
 		return e.Source, []string{e.Target}
 	}
-	return e.Target, strings.Split(e.Metadata[goextract.MetaBinds], ",")
+	return e.Target, writtenValues(e)
+}
+
+// writtenValues returns the ids of the values that the references edge e
+// writes to its target, or goextract.BindsUnknown, and nothing for an edge
+// that writes none.
+func writtenValues(e *schema.Edge) []string {
+	binds := e.GetMetadata()[goextract.MetaBinds]
+	if binds == "" {
+		return nil
+	}
+	return strings.Split(binds, ",")
 }
 
 // storedBindingFacts returns the facts that the store holds for the files
@@ -89,7 +100,9 @@ func storedBindingFacts(idx *storeIndex, paths map[string]bool) (bindingFacts, e
 		}
 	}
 	for id, p := range idx.pathOf {
-		if paths[p] {
+		// The link step makes the overload sets, so the results of a
+		// reparse hold none.
+		if paths[p] && nodeid.KindOf(id) != goextract.KindOverloadSet {
 			f.declared[id] = true
 		}
 	}

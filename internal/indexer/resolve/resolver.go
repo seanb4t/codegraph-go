@@ -719,7 +719,8 @@ func (rs *resolver) inheritedRef(r goextract.FileResult, ref goextract.Unresolve
 
 // AnyModule is the module key of an unresolved name that a symbol of
 // that name in any module can resolve: the exported field that a write
-// through a receiver of unknown type can reach.
+// through a receiver of unknown type can reach, and the type that makes
+// such a receiver known.
 const AnyModule = "*"
 
 // IncludeModule is the module key of the wait of a C or C++ include on a
@@ -795,15 +796,20 @@ func (rs *resolver) dataRefMetadata(r goextract.FileResult, ref goextract.Unreso
 	if goextract.IsWriteAccess(ref.Access) {
 		md[goextract.MetaBinds] = goextract.BindsUnknown
 		if v := ref.Value; v != nil && ref.Access == goextract.AccessWrite {
-			if id, ok := rs.resolveDataRef(r, goextract.UnresolvedRef{
-				FromID: ref.FromID, Name: v.Name, PkgAlias: v.PkgAlias, ReceiverType: v.ReceiverType,
-				Kind: goextract.RefKindReferences, Line: ref.Line, Col: ref.Col,
-			}); ok {
+			if id, ok := rs.resolveDataRef(r, valueRef(ref, v)); ok {
 				md[goextract.MetaBinds] = id
 			}
 		}
 	}
 	return md
+}
+
+// valueRef returns the reference to v, the value that the write ref binds.
+func valueRef(ref goextract.UnresolvedRef, v *goextract.ValueRef) goextract.UnresolvedRef {
+	return goextract.UnresolvedRef{
+		FromID: ref.FromID, Name: v.Name, PkgAlias: v.PkgAlias, ReceiverType: v.ReceiverType,
+		Kind: goextract.RefKindReferences, Line: ref.Line, Col: ref.Col,
+	}
 }
 
 // membersOf returns the call candidates named name among the members of

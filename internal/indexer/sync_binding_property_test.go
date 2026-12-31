@@ -30,11 +30,16 @@ const (
 // variable takes the value through a static field of a class of the file. In
 // Go another file of the package has a keyed literal of a struct with the
 // value instead, and the callers call through the field of that struct.
+// With Method, the literal has the method Run of the type Job as its value.
 // Func puts a function in place of a Go variable.
 type bindingHolder struct {
-	Present, Field, Broken, Func bool
-	Value                        int
+	Present, Field, Broken, Func, Method bool
+	Value                                int
 }
+
+// bindingJob tells which declarations the Go package job has: the type Job
+// and its method Run, each in a file of its own.
+type bindingJob struct{ Type, Run bool }
 
 // bindingWriter is a file that assigns a function of the library to the
 // variable of a holder, or to its field. Test puts a Go write in a test
@@ -48,9 +53,12 @@ type bindingWriter struct {
 // disk, in one language. Callers holds the number of the holder that each
 // caller calls through. Subclass is the number of the holder whose class a
 // file of its own extends, or -1. Go has no such file.
+// Rival adds a second declaration of the function Alpha to the Go library.
 // Comments counts the comment-only edits of each file.
 type bindingTree struct {
 	Lang     string
+	Job      bindingJob
+	Rival    bool
 	Holders  [bindingHolders]bindingHolder
 	Writer   bindingWriter
 	Callers  [bindingCallers]int
@@ -64,11 +72,13 @@ type bindingTree struct {
 func drawBindingTree(t *rapid.T) *bindingTree {
 	m := &bindingTree{
 		Lang:     rapid.SampledFrom([]string{"go", "ts", "py"}).Draw(t, "lang"),
+		Job:      bindingJob{Type: true, Run: true},
 		Subclass: -1,
 		Comments: make(map[string]int),
 	}
 	for i := range m.Holders {
 		m.Holders[i] = bindingHolder{Present: true, Field: rapid.Bool().Draw(t, "field"), Value: i - 1}
+		m.Holders[i].Method = m.Lang == "go" && rapid.Bool().Draw(t, "method")
 	}
 	m.Holders[0].Value = rapid.SampledFrom([]int{-1, noValue}).Draw(t, "first value")
 	m.Callers = [bindingCallers]int{bindingHolders - 1, rapid.IntRange(0, bindingHolders-1).Draw(t, "caller")}
@@ -91,7 +101,7 @@ func (m *bindingTree) drawWriter(t *rapid.T) bindingWriter {
 func (m *bindingTree) edits() []string {
 	out := []string{"value", "field", "present", "broken", "writer", "comment"}
 	if m.Lang == "go" {
-		out = append(out, "func")
+		out = append(out, "func", "method", "job type", "job method", "rival")
 	} else {
 		out = append(out, "subclass")
 	}
@@ -137,6 +147,18 @@ func (m *bindingTree) edit(t *rapid.T) string {
 	case "func":
 		h.Func = !h.Func
 		return fmt.Sprintf("h%d is a function: %t", i, h.Func)
+	case "method":
+		h.Method = !h.Method
+		return fmt.Sprintf("the literal of h%d has a method: %t", i, h.Method)
+	case "job type":
+		m.Job.Type = !m.Job.Type
+		return fmt.Sprintf("the type Job is present: %t", m.Job.Type)
+	case "job method":
+		m.Job.Run = !m.Job.Run
+		return fmt.Sprintf("the method Run is present: %t", m.Job.Run)
+	case "rival":
+		m.Rival = !m.Rival
+		return fmt.Sprintf("the library has a second Alpha: %t", m.Rival)
 	case "subclass":
 		m.Subclass = rapid.IntRange(-1, bindingHolders-1).Draw(t, "subclass")
 		return fmt.Sprintf("the subclass extends the class of h%d", m.Subclass)
@@ -196,6 +218,15 @@ func (m *bindingTree) renderGo(out map[string]string) {
 	}
 	out["go.mod"] = "module example.com/m\n\ngo 1.27\n"
 	out["lib/lib.go"] = "package lib\n\nfunc Alpha() {}\n\nfunc Beta() {}\n"
+	if m.Rival {
+		out["lib/a.go"] = "package lib\n\nfunc Alpha() {}\n"
+	}
+	if m.Job.Type {
+		out["job/job.go"] = "package job\n\ntype Job struct{}\n"
+	}
+	if m.Job.Run {
+		out["job/run.go"] = "package job\n\nfunc (Job) Run() {}\n"
+	}
 	for i, h := range m.Holders {
 		name := fmt.Sprintf("h%d", i)
 		if h.Present {
@@ -215,7 +246,11 @@ func (m *bindingTree) renderGo(out map[string]string) {
 			if h.Value == noValue {
 				expr, imports = "Held", nil
 			}
-			out[name+"/make.go"] = header(name, imports...) + "type Conf struct{ Hook func() }\n\nfunc Make() Conf { return Conf{Hook: " + expr + "} }\n"
+			param := ""
+			if h.Method {
+				expr, imports, param = "x.Run", []string{"job"}, "x job.Job"
+			}
+			out[name+"/make.go"] = header(name, imports...) + "type Conf struct{ Hook func() }\n\nfunc Make(" + param + ") Conf { return Conf{Hook: " + expr + "} }\n"
 		}
 		if h.Broken {
 			out[name+"/broken.go"] = header(name) + damage

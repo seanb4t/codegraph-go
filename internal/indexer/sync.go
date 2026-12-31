@@ -1746,7 +1746,12 @@ func filesResolvingToChangedSets(r0 graphstore.Reader, discovered map[string]dis
 		if e.Kind == goextract.RefKindContains {
 			resolved = e.Source
 		}
-		if _, ok := targets[resolved]; !ok {
+		_, ok := targets[resolved]
+		if !ok && e.Kind == goextract.RefKindReferences {
+			// A Go keyed literal has no edge to the value of a field.
+			ok = slices.ContainsFunc(writtenValues(e), func(v string) bool { _, ok := targets[v]; return ok })
+		}
+		if !ok {
 			continue
 		}
 		path := fileOf[resolve.EdgeOwnerID(e)]

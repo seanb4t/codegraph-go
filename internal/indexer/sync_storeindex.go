@@ -66,7 +66,8 @@ type storeIndex struct {
 	// overload sets that hold some of them.
 	methods map[string][]methodNode
 	// callers maps the id of a method or an overload set to the paths of
-	// the files that call it or refer to it, one entry per edge.
+	// the files that call it, refer to it or bind it as a value, one entry
+	// per use.
 	callers map[string][]string
 	// includers maps a C or C++ file to the paths of the files that
 	// include it, one entry per include edge.
@@ -213,6 +214,11 @@ func (x *storeIndex) load() error {
 			}
 			if resolve.IsBindingEdge(e) {
 				x.binding = append(x.binding, e)
+				for _, v := range writtenValues(e) {
+					if _, ok := methodOf[v]; ok {
+						x.callers[v] = append(x.callers[v], x.pathOf[e.Source])
+					}
+				}
 			}
 			if isDataID(e.Target) || readsEmbedded(e) {
 				x.readers[e.Target] = append(x.readers[e.Target], x.pathOf[e.Source])
