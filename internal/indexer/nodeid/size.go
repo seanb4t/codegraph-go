@@ -53,22 +53,21 @@ func CheckSize(size int) {
 }
 
 // AddSize counts size bytes that the extraction of the file holds from now
-// on, and stops it when the total is above MaxSize (CheckSize). Call it for
-// each text as soon as it exists, so that an extraction holds at most the
-// limit and one more text.
-func (a *Allocator) AddSize(size int) {
-	a.size += size
-	CheckSize(a.size)
-}
+// on and that are no text of its result, and stops the extraction when the
+// total is above MaxSize (CheckSize). Call it for each text as soon as it
+// exists, so that an extraction holds at most the limit and one more text.
+func (a *Allocator) AddSize(size int) { a.add(size, 0) }
 
 // AddRecord counts a declaration or a reference with size bytes of text.
-func (a *Allocator) AddRecord(size int) {
-	a.fixed += RecordSize
-	a.AddSize(RecordSize + size)
-}
+func (a *Allocator) AddRecord(size int) { a.add(RecordSize, size) }
 
 // AddArgument counts an argument with size bytes of text.
-func (a *Allocator) AddArgument(size int) {
-	a.fixed += ArgumentSize
-	a.AddSize(ArgumentSize + size)
+func (a *Allocator) AddArgument(size int) { a.add(ArgumentSize, size) }
+
+// add counts text bytes that the result holds, and besides bytes that it
+// does not hold.
+func (a *Allocator) add(besides, text int) {
+	a.besides += besides
+	a.size += besides + text
+	CheckSize(a.size)
 }

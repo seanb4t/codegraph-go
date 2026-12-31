@@ -320,3 +320,20 @@ func TestSkippedSourcesProperty(t *testing.T) {
 		}
 	})
 }
+
+// TestDetailReplacesTheRootAtTheStartOfAPath: the path of the repository can
+// occur again in a path below it.
+func TestDetailReplacesTheRootAtTheStartOfAPath(t *testing.T) {
+	for text, want := range map[string]string{
+		"/app/b.js: no":                 "./b.js: no",
+		"open /app/b.js: no":            "open ./b.js: no",
+		"reading ./app/foo.py: no":      "reading ./app/foo.py: no",
+		"reading ./pkg/app/foo.py: no":  "reading ./pkg/app/foo.py: no",
+		"open /application/foo.py: no":  "open /application/foo.py: no",
+		"open /app/app/b.js: /app/c.js": "open ./app/b.js: ./c.js",
+	} {
+		if got := coverageExtractionDetail(&schema.File{Errors: []string{text}}, "/app"); got != want {
+			t.Errorf("the detail of %q is %q, want %q", text, got, want)
+		}
+	}
+}

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"sort"
 	"strings"
 	"testing"
 
@@ -287,6 +288,50 @@ func TestRustPathsAndReferences(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			if _, err := extractWithin(t, tc.src); !errors.Is(err, tc.want) {
 				t.Errorf("Extract: %v, want %v", err, tc.want)
+			}
+		})
+	}
+}
+
+// TestRustGlobPathsCount checks the size that the lookup of a name counts: 32
+// bytes and the length of the path for each glob import that gives one.
+func TestRustGlobPathsCount(t *testing.T) {
+	// counted returns the size that src counts, with a lookup of ok in the
+	// module m or with none.
+	counted := func(t *testing.T, src string, lookup bool) int {
+		tree, err := newTestParser(t).Parse([]byte(src), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tree.Close()
+		root := tree.Inner().(*tree_sitter.Tree).RootNode()
+		return sort.Search(1000, func(size int) bool {
+			return nodeid.Bounded(func() error {
+				alloc := nodeid.NewAllocator("src/m.rs")
+				alloc.AddSize(nodeid.MaxSize - size)
+				for _, s := range newScopes(alloc, "k", "src/m.rs", root, []byte(src)) {
+					if lookup && s.path == "m" {
+						s.globbed("ok", valueNames)
+					}
+				}
+				return nil
+			}) == nil
+		})
+	}
+	const own = "mod own { pub fn ok() {} }\n"
+	for name, tc := range map[string]struct {
+		src  string
+		want int
+	}{
+		"no glob":                {own + "mod m { }", 0},
+		"another file":           {own + "mod m { use other::*; }", 32 + len("other::ok")},
+		"two other files":        {own + "mod m { use a::*; use b::*; }", 2 * (32 + len("a::ok"))},
+		"a module of the file":   {own + "mod m { use super::own::*; }", 32 + len("own::ok")},
+		"both, and a text of it": {own + "mod m { use super::own::*; use a::*; }", 32 + 2*len("own::ok") + 32 + len("a::ok")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := counted(t, tc.src, true) - counted(t, tc.src, false); got != tc.want {
+				t.Errorf("the lookup counts %d bytes, want %d", got, tc.want)
 			}
 		})
 	}

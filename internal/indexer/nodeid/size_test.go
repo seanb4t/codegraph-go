@@ -141,6 +141,20 @@ func TestShortRecordsCount(t *testing.T) {
 	}
 }
 
+// TestFinalizeCountsWhatTheResultDoesNotHold: a long type of a variable and
+// the text of the result add up to one size.
+func TestFinalizeCountsWhatTheResultDoesNotHold(t *testing.T) {
+	const half = nodeid.MaxSize / 2
+	for size, want := range map[int]error{half: nil, half + 1: nodeid.ErrTooLarge} {
+		a := nodeid.NewAllocator(testFile)
+		goextract.NewTypeEnv(a, nil).Declare("v", strings.Repeat("t", half))
+		r := &goextract.FileResult{Language: strings.Repeat("n", size)}
+		if err := nodeid.Bounded(func() error { return a.Finalize(r) }); !errors.Is(err, want) {
+			t.Errorf("a type of %d bytes and %d bytes of text give the error %v, want %v", half, size, err, want)
+		}
+	}
+}
+
 // TestFinalizeCountsSharedText: a string that two references share counts
 // two times. The path counts for each node, and an id does not count.
 func TestFinalizeCountsSharedText(t *testing.T) {

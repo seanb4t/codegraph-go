@@ -345,13 +345,14 @@ func (e *Engine) CoverageRows(opts CoverageRowsOptions) (CoveragePage, error) {
 }
 
 // coverageExtractionDetail joins f's Errors into one display string,
-// replacing repoRoot (when non-empty) with "." (T-10-05: never leak the
-// absolute host checkout path onto the wire) and cutting the result at
+// replacing repoRoot (when non-empty) with "." where it starts a path
+// (T-10-05: never leak the absolute host checkout path onto the wire), as
+// in "open /repo/a.go", and cutting the result at
 // coverageDetailMaxBytes on a rune boundary.
 func coverageExtractionDetail(f *schema.File, repoRoot string) string {
 	detail := strings.Join(f.GetErrors(), "; ")
 	if repoRoot != "" {
-		detail = strings.ReplaceAll(detail, repoRoot, ".")
+		detail = strings.ReplaceAll(" "+detail, " "+repoRoot+"/", " ./")[1:]
 	}
 	return truncateAtRuneBoundary(detail, coverageDetailMaxBytes)
 }

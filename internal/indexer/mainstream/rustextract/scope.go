@@ -732,6 +732,7 @@ func (s *scope) readGlobs(name string, ns namespace, ownOnly bool) (own []place,
 					// A path of one name is a crate, which is no value.
 					queue = append(queue, g.scope)
 				case !slices.Contains(own, p):
+					s.takeText(globPathSize + p.size())
 					if own = append(own, p); len(own) > 1 {
 						return own, modules, true
 					}
@@ -787,12 +788,16 @@ func (p place) text() string {
 // textOf returns the text of p and counts it (takeText). Only textOf calls
 // place.text, because a text repeats the path of a module.
 func (s *scope) textOf(p place) string {
-	size := len(p.path)
-	if p.kind == itemPlace {
-		size += len(p.scope.path)
-	}
-	s.takeText(size)
+	s.takeText(p.size())
 	return p.text()
+}
+
+// size is the length of the path of p, with the one of its module.
+func (p place) size() int {
+	if p.kind == itemPlace && p.scope.path != "" {
+		return len(p.scope.path) + len("::") + len(p.path)
+	}
+	return len(p.path)
 }
 
 // noCrate returns p for a name that can name no crate, because it is a
