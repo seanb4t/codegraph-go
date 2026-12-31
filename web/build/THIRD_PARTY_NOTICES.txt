@@ -251,7 +251,7 @@ SOFTWARE.
 ----------------------------------------
 
 Name: @tanstack/svelte-virtual
-Version: 3.14.4
+Version: 3.14.5
 License: MIT
 Source: git+https://github.com/TanStack/virtual.git
 
@@ -309,7 +309,7 @@ SOFTWARE.
 ----------------------------------------
 
 Name: @tanstack/virtual-core
-Version: 3.22.2
+Version: 3.22.3
 License: MIT
 Source: git+https://github.com/TanStack/virtual.git
 
