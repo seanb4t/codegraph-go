@@ -506,5 +506,45 @@ func TestCallbackAssignments(t *testing.T) {
 			},
 			want: map[string][]string{"b.ts:hooks": {"a.ts:stub"}},
 		},
+		{
+			name: "A callback sets a method of an object",
+			files: map[string]string{
+				"a.ts":      "export class Svc {\n  find() {}\n  use() { this.find(); }\n}\n",
+				"a.test.ts": "import { Svc } from \"./a\";\nit(\"x\", () => { const s = new Svc(); s.find = fake; s.use(); });\n",
+			},
+			want: map[string][]string{"a.test.ts:a.test.ts": {"a.ts:Svc.use"}, "a.ts:Svc.use": {"a.ts:Svc.find"}},
+		},
+		{
+			name: "A callback sets a static method",
+			files: map[string]string{
+				"a.ts":      "export class Svc {\n  static all() {}\n  use() { Svc.all(); }\n}\n",
+				"a.test.ts": "import { Svc } from \"./a\";\nit(\"x\", () => { Svc.all = fake; });\n",
+			},
+			want: map[string][]string{"a.ts:Svc.use": {"a.ts:Svc.all"}},
+		},
+		{
+			name: "A top-level statement sets a static method",
+			files: map[string]string{
+				"a.ts":      "export class Svc {\n  static all() {}\n  static kept() {}\n  use() { Svc.all(); Svc.kept(); }\n}\n",
+				"a.test.ts": "import { Svc } from \"./a\";\nSvc.all = fake;\n",
+			},
+			want: map[string][]string{"a.ts:Svc.use": {"a.ts:Svc.kept"}},
+		},
+		{
+			name: "A callback sets a field that holds a function",
+			files: map[string]string{
+				"a.ts":      "export function real() {}\nexport class Svc {\n  find = real;\n  use() {}\n}\n",
+				"a.test.ts": "import { Svc } from \"./a\";\nit(\"x\", () => { const s = new Svc(); s.find = fake; s.find(); s.use(); });\n",
+			},
+			want: map[string][]string{"a.test.ts:a.test.ts": {"a.ts:Svc.use"}},
+		},
+		{
+			name: "No callback sets a field that holds a function",
+			files: map[string]string{
+				"a.ts":      "export function real() {}\nexport class Svc {\n  find = real;\n  use() {}\n}\n",
+				"a.test.ts": "import { Svc } from \"./a\";\nit(\"x\", () => { const s = new Svc(); s.find(); s.use(); });\n",
+			},
+			want: map[string][]string{"a.test.ts:a.test.ts": {"a.ts:Svc.use", "a.ts:real"}},
+		},
 	})
 }

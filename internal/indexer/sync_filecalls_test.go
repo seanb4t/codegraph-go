@@ -77,6 +77,15 @@ func TestFileCallSyncEquivalence(t *testing.T) {
 			check: callEdges(map[string][]string{"a.test.ts:a.test.ts": {"a.ts:run"}}),
 		},
 		{
+			name: "The method that a callback sets becomes a field",
+			files: map[string]string{
+				"a.ts":      "export function real() {}\nexport class Svc {\n  find() {}\n  use() { this.find(); }\n}\n",
+				"a.test.ts": "import { Svc } from \"./a\";\nit(\"x\", () => { const s = new Svc(); s.find = fake; s.use(); });\n",
+			},
+			steps: []syncStep{edit("a.ts", "export function real() {}\nexport class Svc {\n  find = real;\n  use() { this.find(); }\n}\n")},
+			check: callEdges(map[string][]string{"a.test.ts:a.test.ts": {"a.ts:Svc.use"}}),
+		},
+		{
 			name:  "A Go callee gets a new name",
 			files: value,
 			steps: []syncStep{edit("g/g.go", "package g\n\nfunc Value2(x int) int { return x }\n")},

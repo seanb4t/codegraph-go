@@ -2,6 +2,8 @@ package tsextract
 
 import (
 	tree_sitter "github.com/tree-sitter/go-tree-sitter"
+
+	"github.com/seanb4t/codegraph-go/internal/indexer/goextract"
 )
 
 // topLevelCode returns the part of the top-level statement stmt whose calls
@@ -47,15 +49,43 @@ func (ex *extractor) collectUnownedCode(fromID string, code *tree_sitter.Node) {
 	ex.env = ex.bodyEnv(nil, "", code, code)
 	defer func() { ex.env = nil }()
 	walkDescendants(code, func(n *tree_sitter.Node) bool {
-		switch n.Kind() {
-		case "function_declaration", "generator_function_declaration",
-			"class_declaration", "abstract_class_declaration", "class":
+		if isFunctionValue(n) {
+			walkDescendants(n, func(n *tree_sitter.Node) bool {
+				return ex.recordUnowned(fromID, n, true)
+			})
 			return false
-		case "call_expression":
-			ex.recordCall(fromID, n)
-		case "assignment_expression", "augmented_assignment_expression", "update_expression":
-			ex.captureAssignment(fromID, n)
 		}
-		return true
+		return ex.recordUnowned(fromID, n, false)
 	})
+}
+
+// isFunctionValue reports whether n is a function expression of any form or
+// a method of an object literal. A walk of collectUnownedCode reaches no
+// method of a class.
+func isFunctionValue(n *tree_sitter.Node) bool {
+	switch n.Kind() {
+	case "arrow_function", "function_expression", "generator_function", "method_definition":
+		return true
+	}
+	return false
+}
+
+// recordUnowned records n when it is a call or an assignment, and reports
+// whether the walk goes below n. callback is true inside a function value.
+func (ex *extractor) recordUnowned(fromID string, n *tree_sitter.Node, callback bool) bool {
+	switch n.Kind() {
+	case "function_declaration", "generator_function_declaration",
+		"class_declaration", "abstract_class_declaration", "class":
+		return false
+	case "call_expression":
+		ex.recordCall(fromID, n)
+	case "assignment_expression", "augmented_assignment_expression", "update_expression":
+		before := len(ex.result.Unresolved)
+		ex.captureAssignment(fromID, n)
+		for i := before; i < len(ex.result.Unresolved); i++ {
+			ref := &ex.result.Unresolved[i]
+			ref.Callback = callback && goextract.IsWriteAccess(ref.Access)
+		}
+	}
+	return true
 }

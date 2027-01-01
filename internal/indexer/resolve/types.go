@@ -238,6 +238,11 @@ func Types(view symbols.View, modulePath string, r goextract.FileResult) TypeOut
 				continue
 			}
 			metadata := rs.dataRefMetadata(r, ref)
+			if ref.Callback && view.Kind(targetID) == goextract.KindMethod {
+				// The edge stays, so a sync reparses the file when the
+				// method goes away or becomes a field.
+				metadata = nil
+			}
 			if v := ref.Value; r.Language == "go" && v != nil && metadata[goextract.MetaBinds] == goextract.BindsUnknown {
 				// The value of a field in a literal has no reference of
 				// its own that waits on the name.

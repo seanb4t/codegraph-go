@@ -65,15 +65,15 @@ Do NOT hand-edit this file.
 - **License:** Apache-2.0
 - **Tracked files:** 2547
 - **Edges by kind:**
-  - calls: 12228
+  - calls: 12390
   - contains: 15103
   - embeds: 155
   - extends: 131
   - implements: 1072
   - imports: 2187
-  - instantiates: 1133
+  - instantiates: 1136
   - overrides: 25
-  - references: 13743
+  - references: 13831
   - returns: 1098
   - type_of: 30
 - **Files by language:**

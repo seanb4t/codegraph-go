@@ -1,0 +1,3 @@
+kind: Features
+body: In TypeScript, JavaScript and Go, a call that no named function makes, such as a call in the callback of it() or in a Ginkgo suite, now has its file or its variable as the caller, so callers and affected list the test file.
+time: 2027-01-01T16:09:41.479528-05:00

@@ -245,6 +245,11 @@ type UnresolvedRef struct {
 	// for a read. The resolver records what it resolves to as "binds" on
 	// the edge.
 	Value *ValueRef
+	// Callback marks a write in a function value that no node stands for,
+	// such as the callback of a test. It counts for a variable and for a
+	// field, and not for a method: a test that replaces the method of its
+	// own object does not change what the other callers call.
+	Callback bool
 	// ImplicitReceiver marks a bare name that may be a member of
 	// ReceiverType, the enclosing type, through its supertypes. When the
 	// type has no such member, the name resolves as a bare name.
