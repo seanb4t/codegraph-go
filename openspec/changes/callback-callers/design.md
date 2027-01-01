@@ -58,7 +58,7 @@ The other option was a list of known test functions, such as `it`, `test` and `d
 
 A declaration of the blank name with another count, such as `var _, x = f()`, stays as today: each named variable gets each value, and the blank name gets nothing.
 
-A line that asserts an interface, `var _ I = (*T)(nil)`, has a call expression in the syntax tree whose function is a type in parentheses. It names no function, so it gives no edge, as the same expression in a function body gives none today.
+A line that asserts an interface, `var _ I = (*T)(nil)`, has a call expression in the syntax tree whose function is a type in parentheses. It names no function, so it gives no edge, as the same expression in a function body gives none today. An assertion with a type that is no pointer, `var _ I = (T)(nil)`, is a conversion, so the file gets an edge to the type `T`.
 
 ### D4: A function value in an initializer gives its calls to the variable
 
