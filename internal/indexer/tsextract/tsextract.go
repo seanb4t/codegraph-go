@@ -91,7 +91,7 @@ func Extract(p parser.Parser, moduleKey, relPath string, src []byte) (goextract.
 	ex.collectMethods(root)
 	ex.collectFunctions(root)
 	ex.collectModuleBindings(root)
-	ex.collectModuleWrites(root)
+	ex.collectFileCode(root)
 
 	goextract.FinalizeIDs(ex.alloc, root, &result)
 	return result, nil

@@ -138,8 +138,8 @@ func run() {
 	if calls := dataEdges(t, r, cli, goextract.KindVariable, "initial", goextract.RefKindCalls); len(calls) != 1 {
 		t.Errorf("initial calls %v, want the call to compute", calls)
 	}
-	if calls := dataEdges(t, r, cli, goextract.KindVariable, "deferred", goextract.RefKindCalls); len(calls) != 0 {
-		t.Errorf("deferred calls %v, want none: a function literal does not run at initialization", calls)
+	if calls := dataEdges(t, r, cli, goextract.KindVariable, "deferred", goextract.RefKindCalls); len(calls) != 1 {
+		t.Errorf("deferred calls %v, want the call to compute in its function literal", calls)
 	}
 
 	shadow := dataEdges(t, r, cli, goextract.KindFunction, "shadow", goextract.RefKindReferences)

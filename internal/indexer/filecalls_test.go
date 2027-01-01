@@ -92,6 +92,130 @@ func TestTopLevelCalls(t *testing.T) {
 			files: suiteTree("func InInit() int { return 1 }\n\nfunc init() { InInit() }\n", ""),
 			want:  map[string][]string{"g/g.go:init": {"g/g.go:InInit"}},
 		},
+		{
+			name: "A call in the callback of a test",
+			files: map[string]string{
+				"a.ts":      "export function run() {}\nexport function go() { run(); }\n",
+				"a.test.ts": "import { run } from \"./a\";\nit(\"runs\", () => { run(); });\n",
+			},
+			want: map[string][]string{"a.ts:go": {"a.ts:run"}, "a.test.ts:a.test.ts": {"a.ts:run"}},
+		},
+		{
+			name: "A call in a callback inside two callbacks",
+			files: map[string]string{
+				"a.ts": "export function nested() {}\n",
+				"a.test.ts": "import { nested } from \"./a\";\n" +
+					"describe(\"a\", () => { describe(\"b\", () => { it(\"deep\", async () => { nested(); }); }); });\n",
+			},
+			want: map[string][]string{"a.test.ts:a.test.ts": {"a.ts:nested"}},
+		},
+		{
+			name: "A plain call at the top level",
+			files: map[string]string{
+				"a.ts":     "export function boot() {}\n",
+				"plain.ts": "import { boot } from \"./a\";\nboot();\n",
+			},
+			want: map[string][]string{"plain.ts:plain.ts": {"a.ts:boot"}},
+		},
+		{
+			name: "A call in a statement with a condition",
+			files: map[string]string{
+				"a.ts":     "export function viaIf() {}\n",
+				"plain.ts": "import { viaIf } from \"./a\";\nif (process.env.X) { viaIf(); }\n",
+			},
+			want: map[string][]string{"plain.ts:plain.ts": {"a.ts:viaIf"}},
+		},
+		{
+			name: "A function that the file calls at once",
+			files: map[string]string{
+				"a.ts":     "export function viaIife() {}\n",
+				"plain.ts": "import { viaIife } from \"./a\";\n(() => { viaIife(); })();\n",
+			},
+			want: map[string][]string{"plain.ts:plain.ts": {"a.ts:viaIife"}},
+		},
+		{
+			name: "The value of a default export",
+			files: map[string]string{
+				"a.ts":    "export function viaDefault() {}\n",
+				"conf.ts": "import { viaDefault } from \"./a\";\nexport default defineConfig({ plugins: [viaDefault()] });\n",
+			},
+			want: map[string][]string{"conf.ts:conf.ts": {"a.ts:viaDefault"}},
+		},
+		{
+			name: "A default export of a function with no name",
+			files: map[string]string{
+				"a.ts":    "export function viaDefault() {}\n",
+				"conf.ts": "import { viaDefault } from \"./a\";\nexport default function () { viaDefault(); }\n",
+			},
+			want: map[string][]string{"conf.ts:conf.ts": {"a.ts:viaDefault"}},
+		},
+		{
+			name: "A default export of a function with a name",
+			files: map[string]string{
+				"a.ts":    "export function viaDefault() {}\n",
+				"conf.ts": "import { viaDefault } from \"./a\";\nexport default function conf() { viaDefault(); }\n",
+			},
+			want: map[string][]string{"conf.ts:conf": {"a.ts:viaDefault"}},
+		},
+		{
+			name: "The value of an export assignment",
+			files: map[string]string{
+				"a.ts":    "export function viaAssign() {}\n",
+				"conf.ts": "import { viaAssign } from \"./a\";\nexport = make(() => viaAssign());\n",
+			},
+			want: map[string][]string{"conf.ts:conf.ts": {"a.ts:viaAssign"}},
+		},
+		{
+			name: "A function expression as the callback",
+			files: map[string]string{
+				"a.ts":      "export function viaExpr() {}\n",
+				"a.test.ts": "import { viaExpr } from \"./a\";\nit(\"fn\", function () { viaExpr(); });\n",
+			},
+			want: map[string][]string{"a.test.ts:a.test.ts": {"a.ts:viaExpr"}},
+		},
+		{
+			name: "A callback in a JSX attribute",
+			files: map[string]string{
+				"a.ts":       "export function jsx() {}\n",
+				"b.test.tsx": "import { jsx } from \"./a\";\nrender(<App onClick={() => jsx()} />);\n",
+			},
+			want: map[string][]string{"b.test.tsx:b.test.tsx": {"a.ts:jsx"}},
+		},
+		{
+			name: "A JavaScript file",
+			files: map[string]string{
+				"a.js":      "export function run() {}\n",
+				"a.test.js": "import { run } from \"./a.js\";\ntest(\"runs\", () => { run(); });\n",
+			},
+			want: map[string][]string{"a.test.js:a.test.js": {"a.js:run"}},
+		},
+		{
+			name: "A function declared in a callback keeps its calls",
+			files: map[string]string{
+				"a.ts": "export function inner() {}\n",
+				"a.test.ts": "import { inner } from \"./a\";\n" +
+					"it(\"helper\", () => { function helper() { inner(); } helper(); });\n",
+			},
+			want: map[string][]string{"a.test.ts:helper": {"a.ts:inner"}, "a.test.ts:a.test.ts": {"a.test.ts:helper"}},
+		},
+		{
+			name: "A method of a class declared in a callback keeps its calls",
+			files: map[string]string{
+				"a.ts": "export function klass() {}\nexport function shown() {}\n",
+				"a.test.ts": "import { klass, shown } from \"./a\";\n" +
+					"it(\"class\", () => { class K { m() { klass(); } } new K().m(); shown(); });\n",
+			},
+			want: map[string][]string{"a.test.ts:K.m": {"a.ts:klass"}, "a.test.ts:a.test.ts": {"a.test.ts:K.m", "a.ts:shown"}},
+		},
+		{
+			name: "A class expression in a callback",
+			files: map[string]string{
+				"a.ts": "export function klass() {}\nexport function shown() {}\n",
+				"a.test.ts": "import { klass, shown } from \"./a\";\n" +
+					"it(\"class\", () => { const K = class { m() { klass(); } }; shown(); });\n",
+			},
+			want: map[string][]string{"a.test.ts:a.test.ts": {"a.ts:shown"}},
+		},
 	})
 }
 
@@ -124,6 +248,86 @@ func TestVariableFunctionCalls(t *testing.T) {
 			files: suiteTree("func Other() {}\n\nvar keep = map[string]func(){\"o\": Other}\n\n"+
 				"var hooks = map[string]func(){\"o\": func() { Other() }}\n", ""),
 			want: map[string][]string{"g/g.go:hooks": {"g/g.go:Other"}},
+		},
+		{
+			name: "A function in an object of a TypeScript constant",
+			files: map[string]string{
+				"a.ts":    "export function extra() {}\n",
+				"vars.ts": "import { extra } from \"./a\";\nexport const table = { x: () => extra() };\n",
+			},
+			want: map[string][]string{"vars.ts:table": {"a.ts:extra"}},
+		},
+		{
+			name: "A function in the argument of a call",
+			files: map[string]string{
+				"a.ts":    "export function viaWrap() {}\n",
+				"vars.ts": "import { viaWrap } from \"./a\";\nexport let handler = wrap(() => viaWrap());\n",
+			},
+			want: map[string][]string{"vars.ts:handler": {"a.ts:viaWrap"}},
+		},
+		{
+			name: "A TypeScript constant that is a function keeps its node",
+			files: map[string]string{
+				"a.ts":    "export function topArrow() {}\n",
+				"misc.ts": "import { topArrow } from \"./a\";\nconst helper = () => { topArrow(); };\n",
+			},
+			want: map[string][]string{"misc.ts:helper": {"a.ts:topArrow"}},
+		},
+		{
+			name: "A method of an object literal",
+			files: map[string]string{
+				"a.ts":    "export function viaMethod() {}\n",
+				"vars.ts": "import { viaMethod } from \"./a\";\nexport const o = { m() { viaMethod(); } };\n",
+			},
+			want: map[string][]string{"vars.ts:o": {"a.ts:viaMethod"}},
+		},
+		{
+			name: "A function declared in a function of a constant keeps its calls",
+			files: map[string]string{
+				"a.ts":    "export function deep() {}\n",
+				"vars.ts": "import { deep } from \"./a\";\nexport const t = { x: () => { function h() { deep(); } h(); } };\n",
+			},
+			want: map[string][]string{"vars.ts:h": {"a.ts:deep"}, "vars.ts:t": {"vars.ts:h"}},
+		},
+		{
+			name: "A function declared in a method of an object literal keeps its calls",
+			files: map[string]string{
+				"a.ts":    "export function deeper() {}\n",
+				"vars.ts": "import { deeper } from \"./a\";\nexport const q = { m() { function h() { deeper(); } h(); } };\n",
+			},
+			want: map[string][]string{"vars.ts:h": {"a.ts:deeper"}, "vars.ts:q": {"vars.ts:h"}},
+		},
+		{
+			name: "A method of a class declared in a function of a constant keeps its calls",
+			files: map[string]string{
+				"a.ts":    "export function inClass() {}\n",
+				"vars.ts": "import { inClass } from \"./a\";\nexport const u = wrap(() => { class K { k() { inClass(); } } return K; });\n",
+			},
+			want: map[string][]string{"vars.ts:K.k": {"a.ts:inClass"}},
+		},
+		{
+			name: "A function in the value of a class field",
+			files: map[string]string{
+				"a.ts":    "export function viaField() {}\nexport function shown() {}\n",
+				"vars.ts": "import { viaField, shown } from \"./a\";\nexport class Service { f = () => viaField(); g = shown(); }\n",
+			},
+			want: map[string][]string{"vars.ts:Service.g": {"a.ts:shown"}},
+		},
+		{
+			name: "A method of an object literal in a class field",
+			files: map[string]string{
+				"a.ts":    "export function viaField() {}\n",
+				"vars.ts": "import { viaField } from \"./a\";\nexport class Service { f = { m() { viaField(); } }; }\n",
+			},
+			want: map[string][]string{"vars.ts:Service.f": {"a.ts:viaField"}},
+		},
+		{
+			name: "A name of a destructuring pattern",
+			files: map[string]string{
+				"a.ts":    "export function make(f) { return {}; }\nexport function inner() {}\n",
+				"vars.ts": "import { make, inner } from \"./a\";\nexport const { x } = make(() => inner());\n",
+			},
+			want: map[string][]string{"vars.ts:x": {"a.ts:make"}},
 		},
 	})
 }
@@ -158,6 +362,86 @@ var _ = Describe("shown", func() { Shown() })
 				"\t\"o\": func() { Other := func() {}; Other() },\n\t\"s\": func() { Shown() },\n}\n", ""),
 			want: map[string][]string{"g/g.go:hooks": {"g/g.go:Shown"}},
 		},
+		{
+			name: "A constant of the callback",
+			files: map[string]string{
+				"a.ts":      "export function hidden() {}\nexport function shown() {}\n",
+				"a.test.ts": "import { hidden, shown } from \"./a\";\nit(\"hidden\", () => { const hidden = () => {}; hidden(); shown(); });\n",
+			},
+			want: map[string][]string{"a.test.ts:a.test.ts": {"a.ts:shown"}},
+		},
+		{
+			name: "A parameter of the callback",
+			files: map[string]string{
+				"a.ts":      "export function param() {}\nexport function shown() {}\n",
+				"a.test.ts": "import { param, shown } from \"./a\";\nit(\"param\", (param) => { param(); shown(); });\n",
+			},
+			want: map[string][]string{"a.test.ts:a.test.ts": {"a.ts:shown"}},
+		},
+		{
+			name: "A parameter without parentheses",
+			files: map[string]string{
+				"a.ts":      "export function param() {}\nexport function shown() {}\n",
+				"a.test.ts": "import { param, shown } from \"./a\";\nit(\"param\", param => { param(); shown(); });\n",
+			},
+			want: map[string][]string{"a.test.ts:a.test.ts": {"a.ts:shown"}},
+		},
+		{
+			name: "A constant of the callback around it",
+			files: map[string]string{
+				"a.ts":      "export function outerHidden() {}\nexport function shown() {}\n",
+				"a.test.ts": "import { outerHidden, shown } from \"./a\";\ndescribe(\"outer\", () => { const outerHidden = () => {}; it(\"x\", () => { outerHidden(); shown(); }); });\n",
+			},
+			want: map[string][]string{"a.test.ts:a.test.ts": {"a.ts:shown"}},
+		},
+		{
+			name: "The same name in a second callback is not hidden",
+			files: map[string]string{
+				"a.ts":      "export function hidden() {}\n",
+				"a.test.ts": "import { hidden } from \"./a\";\nit(\"one\", () => { const hidden = () => {}; hidden(); });\nit(\"two\", () => { hidden(); });\n",
+			},
+			want: map[string][]string{"a.test.ts:a.test.ts": {"a.ts:hidden"}},
+		},
+		{
+			name: "A variable of a loop at the top level",
+			files: map[string]string{
+				"a.ts":      "export function impl() {}\nexport function shown() {}\n",
+				"a.test.ts": "import { impl, shown } from \"./a\";\nfor (const impl of impls) { it(\"x\", () => { impl(); shown(); }); }\n",
+			},
+			want: map[string][]string{"a.test.ts:a.test.ts": {"a.ts:shown"}},
+		},
+		{
+			name: "A constant of a block at the top level",
+			files: map[string]string{
+				"a.ts":     "export function blockHidden() {}\nexport function shown() {}\n",
+				"plain.ts": "import { blockHidden, shown } from \"./a\";\nif (process.env.X) { const blockHidden = () => {}; blockHidden(); shown(); }\n",
+			},
+			want: map[string][]string{"plain.ts:plain.ts": {"a.ts:shown"}},
+		},
+		{
+			name: "A parameter of a method of an object literal",
+			files: map[string]string{
+				"a.ts":    "export function viaParam() {}\nexport function shown() {}\n",
+				"vars.ts": "import { viaParam, shown } from \"./a\";\nexport const o = { m(viaParam) { viaParam(); shown(); } };\n",
+			},
+			want: map[string][]string{"vars.ts:o": {"a.ts:shown"}},
+		},
+		{
+			name: "A constant of a method of an object literal",
+			files: map[string]string{
+				"a.ts":    "export function viaLocal() {}\nexport function shown() {}\n",
+				"vars.ts": "import { viaLocal, shown } from \"./a\";\nexport const o = { m() { const viaLocal = () => {}; viaLocal(); shown(); } };\n",
+			},
+			want: map[string][]string{"vars.ts:o": {"a.ts:shown"}},
+		},
+		{
+			name: "A constant of a function that a constant holds",
+			files: map[string]string{
+				"a.ts":    "export function viaLocal() {}\nexport function shown() {}\n",
+				"vars.ts": "import { viaLocal, shown } from \"./a\";\nexport const o = { x: () => { const viaLocal = () => {}; viaLocal(); shown(); } };\n",
+			},
+			want: map[string][]string{"vars.ts:o": {"a.ts:shown"}},
+		},
 	})
 }
 
@@ -189,6 +473,38 @@ func TestCallbackAssignments(t *testing.T) {
 			files: suiteTree(realStub+"\nvar other = Real\n\nfunc Use() { other() }\n\n"+
 				"var hooks = map[string]func(){\"swap\": func() { run = func() { other = Stub; Stub() } }}\n", ""),
 			want: map[string][]string{"g/g.go:hooks": {"g/g.go:Stub"}},
+		},
+		{
+			name: "A callback sets the variable",
+			files: map[string]string{
+				"a.ts":      "export function real() {}\nexport function stub() {}\nexport function shown() {}\n",
+				"a.test.ts": "import { real, stub, shown } from \"./a\";\nlet run = real;\nbeforeEach(() => { run = stub; });\nit(\"x\", () => { run(); shown(); });\n",
+			},
+			want: map[string][]string{"a.test.ts:a.test.ts": {"a.ts:shown"}},
+		},
+		{
+			name: "No callback sets the variable",
+			files: map[string]string{
+				"a.ts":      "export function real() {}\nexport function stub() {}\n",
+				"a.test.ts": "import { real } from \"./a\";\nlet run = real;\nit(\"x\", () => { run(); });\n",
+			},
+			want: map[string][]string{"a.test.ts:a.test.ts": {"a.ts:real"}},
+		},
+		{
+			name: "A function of a constant sets a second variable",
+			files: map[string]string{
+				"a.ts": "export function real() {}\nexport function stub() {}\n",
+				"b.ts": "import { real, stub } from \"./a\";\nlet run = real;\nexport function use() { run(); }\nexport const hooks = { swap: () => { run = stub; stub(); } };\n",
+			},
+			want: map[string][]string{"b.ts:hooks": {"a.ts:stub"}},
+		},
+		{
+			name: "A method of an object literal sets a second variable",
+			files: map[string]string{
+				"a.ts": "export function real() {}\nexport function stub() {}\n",
+				"b.ts": "import { real, stub } from \"./a\";\nlet run = real;\nexport function use() { run(); }\nexport const hooks = { swap() { run = stub; stub(); } };\n",
+			},
+			want: map[string][]string{"b.ts:hooks": {"a.ts:stub"}},
 		},
 	})
 }

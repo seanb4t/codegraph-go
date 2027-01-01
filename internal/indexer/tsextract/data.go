@@ -53,7 +53,7 @@ func (ex *extractor) emitBinding(kind string, decl, d *tree_sitter.Node) {
 		for _, n := range patternIdentifiers(nameNode) {
 			id := ex.emitDataNode(kind, decl, d, n)
 			if value != nil {
-				ex.captureInitializer(id, value, false)
+				ex.captureInitializer(id, value, false, false)
 			}
 		}
 		return
@@ -67,7 +67,7 @@ func (ex *extractor) emitBinding(kind string, decl, d *tree_sitter.Node) {
 	}
 	id := ex.emitDataNode(kind, decl, d, nameNode)
 	if value != nil {
-		ex.captureInitializer(id, value, true)
+		ex.captureInitializer(id, value, true, true)
 	}
 }
 
@@ -191,25 +191,36 @@ func (ex *extractor) emitField(typeID, typeName string, fields *goextract.TypeEn
 	}
 	if value := fd.ChildByFieldName("value"); value != nil {
 		ex.env = ex.bodyEnv(fields, typeName, fd, value)
-		ex.captureInitializer(id, value, true)
+		ex.captureInitializer(id, value, true, false)
 		ex.env = nil
 	}
 }
 
 // captureInitializer records what the initializer value of the data
-// symbol fromID reads, and the calls it makes when it runs. The body of a
-// function or a class in the value does not run then, so its calls are
-// not the symbol's. whole is false for a name that a destructuring
-// pattern binds: it takes one part of the value, which the extractor
-// does not follow, so no name is its value.
-func (ex *extractor) captureInitializer(fromID string, value *tree_sitter.Node, whole bool) {
+// symbol fromID reads, and the calls it makes when it runs. whole is false
+// for a name that a destructuring pattern binds: it takes one part of the
+// value, which the extractor does not follow, so no name is its value.
+// With functions, it also records the calls and the assignments of each
+// function value, a method of an object literal included. Without it, it
+// reads such a method as a part of the value, and no other function value.
+func (ex *extractor) captureInitializer(fromID string, value *tree_sitter.Node, whole, functions bool) {
 	before := len(ex.result.Unresolved)
 	ex.captureExprRead(fromID, value)
 	goextract.BindInitializer(ex.result, ex.alloc, ex.fileID, fromID, before, whole, ex.valueRef(value) != nil, mayHoldFunction(value))
 	walkDescendants(value, func(n *tree_sitter.Node) bool {
 		switch n.Kind() {
-		case "arrow_function", "function_expression", "generator_function", "class":
+		case "class":
 			return false
+		case "arrow_function", "function_expression", "generator_function":
+			if functions {
+				ex.collectUnownedCode(fromID, n)
+			}
+			return false
+		case "method_definition":
+			if functions {
+				ex.collectUnownedCode(fromID, n)
+				return false
+			}
 		case "call_expression":
 			ex.recordCall(fromID, n)
 		}
@@ -295,30 +306,6 @@ func (ex *extractor) captureWrite(fromID string, expr *tree_sitter.Node, access 
 		}
 	default:
 		ex.captureExprRead(fromID, expr)
-	}
-}
-
-// collectModuleWrites records the assignments in module-level statements
-// as writes by the file, so that a binding the module code reassigns
-// does not keep its initializer as its only value.
-func (ex *extractor) collectModuleWrites(root *tree_sitter.Node) {
-	for i := uint(0); i < root.NamedChildCount(); i++ {
-		stmt := root.NamedChild(i)
-		switch stmt.Kind() {
-		case "import_statement", "export_statement", "lexical_declaration", "variable_declaration",
-			"function_declaration", "generator_function_declaration", "class_declaration",
-			"abstract_class_declaration", "interface_declaration", "type_alias_declaration":
-			continue
-		}
-		walkDescendants(stmt, func(n *tree_sitter.Node) bool {
-			switch n.Kind() {
-			case "arrow_function", "function_expression", "generator_function", "class", "class_declaration", "function_declaration":
-				return false
-			case "assignment_expression", "augmented_assignment_expression", "update_expression":
-				ex.captureAssignment(ex.fileID, n)
-			}
-			return true
-		})
 	}
 }
 
