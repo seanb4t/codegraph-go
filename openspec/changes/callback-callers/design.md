@@ -40,7 +40,7 @@ The other option was a node for each callback with a title, such as `it("runs")`
 
 ### D2: The statements that the TypeScript extractor reads
 
-`collectModuleWrites` selects today each statement at the top level that is none of these: an import, an `export`, and a declaration of a variable, of a function, of a class, of an interface or of a type alias. This change keeps that one selection in one function, and adds one case to it: for `export default <expression>`, the expression. The walk of the assignments and the walk of the calls become one walk over each selected statement, so no second list of statement kinds exists.
+`collectModuleWrites` selects today each statement at the top level that is none of these: an import, an `export`, and a declaration of a variable, of a function, of a class, of an interface or of a type alias. This change keeps that one selection in one function, and adds the value of an export to it: the expression of `export default <expression>` and of `export = <expression>`. An exported declaration follows the rule of the same declaration with no `export`, so `export namespace` is read as `namespace` is. The walk of the assignments and the walk of the calls become one walk over each selected statement, so no second list of statement kinds exists.
 
 The walk records each call and each assignment with the file node as the source (D6). It goes into each function value: an arrow function, a function expression, a generator function and a method of an object literal. It does not go into these:
 
@@ -100,7 +100,7 @@ The walk reads nothing else of a function value. A read of a variable and a `new
 
 The assignments are part of the walk because of K1. When each recorded write of a variable gives one function, pass 2 resolves a call through that variable to that function, and in no other case. A callback that sets the variable, such as `beforeEach(() => { run = stub; })`, must count. Without it, the call `run()` in the next callback gets a definite edge to the first value (F46). An assignment at the top level of a TypeScript file is a write by the file today, so an assignment in a callback there gets the same source.
 
-The Go stack of the process does not grow with the depth of the syntax tree, because `walkDescendants` keeps its items in a slice. The walk adds no node, no name and no text that grows with the input, so the limits of #621 for long names do not apply to it. The prototype indexes a file with 5000 callbacks, each inside the one before, in both languages (F43).
+The Go stack of the process does not grow with the depth of the syntax tree, because `walkDescendants` keeps its items in a slice. The two limits of #621 hold for the walk. The parser refuses a tree with more levels than `parser.MaxTreeDepth` before an extractor sees it. Each new reference, and each environment of D5, counts toward `nodeid.MaxSize`, because `recordCall`, `captureAssignment` and `bodyEnv` all use the allocator of the file. The prototype, which had no limit on the depth, indexed a file with 5000 callbacks, each inside the one before, in both languages (F43). Such a file is now over the limit, so the tests use as many callbacks as the limit lets through.
 
 ### D7: No change after pass 1
 
@@ -211,7 +211,7 @@ The new revision of the indexer makes each store rebuild at the next sync or ind
 - A name of a destructuring pattern at the top level, `const { a } = make(() => f())`. The function value is not read (D4).
 - A Go declaration whose count of values differs from its count of names. The blank name gets nothing (D3), and a function literal of the value is not read for a named variable (D4).
 - A statement at the top level that is an `enum` or a `namespace`. The walk of D2 reads it as each other statement, and the prototype gives the file as the caller, but no scenario holds it.
-- A Go conversion that the index reads as a call of a method (#623). After the fix of #623 it gives no edge here either.
+- A rule of this change for a Go conversion (C2). Since the fix of #623, a conversion such as `pkg.T(x)` has a `calls` edge to the type, as in a named function. Here the edge has the file or the variable as its source.
 - A use of a class or a function that is no call, and an import of a directory or of a package name. The note of D9 names them. The walk records no read of a variable and no `new` in a callback.
 - A call that gets no edge in the body of a named function, such as a method call on a value of unknown type. It gets none in a callback either.
 - The title of a test in a row, and a limit on the rows of an output.

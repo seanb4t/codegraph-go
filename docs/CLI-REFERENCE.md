@@ -76,9 +76,12 @@ only on that system, and one with [cgo] runs when cgo is on. A constraint
 can be an expression, so do not copy it into a command.
 --json has the constraint in the field build, and --quiet leaves it out.
 
-In Go, a test in a function literal of a package variable, as Ginkgo has
-it, is not listed. A given file that the index does not hold gives no
-test, and a chain longer than --depth gives none.
+A test of Go, TypeScript or JavaScript can be a callback, such as that of
+it() or of a Ginkgo suite. The list then has one row of the kind file for
+its test file, and the row does not name the test.
+
+A given file that the index does not hold gives no test, and a chain
+longer than --depth gives none.
 
 A call through a value of an interface type is no call of a type that
 implements the interface. So a test that reaches a changed file only

@@ -59,9 +59,11 @@ func newAffectedCmd() *cobra.Command {
 			"only on that system, and one with [cgo] runs when cgo is on. A constraint\n" +
 			"can be an expression, so do not copy it into a command.\n" +
 			"--json has the constraint in the field build, and --quiet leaves it out.\n\n" +
-			"In Go, a test in a function literal of a package variable, as Ginkgo has\n" +
-			"it, is not listed. A given file that the index does not hold gives no\n" +
-			"test, and a chain longer than --depth gives none.\n\n" +
+			"A test of Go, TypeScript or JavaScript can be a callback, such as that of\n" +
+			"it() or of a Ginkgo suite. The list then has one row of the kind file for\n" +
+			"its test file, and the row does not name the test.\n\n" +
+			"A given file that the index does not hold gives no test, and a chain\n" +
+			"longer than --depth gives none.\n\n" +
 			"A call through a value of an interface type is no call of a type that\n" +
 			"implements the interface. So a test that reaches a changed file only\n" +
 			"through an interface value is not listed.",
