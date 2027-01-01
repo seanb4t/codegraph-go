@@ -544,6 +544,11 @@ func (ex *extractor) emitConstVarSpec(kind string, spec *tree_sitter.Node) {
 		}
 		name := c.Utf8Text(ex.src)
 		if name == "_" {
+			// The blank name has no node, so the file makes the calls of
+			// its value.
+			if kind == KindVariable && len(values) == names {
+				ex.collectInitializerCalls(ex.fileID, values[k], true)
+			}
 			continue
 		}
 		// A name records the written type of its spec, or else the type
@@ -580,12 +585,13 @@ func (ex *extractor) emitConstVarSpec(kind string, spec *tree_sitter.Node) {
 		}
 		// Each name takes the value at its position. A spec whose value
 		// count differs from its name count, as `a, b = f()`, gives every
-		// name every value.
+		// name every value. Then a call in a function literal would have
+		// each name as its caller, so the literals are not read.
 		if len(values) == names {
-			ex.captureInitializer(id, values[k])
+			ex.captureInitializer(id, values[k], true)
 		} else {
 			for _, v := range values {
-				ex.captureInitializer(id, v)
+				ex.captureInitializer(id, v, false)
 			}
 		}
 	}
@@ -593,21 +599,13 @@ func (ex *extractor) emitConstVarSpec(kind string, spec *tree_sitter.Node) {
 
 // captureInitializer records what the initializer value of the data
 // symbol fromID reads, and the calls it makes when the program
-// initializes. The body of a function literal does not run then, so its
-// calls are not the symbol's.
-func (ex *extractor) captureInitializer(fromID string, value *tree_sitter.Node) {
+// initializes. With literals, it also records the calls and the
+// assignments of each function literal in the value.
+func (ex *extractor) captureInitializer(fromID string, value *tree_sitter.Node, literals bool) {
 	before := len(ex.result.Unresolved)
 	ex.captureExprRead(fromID, value)
 	BindInitializer(ex.result, ex.alloc, ex.fileID, fromID, before, true, ex.valueRef(value) != nil, mayHoldFunction(value))
-	walkDescendants(value, func(n *tree_sitter.Node) bool {
-		switch n.Kind() {
-		case "func_literal":
-			return false
-		case "call_expression":
-			ex.recordCall(fromID, n)
-		}
-		return true
-	})
+	ex.collectInitializerCalls(fromID, value, literals)
 }
 
 // emitTypeOfRef emits a D-09 `type_of` Pass-1 ref (RESEARCH §B) from a
@@ -1035,30 +1033,7 @@ func (ex *extractor) collectReferencesAndInstantiates(fromID string, body *tree_
 			}
 			return false
 		case "assignment_statement":
-			// The "left" side holds the write targets: a plain `=` writes
-			// them, and a compound operator such as `+=` reads and writes
-			// them. "right" holds the assigned values, which are reads.
-			access := AccessWrite
-			if op := n.ChildByFieldName("operator"); op != nil && op.Utf8Text(ex.src) != "=" {
-				access = AccessReadWrite
-			}
-			left, right := n.ChildByFieldName("left"), n.ChildByFieldName("right")
-			if left != nil {
-				for i := uint(0); i < left.NamedChildCount(); i++ {
-					// A plain `=` with one value per target assigns each
-					// target the value at its position.
-					var value *ValueRef
-					if access == AccessWrite && right != nil && right.NamedChildCount() == left.NamedChildCount() {
-						value = ex.valueRef(right.NamedChild(i))
-					}
-					ex.captureWrite(fromID, left.NamedChild(i), access, value)
-				}
-			}
-			if right != nil {
-				for i := uint(0); i < right.NamedChildCount(); i++ {
-					ex.captureExprRead(fromID, right.NamedChild(i))
-				}
-			}
+			ex.captureAssignment(fromID, n)
 			return false
 		case "inc_statement", "dec_statement":
 			if n.NamedChildCount() > 0 {
@@ -1079,6 +1054,34 @@ func (ex *extractor) collectReferencesAndInstantiates(fromID string, body *tree_
 		}
 		return true
 	})
+}
+
+// captureAssignment records the writes and the reads of the
+// assignment_statement n. The "left" side holds the write targets: a plain
+// `=` writes them, and a compound operator such as `+=` reads and writes
+// them. "right" holds the assigned values, which are reads.
+func (ex *extractor) captureAssignment(fromID string, n *tree_sitter.Node) {
+	access := AccessWrite
+	if op := n.ChildByFieldName("operator"); op != nil && op.Utf8Text(ex.src) != "=" {
+		access = AccessReadWrite
+	}
+	left, right := n.ChildByFieldName("left"), n.ChildByFieldName("right")
+	if left != nil {
+		for i := uint(0); i < left.NamedChildCount(); i++ {
+			// A plain `=` with one value per target assigns each target
+			// the value at its position.
+			var value *ValueRef
+			if access == AccessWrite && right != nil && right.NamedChildCount() == left.NamedChildCount() {
+				value = ex.valueRef(right.NamedChild(i))
+			}
+			ex.captureWrite(fromID, left.NamedChild(i), access, value)
+		}
+	}
+	if right != nil {
+		for i := uint(0); i < right.NamedChildCount(); i++ {
+			ex.captureExprRead(fromID, right.NamedChild(i))
+		}
+	}
 }
 
 // mayHoldFunction reports whether the value of expr can be a function. A
