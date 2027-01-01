@@ -1,0 +1,24 @@
+schema: spec-driven-reviewed
+created: 2027-01-01
+goal: >-
+  "feat: a large sync needs up to 2 GB of memory" (the title of #651)
+
+  "If a sync must reparse more than 25 % of the files and more than 1,000 files,
+  it becomes a full index."
+
+  "If the regression mode of `tools/bench/runner` passes on a quiet machine, the
+  collector target of 25 % stays in the change. If it fails, the target goes out.
+  That is the first task of the implementation, so do not run it now."
+
+  "One line on stderr says that a sync became a full index. Stdout and the MCP
+  results do not change."
+
+  "The work has its own issue, #651. The stored indexes of #607 and #197 are out
+  of scope."
+
+  "If a caller sets `Options.MaxChanged` and the repository has more files than
+  that limit, the caller must get `*ErrTooManyChanges` and no full index."
+
+  "The collector target applies to the whole process, so a query in the daemon or
+  in `serve` during a sync gets it too. Say how overlapping syncs and indexes set
+  it and put it back."
