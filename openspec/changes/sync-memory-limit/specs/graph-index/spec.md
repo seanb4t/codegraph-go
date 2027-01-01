@@ -59,6 +59,12 @@ WHERE the caller of a sync sets a limit on the number of changed files, and the 
 - **THEN** the sync returns the error and runs no full index
 - **AND** the store holds the graph from before the sync
 
+#### Scenario: The dependents pass the limits late
+
+- **WHEN** a caller allows 50 changed files, one file changed, and the files that the sync adds after it parsed the first ones bring the count above the limits for a full index
+- **THEN** the sync returns the error and runs no full index
+- **AND** the store holds the graph from before the sync
+
 #### Scenario: The changed files pass the limit of the caller
 
 - **WHEN** a caller allows 50 changed files, and 2,000 of 4,000 files changed
@@ -66,8 +72,13 @@ WHERE the caller of a sync sets a limit on the number of changed files, and the 
 
 #### Scenario: A repository that is not larger than the limit of the caller
 
-- **WHEN** a caller allows 5,000 changed files, the repository has 4,000 source files, and 2,000 of them changed
+- **WHEN** a caller allows 4,000 changed files, the repository has 4,000 source files, and 2,000 of them changed
 - **THEN** the sync runs a full index
+
+#### Scenario: A repository with one file more than the limit of the caller
+
+- **WHEN** a caller allows 3,999 changed files, the repository has 4,000 source files, and 2,000 of them changed
+- **THEN** the sync returns the error and runs no full index
 
 ### Requirement: A sync says that it became a full index
 

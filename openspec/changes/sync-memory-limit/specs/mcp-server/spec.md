@@ -2,6 +2,38 @@
 
 ## MODIFIED Requirements
 
+### Requirement: A briefly locked store does not fail or hang a call
+
+A tool call SHALL NOT fail or wait because the sync of its own server process has the graph store open. That call SHALL read the graph of one completed sync, never a part of a sync. When another process holds the store, the call SHALL retry for a bounded time and then return a result with `isError: true`. The same bounded retry applies while a sync that ran a full index puts the new store in place, and while the server process closes its last handle of the store.
+
+#### Scenario: A short lock
+
+- **WHEN** another process holds the store as a tool call starts and releases it before the last attempt of the retry
+- **THEN** the call returns a result without `isError`
+
+#### Scenario: A long lock
+
+- **WHEN** another process keeps the store locked through every attempt of the retry
+- **THEN** the call returns a result with `isError: true` that says the store lock is held
+
+#### Scenario: A sync of the same server longer than the retry window
+
+- **GIVEN** the watcher of a server runs a sync that lasts longer than the retry window
+- **WHEN** a client of that server calls `codegraph_explore` with the query `Alpha` during the sync
+- **THEN** the call returns a result without `isError` while the sync still holds the store open
+
+#### Scenario: A call during one sync
+
+- **GIVEN** the watcher of a server runs one sync that adds `gen_a.go`, which defines `GenA`, and `gen_b.go`, which defines `GenB`
+- **WHEN** a client of that server calls `codegraph_search` with the query `Gen` during the sync
+- **THEN** the result lists both `GenA` and `GenB`, or it lists neither
+
+#### Scenario: Tool calls back to back during a live edit
+
+- **GIVEN** a client copies 26 Go files into the watched directory `pkga`, and one of them, `zeta.go`, defines `func Zeta`
+- **WHEN** the client calls `codegraph_explore` with the query `Zeta` again and again
+- **THEN** no call that starts while a sync has the store open returns `isError: true`, and a payload contains `func Zeta` before the 90 s limit of the client
+
 ### Requirement: A worktree index with few changes is ready before the first request
 
 When at most a fixed number of the worktree's files differ from the index the server copies, and the sync of the copy needs no full index of more files than that number, the server SHALL finish the worktree index before it reads its first request.

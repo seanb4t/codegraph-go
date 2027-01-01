@@ -42,11 +42,11 @@ None.
 
 - `graph-index`: new requirements for the sync that runs a full index above the two limits, for the caller that limits the changed files, and for the line that names the full index.
 - `index-build`: new requirements for the collector target during a full index and a sync, and for a `GOGC` of the user, if that part stays in the change.
-- `mcp-server`: a worktree index with few changes is built in the background when its sync needs a full index.
+- `mcp-server`: a worktree index with few changes is built in the background when its sync needs a full index. A tool call can retry for a bounded time while any sync that ran a full index puts the new store in place. Today the text allows this only for a store of an earlier release.
 
 ## Impact
 
-- `internal/indexer`: `Sync` and `syncIncremental` in `sync.go`, `Run` in `pipeline.go`, and one new file for the rule and the collector target. The prototype changed these files in 2 commits, and it is a guide and no base: it lacks the rule for `Options.MaxChanged` and the line on stderr, and its floor is 200 files.
+- `internal/indexer`: `Sync` and `syncIncremental` in `sync.go`, `Run` in `pipeline.go`, and two new files, one for the rule and one for the collector target. The prototype changed these files in 2 commits, and it is a guide and no base: it lacks the rule for `Options.MaxChanged` and the line on stderr, and its floor is 200 files.
 - `internal/cli` and `internal/daemon`: the line about the full index.
 - `internal/wtindex`: one more reason for a build in the background.
 - The daemon, the file watcher, `serve` and the worktree index call the same `Sync`, so they get the rule. The collector target is a setting of the whole process, so a query that runs in the daemon or in `serve` during a sync gets it too.
