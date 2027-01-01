@@ -42,8 +42,8 @@ func (ex *extractor) collectFileCode(root *tree_sitter.Node) {
 // collectUnownedCode records the calls and the assignments in code, which
 // no function or method with a node holds, with the node fromID as their
 // source. It goes into each function value. A function declaration and the
-// methods of a class declaration have nodes of their own, and a class
-// expression is not read. The names that code declares hide the names of
+// methods of a class declaration have nodes of their own. Of a class
+// declaration only the heritage is read, and a class expression is not. The names that code declares hide the names of
 // the module, as in the body of a function.
 func (ex *extractor) collectUnownedCode(fromID string, code *tree_sitter.Node) {
 	ex.env = ex.bodyEnv(nil, "", code, code)
@@ -74,12 +74,11 @@ func isFunctionValue(n *tree_sitter.Node) bool {
 // whether the walk goes below n. callback is true inside a function value.
 func (ex *extractor) recordUnowned(fromID string, n *tree_sitter.Node, callback bool) bool {
 	switch n.Kind() {
-	case "function_declaration", "generator_function_declaration",
-		"class_declaration", "abstract_class_declaration", "class":
+	case "function_declaration", "generator_function_declaration", "class", "class_body", "decorator":
 		return false
 	case "call_expression":
 		ex.recordCall(fromID, n)
-	case "assignment_expression", "augmented_assignment_expression", "update_expression":
+	case "assignment_expression", "augmented_assignment_expression", "update_expression", "for_in_statement":
 		before := len(ex.result.Unresolved)
 		ex.captureAssignment(fromID, n)
 		for i := before; i < len(ex.result.Unresolved); i++ {

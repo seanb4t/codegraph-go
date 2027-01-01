@@ -18,7 +18,7 @@ A kind such as `function in tests` means a function in the module `tests` that i
 
 ## A caller of the kind `file`
 
-A call can be outside each named function: at the top level of a file, or in a callback such as that of `it()` or of a Ginkgo suite. In Go, TypeScript, TSX, JavaScript and Rust, the caller of such a call is then a file. It has the kind `file`, its name is its path, and its line is 1. A file with many such calls of one symbol has one row, and the walk continues from it. When a variable holds the function that makes the call, the row is the variable.
+A call can be outside each named function: at the top level of a file, or in a callback such as that of `it()` or of a Ginkgo suite. In Go, TypeScript, TSX, JavaScript and Rust, the caller of such a call is then a file. It has the kind `file`, its name is its path, and its line is 1. A file with many such calls of one symbol has one row. When a variable holds the function that makes the call, the row is the variable.
 
 ## Calls through an interface value
 

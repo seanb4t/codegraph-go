@@ -35,7 +35,7 @@ func (ex *extractor) collectLiteral(fromID string, lit *tree_sitter.Node) {
 		switch n.Kind() {
 		case "call_expression":
 			ex.recordCall(fromID, n)
-		case "assignment_statement":
+		case "assignment_statement", "range_clause", "receive_statement":
 			ex.captureAssignment(fromID, n)
 		}
 		return true

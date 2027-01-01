@@ -216,6 +216,20 @@ func TestTopLevelCalls(t *testing.T) {
 			},
 			want: map[string][]string{"a.test.ts:a.test.ts": {"a.ts:shown"}},
 		},
+		{
+			name: "The base of a class in a callback",
+			files: map[string]string{
+				"a.ts":      "export function mix(b) { return b; }\nexport function body() {}\n",
+				"a.test.ts": "import { mix } from \"./a\";\nit(\"x\", () => { class K extends mix(Object) {} });\n",
+			},
+			want: map[string][]string{"a.test.ts:a.test.ts": {"a.ts:mix"}},
+		},
+		{
+			name: "A comment between the values of two blank names",
+			files: suiteTree("func First() int { return 1 }\n\nfunc Second() int { return 2 }\n\nvar _, /* b */ _ = First(), /* c */ Second()\n",
+				""),
+			want: map[string][]string{"g/g.go:g/g.go": {"g/g.go:First", "g/g.go:Second"}},
+		},
 	})
 }
 
@@ -328,6 +342,20 @@ func TestVariableFunctionCalls(t *testing.T) {
 				"vars.ts": "import { make, inner } from \"./a\";\nexport const { x } = make(() => inner());\n",
 			},
 			want: map[string][]string{"vars.ts:x": {"a.ts:make"}},
+		},
+		{
+			name: "The base of a class in a function of a constant",
+			files: map[string]string{
+				"a.ts": "export function mix(b) { return b; }\nexport function body() {}\n",
+				"b.ts": "import { mix } from \"./a\";\nexport const make = wrap(() => { class K extends mix(Object) {} return K; });\n",
+			},
+			want: map[string][]string{"b.ts:make": {"a.ts:mix"}},
+		},
+		{
+			name: "A comment between two function literals",
+			files: suiteTree("func First() {}\n\nfunc Second() {}\n\nvar a, b = func() { First() }, /* c */ func() { Second() }\n",
+				""),
+			want: map[string][]string{"g/g.go:a": {"g/g.go:First"}, "g/g.go:b": {"g/g.go:Second"}},
 		},
 	})
 }
@@ -442,6 +470,38 @@ var _ = Describe("shown", func() { Shown() })
 			},
 			want: map[string][]string{"vars.ts:o": {"a.ts:shown"}},
 		},
+		{
+			name: "A var of an inner block",
+			files: map[string]string{
+				"a.ts":      "export function run() {}\nexport function shown() {}\n",
+				"a.test.ts": "import { run, shown } from \"./a\";\nit(\"x\", () => { if (q) { var run = fake; } run(); shown(); });\n",
+			},
+			want: map[string][]string{"a.test.ts:a.test.ts": {"a.ts:shown"}},
+		},
+		{
+			name: "A var of a loop",
+			files: map[string]string{
+				"a.ts":      "export function run() {}\nexport function shown() {}\n",
+				"a.test.ts": "import { run, shown } from \"./a\";\nit(\"x\", () => { for (var run of fakes) {} run(); shown(); });\n",
+			},
+			want: map[string][]string{"a.test.ts:a.test.ts": {"a.ts:shown"}},
+		},
+		{
+			name: "A let of an inner block ends with the block",
+			files: map[string]string{
+				"a.ts":      "export function run() {}\nexport function shown() {}\n",
+				"a.test.ts": "import { run, shown } from \"./a\";\nit(\"x\", () => { if (q) { let run = fake; } run(); shown(); });\n",
+			},
+			want: map[string][]string{"a.test.ts:a.test.ts": {"a.ts:run", "a.ts:shown"}},
+		},
+		{
+			name: "A var of a second callback ends with that callback",
+			files: map[string]string{
+				"a.ts":      "export function run() {}\nexport function shown() {}\n",
+				"a.test.ts": "import { run, shown } from \"./a\";\nit(\"x\", () => { each(() => { if (q) { var run = fake; } }); run(); shown(); });\n",
+			},
+			want: map[string][]string{"a.test.ts:a.test.ts": {"a.ts:run", "a.ts:shown"}},
+		},
 	})
 }
 
@@ -545,6 +605,40 @@ func TestCallbackAssignments(t *testing.T) {
 				"a.test.ts": "import { Svc } from \"./a\";\nit(\"x\", () => { const s = new Svc(); s.find(); s.use(); });\n",
 			},
 			want: map[string][]string{"a.test.ts:a.test.ts": {"a.ts:Svc.use", "a.ts:real"}},
+		},
+		{
+			name: "A loop of a callback sets the variable",
+			files: map[string]string{
+				"a.ts":      "export function real() {}\nexport function shown() {}\n",
+				"a.test.ts": "import { real, shown } from \"./a\";\nlet run = real;\nit(\"x\", () => { for (run of fakes) { run(); shown(); } });\n",
+			},
+			want: map[string][]string{"a.test.ts:a.test.ts": {"a.ts:shown"}},
+		},
+		{
+			name: "A range loop of a container sets the variable",
+			files: suiteTree("func Real() {}\n\nfunc Stub() {}\n\nvar run = Real\n",
+				`var _ = Describe("a", func() { for _, run = range []func(){Stub} { run() } })`),
+			want: map[string][]string{"g/g_test.go:g/g_test.go": {"g/g_test.go:Describe"}},
+		},
+		{
+			name: "A select of a container sets the variable",
+			files: suiteTree("func Real() {}\n\nfunc Stub() {}\n\nvar run = Real\n",
+				`var _ = Describe("a", func() { select { case run = <-make(chan func()): run() } })`),
+			want: map[string][]string{"g/g_test.go:g/g_test.go": {"g/g_test.go:Describe"}},
+		},
+		{
+			name: "A loop of a named function sets the variable",
+			files: map[string]string{
+				"a.ts": "export function real() {}\nexport function shown() {}\n",
+				"b.ts": "import { real, shown } from \"./a\";\nlet run = real;\nexport function first() { for (run of fakes) { run(); shown(); } }\n",
+			},
+			want: map[string][]string{"b.ts:first": {"a.ts:shown"}},
+		},
+		{
+			name: "A range loop and a select of named functions set the variables",
+			files: suiteTree("func Real() {}\n\nfunc Shown() {}\n\nvar run, next = Real, Real\n\nfunc First(l []func()) { for _, run = range l { run(); Shown() } }\n\nfunc Second(c chan func()) { select { case next = <-c: next(); Shown() } }\n",
+				""),
+			want: map[string][]string{"g/g.go:First": {"g/g.go:Shown"}, "g/g.go:Second": {"g/g.go:Shown"}},
 		},
 	})
 }

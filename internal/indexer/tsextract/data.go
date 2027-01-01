@@ -310,7 +310,8 @@ func (ex *extractor) captureWrite(fromID string, expr *tree_sitter.Node, access 
 }
 
 // captureAssignment records the write and the reads of one assignment,
-// compound assignment or update expression n.
+// compound assignment or update expression n, and the write of a loop
+// header n that assigns to a name and declares none.
 func (ex *extractor) captureAssignment(fromID string, n *tree_sitter.Node) {
 	switch n.Kind() {
 	case "assignment_expression":
@@ -330,5 +331,9 @@ func (ex *extractor) captureAssignment(fromID string, n *tree_sitter.Node) {
 		}
 	case "update_expression":
 		ex.captureWrite(fromID, n.ChildByFieldName("argument"), goextract.AccessReadWrite, nil)
+	case "for_in_statement":
+		if n.ChildByFieldName("kind") == nil {
+			ex.captureWrite(fromID, n.ChildByFieldName("left"), goextract.AccessWrite, nil)
+		}
 	}
 }

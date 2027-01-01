@@ -56,7 +56,9 @@ func (ex *extractor) fieldsOf(body *tree_sitter.Node) *goextract.TypeEnv {
 }
 
 // bodyEnv returns the environment of one function body: `this`, the
-// parameters of sig, and every local declared in body. Inside a function
+// parameters of sig, and every local declared in body. A `var` of an inner
+// block or loop is a local with no known type from the end of that block to
+// the end of its function. Inside a function
 // of the body that is no arrow function, and inside a class of the body,
 // `this` has no known type.
 func (ex *extractor) bodyEnv(fields *goextract.TypeEnv, typeName string, sig, body *tree_sitter.Node) *goextract.TypeEnv {
@@ -79,12 +81,24 @@ func (ex *extractor) bodyEnv(fields *goextract.TypeEnv, typeName string, sig, bo
 			env.DeclareIn(id.Utf8Text(ex.src), "", at, end)
 		}
 	}
+	// varScopes holds the end of each scope of a `var` around the node of
+	// the walk, outermost first.
+	varScopes := []uint32{uint32(body.EndByte())}
 	walkDescendants(body, func(n *tree_sitter.Node) bool {
+		for len(varScopes) > 1 && varScopes[len(varScopes)-1] <= uint32(n.StartByte()) {
+			varScopes = varScopes[:len(varScopes)-1]
+		}
+		varEnd := varScopes[len(varScopes)-1]
 		switch n.Kind() {
+		case "class_static_block":
+			varScopes = append(varScopes, uint32(n.EndByte()))
 		case "variable_declarator":
 			name := n.ChildByFieldName("name")
 			if name == nil {
 				return true
+			}
+			if p := n.Parent(); p != nil && p.Kind() == "variable_declaration" {
+				declarePattern(name, goextract.ScopeEnd(n, ex.language), varEnd)
 			}
 			if name.Kind() != "identifier" {
 				declarePattern(name, uint32(n.EndByte()), goextract.ScopeEnd(n, ex.language))
@@ -94,8 +108,13 @@ func (ex *extractor) bodyEnv(fields *goextract.TypeEnv, typeName string, sig, bo
 		case "for_in_statement":
 			// A loop with no `const`, `let` or `var` assigns to a name
 			// and declares none.
-			if left := n.ChildByFieldName("left"); left != nil && n.ChildByFieldName("kind") != nil {
-				declarePattern(left, uint32(n.StartByte()), uint32(n.EndByte()))
+			left, kind := n.ChildByFieldName("left"), n.ChildByFieldName("kind")
+			if left == nil || kind == nil {
+				return true
+			}
+			declarePattern(left, uint32(n.StartByte()), uint32(n.EndByte()))
+			if kind.Kind() == "var" {
+				declarePattern(left, uint32(n.EndByte()), varEnd)
 			}
 		case "catch_clause":
 			if p := n.ChildByFieldName("parameter"); p != nil {
@@ -108,6 +127,7 @@ func (ex *extractor) bodyEnv(fields *goextract.TypeEnv, typeName string, sig, bo
 			if n == body {
 				return true
 			}
+			varScopes = append(varScopes, uint32(n.EndByte()))
 			if n.Kind() != "arrow_function" {
 				env.DeclareIn("this", "", uint32(n.StartByte()), uint32(n.EndByte()))
 			}

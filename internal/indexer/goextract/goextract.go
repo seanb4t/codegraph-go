@@ -525,28 +525,31 @@ func (ex *extractor) emitConstVarSpec(kind string, spec *tree_sitter.Node) {
 	var values []*tree_sitter.Node
 	if v := spec.ChildByFieldName("value"); v != nil {
 		for i := uint(0); i < v.NamedChildCount(); i++ {
-			values = append(values, v.NamedChild(i))
+			if c := v.NamedChild(i); c.Kind() != "comment" {
+				values = append(values, c)
+			}
 		}
 	}
-	names := 0
-	for k := uint(0); k < spec.NamedChildCount() && spec.NamedChild(k).Kind() == "identifier"; k++ {
-		names++
+	// The leading identifiers are the declared names (a spec may declare
+	// several: "a, b = 1, 2"). The type or the value list ends that run.
+	var names []*tree_sitter.Node
+run:
+	for k := uint(0); k < spec.NamedChildCount(); k++ {
+		switch c := spec.NamedChild(k); c.Kind() {
+		case "identifier":
+			names = append(names, c)
+		case "comment":
+		default:
+			break run
+		}
 	}
 	writtenType, writtenModule := ex.declaredType(written)
-	for k := uint(0); k < spec.NamedChildCount(); k++ {
-		c := spec.NamedChild(k)
-		if c.Kind() != "identifier" {
-			// The leading run of identifier children are the declared
-			// names (a spec may declare several: "a, b = 1, 2"); the
-			// first non-identifier child is the type or value list,
-			// which ends that run.
-			break
-		}
+	for k, c := range names {
 		name := c.Utf8Text(ex.src)
 		if name == "_" {
 			// The blank name has no node, so the file makes the calls of
 			// its value.
-			if kind == KindVariable && len(values) == names {
+			if kind == KindVariable && len(values) == len(names) {
 				ex.collectInitializerCalls(ex.fileID, values[k], true)
 			}
 			continue
@@ -554,7 +557,7 @@ func (ex *extractor) emitConstVarSpec(kind string, spec *tree_sitter.Node) {
 		// A name records the written type of its spec, or else the type
 		// that its own initializer shows.
 		declaredType, declaredModule := writtenType, writtenModule
-		if written == nil && len(values) == names {
+		if written == nil && len(values) == len(names) {
 			if typ, t := ex.initializerType(values[k]); t != nil {
 				declaredType, declaredModule = ex.recordedType(typ, t)
 			}
@@ -587,7 +590,7 @@ func (ex *extractor) emitConstVarSpec(kind string, spec *tree_sitter.Node) {
 		// count differs from its name count, as `a, b = f()`, gives every
 		// name every value. Then a call in a function literal would have
 		// each name as its caller, so the literals are not read.
-		if len(values) == names {
+		if len(values) == len(names) {
 			ex.captureInitializer(id, values[k], true)
 		} else {
 			for _, v := range values {
@@ -1035,6 +1038,8 @@ func (ex *extractor) collectReferencesAndInstantiates(fromID string, body *tree_
 		case "assignment_statement":
 			ex.captureAssignment(fromID, n)
 			return false
+		case "range_clause", "receive_statement":
+			ex.captureAssignment(fromID, n)
 		case "inc_statement", "dec_statement":
 			if n.NamedChildCount() > 0 {
 				ex.captureWrite(fromID, n.NamedChild(0), AccessReadWrite, nil)
@@ -1059,8 +1064,18 @@ func (ex *extractor) collectReferencesAndInstantiates(fromID string, body *tree_
 // captureAssignment records the writes and the reads of the
 // assignment_statement n. The "left" side holds the write targets: a plain
 // `=` writes them, and a compound operator such as `+=` reads and writes
-// them. "right" holds the assigned values, which are reads.
+// them. "right" holds the assigned values, which are reads. Of a
+// range_clause or a receive_statement with `=`, it records the writes alone,
+// with no known value.
 func (ex *extractor) captureAssignment(fromID string, n *tree_sitter.Node) {
+	if n.Kind() != "assignment_statement" {
+		if left := n.ChildByFieldName("left"); left != nil && !hasToken(n, ":=") {
+			for i := uint(0); i < left.NamedChildCount(); i++ {
+				ex.captureWrite(fromID, left.NamedChild(i), AccessWrite, nil)
+			}
+		}
+		return
+	}
 	access := AccessWrite
 	if op := n.ChildByFieldName("operator"); op != nil && op.Utf8Text(ex.src) != "=" {
 		access = AccessReadWrite

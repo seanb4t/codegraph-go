@@ -941,6 +941,8 @@ func (ex *extractor) collectReferencesAndInstantiates(fromID string, body *tree_
 		case "assignment_expression", "augmented_assignment_expression", "update_expression":
 			ex.captureAssignment(fromID, n)
 			return false
+		case "for_in_statement":
+			ex.captureAssignment(fromID, n)
 		}
 		return true
 	})

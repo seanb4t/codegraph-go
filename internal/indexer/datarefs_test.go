@@ -52,8 +52,8 @@ func dataEdges(t *testing.T, r graphstore.Reader, path, kind, src, edgeKind stri
 // TestGoDataReferences covers the Go references of the data-symbols
 // contract: a package variable's initializer links the variable to the
 // function value it holds without making it a caller, an initializer
-// that invokes a function makes a call, a function literal's body is not
-// invoked at initialization, a local that shadows a package variable is
+// that invokes a function makes a call, a call in a function literal of an
+// initializer has the variable as its caller, a local that shadows a package variable is
 // not a reference to it, and reads and writes of package variables and
 // struct fields carry their access role, merged when one function does
 // both. The values of a return statement are reads.

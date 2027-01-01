@@ -45,7 +45,7 @@ The other option was a node for each callback with a title, such as `it("runs")`
 The walk records each call and each assignment with the file node as the source (D6). It goes into each function value: an arrow function, a function expression, a generator function and a method of an object literal. It does not go into these:
 
 - a function declaration, which has a node of its own and its own calls
-- a class declaration, whose methods have nodes of their own
+- the body and the decorators of a class declaration, whose methods have nodes of their own. The heritage of the class is read, so `class K extends mix(Base) {}` in a callback gives a call of `mix`.
 - a class expression. Its methods have no node today, because the extractor reads the methods of a class declaration only. So a call inside a class expression gets no caller, today and with this change (F48), and `## Not covered` lists it.
 
 The same walk serves TypeScript, TSX and JavaScript, because one extractor reads all three.
@@ -86,15 +86,17 @@ The walk of D6 sets such an environment while it records:
 - For a statement at the top level of a TypeScript file, one environment from the whole statement, as the prototype builds it (F45). `bodyEnv` reads the parameters and the variables of each function value below, and the variables of each block and each loop. So a parameter of an inner callback, a constant of an outer callback and a variable of a loop around a callback each hide a name (F17, F45).
 - For a function value of an initializer in TypeScript, and for a function literal in Go, one environment from the outermost function value. The part of an initializer outside a function value declares no name.
 
-No new rule for names comes with this change. So the two gaps of `bodyEnv` in TypeScript hold in a callback as they hold in a named function (F44). A name that a function declaration gives hides nothing. A variable hides a name only after the end of its declarator, so a call before the declaration and a call inside its own value still reach the import. The operator chose to leave both to #637, which does not block this change (C10). The requirement of this change promises a parameter, and a variable that a statement before the call declares.
+A `var` of an inner block or loop belongs to its function, and `bodyEnv` ended it with the block. The requirement promises a variable that a statement before the call declares, so `bodyEnv` now keeps such a `var` to the end of the function, with no known type after the block. This holds in a named function too, because both use `bodyEnv`.
+
+No other rule for names comes with this change. So the two gaps of `bodyEnv` in TypeScript hold in a callback as they hold in a named function (F44). A name that a function declaration gives hides nothing. A variable hides a name only after the end of its declarator, so a call before the declaration and a call inside its own value still reach the import. The operator chose to leave both to #637, which does not block this change (C10). The requirement of this change promises a parameter, and a variable that a statement before the call declares.
 
 ### D6: One walk, built from `walkDescendants`
 
 Each extractor gets one function for the walk. It takes the source node and a subtree, and it traverses only with `walkDescendants`, the walk with a stack of its own that both extractors have. It adds no traversal code. Its visitor does three things:
 
 - It records a call with `recordCall`, the function that the body of a named function uses.
-- It records an assignment as the body of a named function does. In TypeScript this is `captureAssignment`. In Go it is the case `assignment_statement` of `collectReferencesAndInstantiates`, which moves into a function that both walks call.
-- In TypeScript, it returns false at a function declaration, at a class declaration and at a class expression, so the walk does not go below them.
+- It records an assignment as the body of a named function does. In TypeScript this is `captureAssignment`. In Go it is the case `assignment_statement` of `collectReferencesAndInstantiates`, which moves into a function that both walks call. The header of a loop that assigns to a name and declares none, such as `for (run of fakes)` and `for _, run = range l`, and a Go case `case run = <-c` are writes with no known value. They count in a named function too, because both walks use the same function.
+- In TypeScript, it returns false at a function declaration, at the body and a decorator of a class declaration, and at a class expression, so the walk does not go below them.
 
 The walk reads nothing else of a function value. A read of a variable and a `new` stay out of scope.
 
@@ -216,6 +218,7 @@ The new revision of the indexer makes each store rebuild at the next sync or ind
 - A Go declaration whose count of values differs from its count of names. The blank name gets nothing (D3), and a function literal of the value is not read for a named variable (D4).
 - A statement at the top level that is an `enum` or a `namespace`. The walk of D2 reads it as each other statement, and the prototype gives the file as the caller, but no scenario holds it.
 - A rule of this change for a Go conversion (C2). Since the fix of #623, a conversion such as `pkg.T(x)` has a `calls` edge to the type, as in a named function. Here the edge has the file or the variable as its source.
+- A Go test file that reaches a function only through a helper in another test file. The walk of `affected` ends at the first Go test file, as today, so the list holds the file of the helper alone (D8).
 - A use of a class or a function that is no call, and an import of a directory or of a package name. The note of D9 names them. The walk records no read of a variable and no `new` in a callback.
 - A call that gets no edge in the body of a named function, such as a method call on a value of unknown type. It gets none in a callback either.
 - The title of a test in a row, and a limit on the rows of an output.
