@@ -91,7 +91,7 @@ func Extract(p parser.Parser, moduleKey, relPath string, src []byte) (goextract.
 	ex.collectMethods(root)
 	ex.collectFunctions(root)
 	ex.collectModuleBindings(root)
-	ex.collectModuleWrites(root)
+	ex.collectFileCode(root)
 
 	goextract.FinalizeIDs(ex.alloc, root, &result)
 	return result, nil
@@ -941,6 +941,8 @@ func (ex *extractor) collectReferencesAndInstantiates(fromID string, body *tree_
 		case "assignment_expression", "augmented_assignment_expression", "update_expression":
 			ex.captureAssignment(fromID, n)
 			return false
+		case "for_in_statement":
+			ex.captureAssignment(fromID, n)
 		}
 		return true
 	})

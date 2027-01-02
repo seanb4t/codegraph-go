@@ -133,6 +133,12 @@ func TestSpillRoundTrip(t *testing.T) {
 	writeFile(t, filepath.Join(globs, "src", "lib.rs"), "mod a;\nuse crate::a::*;\nfn run(l: &Line) { helper(); l.go(); }\n")
 	trees = append(trees, fixtureTree{"globs", globs})
 
+	// No fixture assigns a name in a function value that no node stands for,
+	// so one small TypeScript file adds one.
+	callbacks := t.TempDir()
+	writeFile(t, filepath.Join(callbacks, "a.test.ts"), "let run = real;\nbeforeEach(() => { run = stub; });\n")
+	trees = append(trees, fixtureTree{"callbacks", callbacks})
+
 	set := make(map[string]bool)
 	results := 0
 	for _, tr := range trees {

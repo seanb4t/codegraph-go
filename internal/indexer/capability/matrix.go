@@ -95,6 +95,7 @@ const (
 	gapReceiverElementRead = "A receiver that is an element or the result of a call records no read of a field that it names. `d.sets[0].Inc(1)` records no read of `sets`."
 	gapReceiverAccess      = "A read or a write of a field through a field of another file does not use the recorded type. `d.set.count = 1` is such a write. Only a call uses it."
 	gapReceiverSync        = "The sync rules for a recorded type follow a field and a variable, also after a method of the type or of a supertype changes. They do not follow a receiver whose type the calling file writes, such as a parameter."
+	gapClassCalls          = "A call in a static block of a class, in the arguments of a decorator, or in an arrow function or a function expression that a class field holds has no caller. A call in a class expression has none either. A method of an object literal in the value of a field gives its calls to the field, and a name that the method declares does not hide an import there."
 	gapReceiverShadow      = "A local name with no known type hides a variable of the module, and a method call on it stays unresolved. A parameter, a name of a pattern and a name that a function around the call declares are such names."
 	gapReceiverNamedImport = "A named import can give a name that records no type. A call on that name resolves to a callable of its module that has the name of the method."
 	gapReceiverTyped       = "A method call through a class field or through a variable that another file declares resolves through the type that the declaration records. That type is the type annotation, or the class of a `new` expression. An object type, an indexed access type, a conditional type and a type query record no type. A type whose qualifier names no import of the file, such as `NodeJS.Timeout`, records none."
@@ -216,6 +217,7 @@ var matrix = map[string]CapabilityEntry{
 			gapReceiverElementRead,
 			gapReceiverLimit,
 			gapReceiverSync,
+			gapClassCalls,
 			"A renamed default import (`import Renamed from './foo'`) is an accepted gap — a default import only resolves when the local binding text coincides with the target's own declared symbol name.",
 			"Directory-style imports (`./utils` resolving to `utils/index.ts`) and node_modules/package.json main/exports-map resolution are not implemented — only relative-specifier and tsconfig paths/baseUrl-aliased specifiers resolve.",
 			"TestCorpusBehavior_TSJS reads the JavaScript files of the Phase-1-locked hugo corpus through hermetic internal/corpora resolution and FAILS LOUDLY on absence. That corpus holds no cross-file JavaScript call, so TestSemanticTypeScriptCorpusEdges takes cross-file TypeScript evidence from the pinned zustand corpus.",
@@ -238,6 +240,7 @@ var matrix = map[string]CapabilityEntry{
 			gapReceiverElementRead,
 			gapReceiverLimit,
 			gapReceiverSync,
+			gapClassCalls,
 			"A renamed default import (`import Renamed from './foo'`) is an accepted gap — a default import only resolves when the local binding text coincides with the target's own declared symbol name.",
 			"Directory-style imports (`./utils` resolving to `utils/index.ts`) and node_modules/package.json main/exports-map resolution are not implemented — only relative-specifier and tsconfig paths/baseUrl-aliased specifiers resolve.",
 			"TestCorpusBehavior_TSJS reads the JavaScript files of the Phase-1-locked hugo corpus through hermetic internal/corpora resolution and FAILS LOUDLY on absence. That corpus holds no cross-file JavaScript call, so TestSemanticTypeScriptCorpusEdges takes cross-file TypeScript evidence from the pinned zustand corpus.",
@@ -258,6 +261,7 @@ var matrix = map[string]CapabilityEntry{
 			gapReceiverElementRead,
 			gapReceiverLimit,
 			gapReceiverSync,
+			gapClassCalls,
 			"JavaScript's own grammar has no interface_declaration node and no implements clause — class heritage is extends-only, so RefKindEmbeds refs never resolve to an interface target and never promote to an implements edge for pure-JavaScript files.",
 			"A renamed default import (`import Renamed from './foo'`) is an accepted gap — a default import only resolves when the local binding text coincides with the target's own declared symbol name.",
 			"Directory-style imports and node_modules/package.json main/exports-map resolution are not implemented — only relative-specifier and tsconfig paths/baseUrl-aliased specifiers resolve.",

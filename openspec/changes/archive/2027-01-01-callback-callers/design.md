@@ -20,8 +20,8 @@ Three things bind the design. A wrong edge is worse than a missing edge (K1). A 
 **Goals:**
 
 - A call in the scope of the proposal that no function or method with a node holds gets at most one caller from this change, from the syntax alone: the variable whose initializer holds it, else the file.
-- The rules for a call, for its receiver, for hidden names and for assignments are the ones that the body of a named function has today.
-- No change to pass 2, to the sync, to the store format, to a node id or to the shape of an output.
+- The rules for a call, for its receiver, for hidden names and for assignments are the ones that the body of a named function has. Where a rule of today gave a wrong edge in a callback, the change corrects it for both: the header of a loop, a Go select case, a target with a type assertion, and a `var` of an inner block (D5, D6).
+- No change to the sync, to the store format, to the id of a node of today or to the shape of an output. Pass 2 has one new rule, for a callback that replaces a method or an imported function (D6).
 
 **Non-Goals:**
 
@@ -40,12 +40,12 @@ The other option was a node for each callback with a title, such as `it("runs")`
 
 ### D2: The statements that the TypeScript extractor reads
 
-`collectModuleWrites` selects today each statement at the top level that is none of these: an import, an `export`, and a declaration of a variable, of a function, of a class, of an interface or of a type alias. This change keeps that one selection in one function, and adds one case to it: for `export default <expression>`, the expression. The walk of the assignments and the walk of the calls become one walk over each selected statement, so no second list of statement kinds exists.
+`collectModuleWrites` selects today each statement at the top level that is none of these: an import, an `export`, and a declaration of a variable, of a function, of a class, of an interface or of a type alias. This change keeps that one selection in one function, and adds the value of an export to it: the expression of `export default <expression>` and of `export = <expression>`. An exported declaration follows the rule of the same declaration with no `export`, so `export namespace` is read as `namespace` is. The walk of the assignments and the walk of the calls become one walk over each selected statement, so no second list of statement kinds exists.
 
 The walk records each call and each assignment with the file node as the source (D6). It goes into each function value: an arrow function, a function expression, a generator function and a method of an object literal. It does not go into these:
 
 - a function declaration, which has a node of its own and its own calls
-- a class declaration, whose methods have nodes of their own
+- the body and the decorators of a class declaration, whose methods have nodes of their own. The heritage of the class is read, so `class K extends mix(Base) {}` in a callback gives a call of `mix`.
 - a class expression. Its methods have no node today, because the extractor reads the methods of a class declaration only. So a call inside a class expression gets no caller, today and with this change (F48), and `## Not covered` lists it.
 
 The same walk serves TypeScript, TSX and JavaScript, because one extractor reads all three.
@@ -58,7 +58,7 @@ The other option was a list of known test functions, such as `it`, `test` and `d
 
 A declaration of the blank name with another count, such as `var _, x = f()`, stays as today: each named variable gets each value, and the blank name gets nothing.
 
-A line that asserts an interface, `var _ I = (*T)(nil)`, has a call expression in the syntax tree whose function is a type in parentheses. It names no function, so it gives no edge, as the same expression in a function body gives none today.
+A line that asserts an interface, `var _ I = (*T)(nil)`, has a call expression in the syntax tree whose function is a type in parentheses. It names no function, so it gives no edge, as the same expression in a function body gives none today. An assertion with a type that is no pointer, `var _ I = (T)(nil)`, is a conversion, so the file gets an edge to the type `T`.
 
 ### D4: A function value in an initializer gives its calls to the variable
 
@@ -86,35 +86,44 @@ The walk of D6 sets such an environment while it records:
 - For a statement at the top level of a TypeScript file, one environment from the whole statement, as the prototype builds it (F45). `bodyEnv` reads the parameters and the variables of each function value below, and the variables of each block and each loop. So a parameter of an inner callback, a constant of an outer callback and a variable of a loop around a callback each hide a name (F17, F45).
 - For a function value of an initializer in TypeScript, and for a function literal in Go, one environment from the outermost function value. The part of an initializer outside a function value declares no name.
 
-No new rule for names comes with this change. So the two gaps of `bodyEnv` in TypeScript hold in a callback as they hold in a named function (F44). A name that a function declaration gives hides nothing. A variable hides a name only after the end of its declarator, so a call before the declaration and a call inside its own value still reach the import. The operator chose to leave both to #637, which does not block this change (C10). The requirement of this change promises a parameter, and a variable that a statement before the call declares.
+A `var` of an inner block or loop belongs to its function, and `bodyEnv` ended it with the block. The requirement promises a variable that a statement before the call declares, so `bodyEnv` now keeps such a `var` to the end of the function, with no known type after the block. This holds in a named function too, because both use `bodyEnv`.
+
+No other rule for names comes with this change. So the two gaps of `bodyEnv` in TypeScript hold in a callback as they hold in a named function (F44). A name that a function declaration gives hides nothing. A variable hides a name only after the end of its declarator, so a call before the declaration and a call inside its own value still reach the import. The operator chose to leave both to #637, which does not block this change (C10). The requirement of this change promises a parameter, and a variable that a statement before the call declares.
 
 ### D6: One walk, built from `walkDescendants`
 
 Each extractor gets one function for the walk. It takes the source node and a subtree, and it traverses only with `walkDescendants`, the walk with a stack of its own that both extractors have. It adds no traversal code. Its visitor does three things:
 
 - It records a call with `recordCall`, the function that the body of a named function uses.
-- It records an assignment as the body of a named function does. In TypeScript this is `captureAssignment`. In Go it is the case `assignment_statement` of `collectReferencesAndInstantiates`, which moves into a function that both walks call.
-- In TypeScript, it returns false at a function declaration, at a class declaration and at a class expression, so the walk does not go below them.
+- It records an assignment as the body of a named function does. In TypeScript this is `captureAssignment`. In Go it is the case `assignment_statement` of `collectReferencesAndInstantiates`, which moves into a function that both walks call. The header of a loop that assigns to a name and declares none, such as `for (run of fakes)` and `for _, run = range l`, and a Go case `case run = <-c` are writes with no known value. They count in a named function too, because both walks use the same function. In TypeScript, the target of an assignment can have a type assertion or a non-null mark, as in `(run as any) = stub`, and the name inside it is the target.
+- In Go, it records the field writes of a composite literal, such as `Config{Run: Stub}`, one time for each literal. Without them, a call through the field gets an edge to the function that the product code gives it. The value of a blank variable gets the same, because a table of a Ginkgo suite holds such literals outside a function literal.
+- In TypeScript, it returns false at a function declaration, at the body and a decorator of a class declaration, and at a class expression, so the walk does not go below them.
 
-The walk reads nothing else of a function value. A read of a variable and a `new` stay out of scope.
+The walk reads nothing else of a function value. A read of a variable and a `new` stay out of scope, except in the value of an assignment.
 
 The assignments are part of the walk because of K1. When each recorded write of a variable gives one function, pass 2 resolves a call through that variable to that function, and in no other case. A callback that sets the variable, such as `beforeEach(() => { run = stub; })`, must count. Without it, the call `run()` in the next callback gets a definite edge to the first value (F46). An assignment at the top level of a TypeScript file is a write by the file today, so an assignment in a callback there gets the same source.
 
-The Go stack of the process does not grow with the depth of the syntax tree, because `walkDescendants` keeps its items in a slice. The walk adds no node, no name and no text that grows with the input, so the limits of #621 for long names do not apply to it. The prototype indexes a file with 5000 callbacks, each inside the one before, in both languages (F43).
+An assignment in a callback does not count for a method. Pass 2 keeps a call of a method as a call only when each recorded write of that method gives the method itself. A test often replaces a method of its own object, such as `moduleRef.addCustomProvider = sinon.spy()`. If that write counted, each caller of the method in the product code would lose its edge. In Nest, 9 such edges went away with the first form of this change. The requirement names a variable of the module or of the package, and a method is neither. The same holds for a function of another module, such as `api.get = jest.fn()` after `import * as api`. So pass 1 marks a write in a function value, and pass 2 keeps the edge of a marked write to a method, or through an import to a function, without its access role. One function of pass 2 holds the rule, because two places make these edges: one for the members of a type, and one for the members that it inherits. A write to a bare name counts, because a variable that holds an arrow function has the kind of a function. A write to a field counts, because a field can hold a function, and a call through it would get a wrong edge. A write that is not in a function value keeps the rule of today. Go needs no mark, because Go code cannot assign a method.
 
-### D7: No change after pass 1
+The value of an assignment is read as in a named function. So `service = new Service()` in a callback also gives the file an `instantiates` edge.
 
-The new references are references of pass 1 with the file node or a variable node as their source: a `calls` reference for each call, and the write and read references of each assignment. Pass 2 resolves them as it resolves each other reference. When a name that an unchanged file waits on appears or goes away, the sync reparses that file (F18), and the source node of the reference plays no part in that. The prototype gave the store of a new index after each of 15 edits (F40).
+The Go stack of the process does not grow with the depth of the syntax tree, because `walkDescendants` keeps its items in a slice. The two limits of #621 hold for the walk. The parser refuses a tree with more levels than `parser.MaxTreeDepth` before an extractor sees it. Each new reference counts toward `nodeid.MaxSize`, because `recordCall` and `captureAssignment` use the allocator of the file. An environment of D5 counts only its types that are longer than `MaxRecordedTypeLen`, as today. One environment can now hold each function of a bundled file, so `TypeEnv` keeps the declarations of a name in order and finds the one in scope with a binary search. The time then grows with the size of the file, and not with its square. The prototype, which had no limit on the depth, indexed a file with 5000 callbacks, each inside the one before, in both languages (F43). Such a file is now over the limit, so the tests use as many callbacks as the limit lets through.
+
+### D7: One change after pass 1
+
+The new references are references of pass 1 with the file node or a variable node as their source: a `calls` reference for each call, and the write and read references of each assignment. Pass 2 resolves them as it resolves each other reference, except for the write to a method in D6. When a name that an unchanged file waits on appears or goes away, the sync reparses that file (F18), and the source node of the reference plays no part in that. The prototype gave the store of a new index after each of 15 edits (F40).
 
 The record of the indexer revision grows through `task indexer:revision`, so the next sync or index rebuilds each store one time. A binary from before this change refuses the newer store, as the requirement "A sync refuses a store from a newer indexer" says.
 
-No node id changes, because the change adds no node and no key (N1, F4).
+No node id of today changes (N1, F4). The change adds a node in one case: in a Go declaration with a comment between its names, such as `var a, /* c */ b = 1, 2`, each name after the comment now has its node.
 
 ### D8: The queries show the rows that they show for Rust
 
 `callers`, `callees` and `impact` need no change: `TestFileCallerRows` in `internal/query/file_caller_test.go` already holds the row of a file node for each language. `affected` takes a row as a test by the path of its file (F38), so the file node of `a.test.ts` is a test and the file node of `plain.ts` is not. This is what keeps a callback of product code out of the list (K4, R4). For Go, the walk of `affected` ends at a test file, as today.
 
-The blast radius of `explore` names the test files among the direct callers of a symbol, by the same test of the path. So it names `a.test.ts` by its path, with no kind, and it never names `plain.ts` (F49). No query code changes for it.
+The blast radius of `explore` names the test files among the direct callers of a symbol, by the same test of the path. So it names `a.test.ts` by its path, with no kind, and it never names `plain.ts` (F49). This part needs no change.
+
+The walk that collects the symbols of `explore` has a limit of 200 nodes. A test file calls many symbols that have no other relation, so the new edges used that limit for the neighbors of the test files, and files of the product left the answer. The walk now takes a file after each other node, and it does not go on from a file. Of the 40 symbols with the most test files among their callers in Nest and holomush, 36 keep each product file in the answer. The other four lose 14 files in total. Nine of these belong to `WaitForEvent` in holomush, which is a helper of the tests.
 
 The variable rows need no change either. Today a variable in a test file whose initializer makes a call is a row of `affected`.
 
@@ -159,7 +168,7 @@ Each rule can only take an edge away, or change its source to the more exact nod
 - [A call through a variable that a callback sets gets an edge to its first value (K1)] → D6 records the assignments of a callback. The requirement holds a case with the assignment and a case without it.
 - [The output of `callers`, `impact`, `affected` and `explore` grows] → The proposal gives the numbers for `callers` and `affected`. The longest list of `callers` grows by 30% in Nest and by 3% in holomush (F36). #619 covers the list of test files in `explore`. The output of `impact` is not measured yet (D11).
 - [The index time grows] → The prototype shows no clear difference on Nest (F41). The implementation pull request gives the times of a full index of Nest and of holomush before and after.
-- [The recorded counts of the goldens, of the corpora and of the semantic evaluation change] → The tasks run each suite and read each difference. A new edge has a file or a variable as its source: a `calls` edge, or a `references` edge for a variable that a new call goes through or that an assignment in a callback names. An edge of today goes away in three cases only. The first is a call through a variable that a callback sets (D6). The second is a call in the method of an object literal that names a parameter or a variable of the method, or that a function with a node holds (D4). The third is a write at the top level to a name that a block there declares, which the environment of D5 now reads as that local.
+- [The recorded counts of the goldens, of the corpora and of the semantic evaluation change] → The tasks run each suite and read each difference. A new edge has a file or a variable as its source: a `calls` edge, or a `references` or an `instantiates` edge for a variable that a new call goes through or for a name in an assignment. An edge of today goes away in three cases only. The first is a call through a variable that a callback sets (D6). The second is a call in the method of an object literal that names a parameter or a variable of the method, or that a function with a node holds (D4). The third is a write at the top level to a name that a block there declares, which the environment of D5 now reads as that local.
 - [The numbers come from a prototype that differs from the plan in four rules] → D12.
 - [A row names the test file and not the test] → Accepted with C1 and A1.
 - [The index holds an edge from a file that only loads code, such as a script that calls `main()`] → Intended (C3). `affected` lists it only for a path that is a test path.
@@ -201,7 +210,7 @@ The new revision of the indexer makes each store rebuild at the next sync or ind
 - I3: The store after a sync equals the store of a fresh index. Enforced: `internal/indexer/sync.go`. Test: `TestFileCallSyncEquivalence`.
 - I4: The walk ends for each input and holds no recursion: it traverses only with `walkDescendants`. Enforced: `internal/indexer/tsextract/filecalls.go` (new), `internal/indexer/goextract/filecalls.go` (new). Test: `TestFileCallWalkKeepsAFlatStack` in each of the two extractor packages. It lowers the limit of the Go stack with `debug.SetMaxStack`, calls the walk on the tree of a file with nested callbacks, and puts the limit back.
 - I5: `affected` lists a file node only for a file whose path is a test path. Enforced: `internal/query/traverse.go`. Test: `TestAffectedListsCallbackTests`.
-- I6: When a function value with the file or a variable as its caller assigns a second function to a variable, a call through that variable gets no `calls` edge to one function. Enforced: `internal/indexer/tsextract/filecalls.go` (new), `internal/indexer/goextract/filecalls.go` (new). Test: `TestCallbackAssignments`.
+- I6: When a function value with the file or a variable as its caller assigns a second function to a variable, a call through that variable gets no `calls` edge to one function. Enforced: `internal/indexer/tsextract/filecalls.go` (new), `internal/indexer/goextract/filecalls.go` (new). Test: `TestCallbackAssignments` and `TestAssignmentsThroughATypeAssertion`.
 
 ## Not covered
 
@@ -211,8 +220,10 @@ The new revision of the indexer makes each store rebuild at the next sync or ind
 - A name of a destructuring pattern at the top level, `const { a } = make(() => f())`. The function value is not read (D4).
 - A Go declaration whose count of values differs from its count of names. The blank name gets nothing (D3), and a function literal of the value is not read for a named variable (D4).
 - A statement at the top level that is an `enum` or a `namespace`. The walk of D2 reads it as each other statement, and the prototype gives the file as the caller, but no scenario holds it.
-- A Go conversion that the index reads as a call of a method (#623). After the fix of #623 it gives no edge here either.
+- A rule of this change for a Go conversion (C2). Since the fix of #623, a conversion such as `pkg.T(x)` has a `calls` edge to the type, as in a named function. Here the edge has the file or the variable as its source.
+- A Go test file that reaches a function only through a helper, in the same test file or in another one. The walk of `affected` ends at the first symbol of a Go test file, as today, so the list holds the helper and no row for the file that calls it (D8, #653). The depth of the walk also limits the list, as today.
 - A use of a class or a function that is no call, and an import of a directory or of a package name. The note of D9 names them. The walk records no read of a variable and no `new` in a callback.
 - A call that gets no edge in the body of a named function, such as a method call on a value of unknown type. It gets none in a callback either.
+- An assignment in a function value inside a named function, such as `function setup() { beforeEach(() => { run = stub; }); }`, and a Go variable that code sets through its address, such as `swap(&run, Stub)`. Neither is recorded today, so a call through the variable keeps its edge to the first value, in a callback as in a named function (#654).
 - The title of a test in a row, and a limit on the rows of an output.
 - Each language other than TypeScript, TSX, JavaScript and Go.

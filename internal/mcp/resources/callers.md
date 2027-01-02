@@ -22,6 +22,10 @@ A location such as `open_nocgo.go:3 [!cgo]` in the list of definitions means tha
 
 A caller is listed for the one copy that is in the build of its own file. That build is the default build of the machine that made the index, with the fewest changes that the constraint of the file needs. So a caller in a file with no constraint is listed only for the copy of that machine, for example `open_darwin.go` and not `open_linux.go`. Before you change another copy, look at the callers of each copy.
 
+## A caller of the kind `file`
+
+A call can be outside each named function: at the top level of a file, or in a callback such as that of `it()` or of a Ginkgo suite. In Go, TypeScript, TSX, JavaScript and Rust, the caller of such a call is then a file. It has the kind `file`, its name is its path, and its line is 1. A file with many such calls of one symbol has one row. When a variable holds the function that makes the call, the row is the variable.
+
 ## Calls through an interface value
 
 A call through a value of an interface type is not listed as a caller of a method that implements the interface. In Java, C#, PHP and Kotlin such a call is a caller of the method of the interface, when the index knows the type of the value. To find it, query the method of the interface. In Go, TypeScript, TSX, Rust and Swift the index does not store the call. Search the source for the calls of the method there.

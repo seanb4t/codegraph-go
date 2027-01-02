@@ -2,6 +2,8 @@ package goextract
 
 import (
 	"fmt"
+	"slices"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -19,7 +21,7 @@ import (
 // control flow.
 type TypeEnv struct {
 	parent *TypeEnv
-	names  map[string][]binding
+	names  map[string]*declarations
 	// members marks the environment of the members of a type in a
 	// language where a bare name never names a member. A lookup from a
 	// scope below passes over it, and LookupAbove reads it.
@@ -38,6 +40,54 @@ type TypeEnv struct {
 type binding struct {
 	typ     string
 	at, end uint32
+	// outer is the index of the nearest earlier binding of the name whose
+	// scope is open at at, or -1. Each binding between them ends before at.
+	outer int
+}
+
+// declarations holds the bindings of one name, ordered by their start.
+type declarations struct {
+	list []binding
+	// typ is the type of every binding, or "" when they disagree.
+	typ string
+}
+
+// add inserts b after the bindings that start at or before it. The
+// bindings of a body come almost in order, so few links change.
+func (d *declarations) add(b binding) {
+	if len(d.list) == 0 {
+		d.typ = b.typ
+	} else if d.typ != b.typ {
+		d.typ = ""
+	}
+	i := d.after(b.at)
+	d.list = slices.Insert(d.list, i, b)
+	for ; i < len(d.list); i++ {
+		outer := i - 1
+		for outer >= 0 && d.list[outer].end <= d.list[i].at {
+			outer = d.list[outer].outer
+		}
+		d.list[i].outer = outer
+	}
+}
+
+// after returns the index of the first binding that starts after pos.
+func (d *declarations) after(pos uint32) int {
+	return sort.Search(len(d.list), func(i int) bool { return d.list[i].at > pos })
+}
+
+// at returns the latest binding whose scope holds pos, or nil. d can be
+// nil.
+func (d *declarations) at(pos uint32) *binding {
+	if d == nil {
+		return nil
+	}
+	for i := d.after(pos) - 1; i >= 0; i = d.list[i].outer {
+		if pos < d.list[i].end {
+			return &d.list[i]
+		}
+	}
+	return nil
 }
 
 // WholeBody is the end of a binding that the whole body can see.
@@ -46,7 +96,7 @@ const WholeBody = ^uint32(0)
 // NewTypeEnv returns an empty environment whose lookups fall back to
 // parent. parent can be nil. a counts the long types (DeclareIn).
 func NewTypeEnv(a *nodeid.Allocator, parent *TypeEnv) *TypeEnv {
-	return &TypeEnv{parent: parent, names: make(map[string][]binding), alloc: a}
+	return &TypeEnv{parent: parent, names: make(map[string]*declarations), alloc: a}
 }
 
 // NewMemberEnv returns an empty environment for the members of a type
@@ -54,7 +104,7 @@ func NewTypeEnv(a *nodeid.Allocator, parent *TypeEnv) *TypeEnv {
 // TypeScript. Lookup and LookupAt from a scope below do not see its
 // names.
 func NewMemberEnv(a *nodeid.Allocator) *TypeEnv {
-	return &TypeEnv{names: make(map[string][]binding), members: true, alloc: a}
+	return &TypeEnv{names: make(map[string]*declarations), members: true, alloc: a}
 }
 
 // Declare records name with its type as written, or "" for none, visible
@@ -85,32 +135,31 @@ func (e *TypeEnv) DeclareIn(name, typ string, at, end uint32) {
 		size = len(typ)
 	}
 	e.alloc.AddSize(size)
-	for i, b := range e.names[name] {
-		if b.at == at && b.end == end {
+	d := e.names[name]
+	if d == nil {
+		d = &declarations{}
+		e.names[name] = d
+	}
+	for i := d.after(at) - 1; i >= 0 && d.list[i].at == at; i-- {
+		if b := &d.list[i]; b.end == end {
 			if b.typ != typ {
-				e.names[name][i].typ = ""
+				b.typ, d.typ = "", ""
 			}
 			return
 		}
 	}
-	e.names[name] = append(e.names[name], binding{typ: typ, at: at, end: end})
+	d.add(binding{typ: typ, at: at, end: end})
 }
 
 // Lookup returns name's type and whether name is declared anywhere in
 // the body. When the declarations disagree the type is "".
 func (e *TypeEnv) Lookup(name string) (string, bool) {
 	for env := e; env != nil; env = env.parent {
-		bs, ok := env.names[name]
+		d, ok := env.names[name]
 		if !ok || (env.members && env != e) {
 			continue
 		}
-		typ := bs[0].typ
-		for _, b := range bs[1:] {
-			if b.typ != typ {
-				return "", true
-			}
-		}
-		return typ, true
+		return d.typ, true
 	}
 	return "", false
 }
@@ -136,15 +185,8 @@ func (e *TypeEnv) LookupAt(name string, pos uint32) (string, bool) {
 		if env.members && env != e {
 			continue
 		}
-		var best *binding
-		for i := range env.names[name] {
-			b := &env.names[name][i]
-			if b.at <= pos && pos < b.end && (best == nil || b.at >= best.at) {
-				best = b
-			}
-		}
-		if best != nil {
-			return best.typ, true
+		if b := env.names[name].at(pos); b != nil {
+			return b.typ, true
 		}
 	}
 	return "", false
@@ -153,15 +195,7 @@ func (e *TypeEnv) LookupAt(name string, pos uint32) (string, bool) {
 // DeclaredAt reports whether e itself, not a parent, declares name in a
 // scope that holds pos.
 func (e *TypeEnv) DeclaredAt(name string, pos uint32) bool {
-	if e == nil {
-		return false
-	}
-	for _, b := range e.names[name] {
-		if b.at <= pos && pos < b.end {
-			return true
-		}
-	}
-	return false
+	return e != nil && e.names[name].at(pos) != nil
 }
 
 // DeferredType is the type of an expression that is a call: pass 2 fills

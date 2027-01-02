@@ -2,10 +2,14 @@ package goextract
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
+	"pgregory.net/rapid"
+
+	"github.com/seanb4t/codegraph-go/internal/indexer/nodeid"
 )
 
 type callRecord struct {
@@ -179,4 +183,52 @@ func Block() int {
 	if diff := cmp.Diff(want, got); diff != "" {
 		t.Errorf("PkgAlias of the calls to target by line (-want +got):\n%s", diff)
 	}
+}
+
+// TestTypeEnvLookup compares the lookups of one name with a scan of each
+// declaration, for declarations in any order, with any spans.
+func TestTypeEnvLookup(t *testing.T) {
+	type decl struct {
+		typ     string
+		at, end uint32
+	}
+	rapid.Check(t, func(rt *rapid.T) {
+		env := NewTypeEnv(new(nodeid.Allocator), nil)
+		var decls []decl
+		for range rapid.IntRange(1, 12).Draw(rt, "declarations") {
+			d := decl{
+				typ: rapid.SampledFrom([]string{"A", "B", ""}).Draw(rt, "type"),
+				at:  rapid.Uint32Range(0, 12).Draw(rt, "at"),
+			}
+			d.end = d.at + rapid.Uint32Range(1, 12).Draw(rt, "length")
+			env.DeclareIn("x", d.typ, d.at, d.end)
+			if i := slices.IndexFunc(decls, func(o decl) bool { return o.at == d.at && o.end == d.end }); i < 0 {
+				decls = append(decls, d)
+			} else if decls[i].typ != d.typ {
+				decls[i].typ = ""
+			}
+
+			for pos := range uint32(26) {
+				var want *decl
+				for i := range decls {
+					if o := &decls[i]; o.at <= pos && pos < o.end && (want == nil || o.at >= want.at) {
+						want = o
+					}
+				}
+				typ, ok := env.LookupAt("x", pos)
+				if ok != (want != nil) || env.DeclaredAt("x", pos) != ok || (ok && typ != want.typ) {
+					rt.Fatalf("LookupAt(x, %d) = %q, %v, want %v; declarations %v", pos, typ, ok, want, decls)
+				}
+			}
+			want := decls[0].typ
+			for _, o := range decls {
+				if o.typ != want {
+					want = ""
+				}
+			}
+			if typ, ok := env.Lookup("x"); !ok || typ != want {
+				rt.Fatalf("Lookup(x) = %q, %v, want %q; declarations %v", typ, ok, want, decls)
+			}
+		}
+	})
 }

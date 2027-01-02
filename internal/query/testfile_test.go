@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
+	"github.com/google/go-cmp/cmp/cmpopts"
 
 	"github.com/seanb4t/codegraph-go/internal/indexer/extract"
 	"github.com/seanb4t/codegraph-go/internal/indexer/goextract"
@@ -234,7 +235,7 @@ const (
 	noteRust   = "codegraph does not list a unit test inside a Rust source file, or a test in a module of an integration test"
 	noteJVM    = "codegraph does not list a Java or Kotlin test in a file without a usual test name"
 	noteCSharp = "codegraph does not list a C# test in a file without a usual test name"
-	noteScript = "codegraph does not see a call in a top-level callback, such as that of it(), so it can miss a test"
+	noteScript = "codegraph follows calls only, and not each call through an import of a directory or of a package name, so it can miss a test"
 	notePython = "codegraph does not see each call on a fixture or another value without a known type, so it can miss a Python test"
 	noteRuby   = "codegraph does not see a call in a block outside a method, such as that of it, and not each call into another file, so it can miss a Ruby test"
 	notePHP    = "codegraph does not see each call from another namespace, or a call in a top-level callback, so it can miss a PHP test"
@@ -260,9 +261,9 @@ func TestOutputSaysWhenATestCanStayUnseen(t *testing.T) {
 			"A.cs":      "class A { public void run() {} public void Go() { run(); } }\n",
 			"AFacts.cs": "class AFacts { public void Runs() { A a = new A(); a.run(); } }\n",
 		}},
-		{"a call in a top-level callback", "a.ts", noteScript, map[string]string{
-			"a.ts":      "export function run() {}\nexport function go() { run(); }\n",
-			"a.test.ts": "import { run } from \"./a\";\nit(\"runs\", () => { run(); });\n",
+		{"a class that a test only names", "a.ts", noteScript, map[string]string{
+			"a.ts":      "export class Store {}\nexport function run() {}\nexport function go() { run(); }\n",
+			"a.test.ts": "import { Store } from \"./a\";\nit(\"has a store\", () => { expect(registry).toContain(Store); });\n",
 		}},
 		{"a call on a fixture", "a.py", notePython, map[string]string{
 			"a.py":      "class Client:\n    def run(self):\n        pass\n\ndef go():\n    Client().run()\n",
@@ -362,5 +363,151 @@ func TestAffectedNotesOnlyTheWalkedFiles(t *testing.T) {
 	}
 	if want := `{"files":["a.go"],"affectedTests":[]}`; string(data) != want {
 		t.Errorf("affected --json of a Go file = %s, want %s", data, want)
+	}
+}
+
+// ginkgoTree is a Go package and a suite that calls Value only in function
+// literals of a blank variable.
+var ginkgoTree = map[string]string{
+	"go.mod": "module example.com/m\n\ngo 1.27\n",
+	"g/g.go": "package g\n\nfunc Value(x int) int { return x }\n",
+	"g/g_test.go": "package g\n\nvar _ = Describe(\"a\", func() { It(\"x\", func() { Value(3) }) })\n\n" +
+		"func Describe(text string, body func()) bool { return true }\n\nfunc It(text string, body func()) {}\n",
+}
+
+// TestAffectedListsCallbackTests covers the requirements "Affected lists a
+// test file whose calls no named function makes" and "The note of TypeScript
+// and JavaScript names the limits that remain".
+func TestAffectedListsCallbackTests(t *testing.T) {
+	const (
+		runTS   = "export function run() {}\n"
+		runTest = "it(\"runs\", () => { run(); });\n"
+		boot    = "export function boot() {}\nexport function other() {}\n"
+		plain   = "import { boot } from \"./a\";\nsetup(() => { boot(); });\n"
+	)
+	row := func(name, kind, file string, line int32) Location {
+		return Location{Name: name, Kind: kind, FilePath: file, StartLine: line}
+	}
+	for _, tc := range []struct {
+		name, changed string
+		files         map[string]string
+		want          []Location
+		notes         []string
+	}{
+		{
+			"A test in a callback", "a.ts",
+			map[string]string{"a.ts": runTS, "a.test.ts": "import { run } from \"./a\";\n" + runTest},
+			[]Location{row("a.test.ts", goextract.KindFile, "a.test.ts", 1)},
+			[]string{noteScript},
+		},
+		{
+			"A test in a callback of a JavaScript file", "a.js",
+			map[string]string{"a.js": runTS, "a.test.js": "import { run } from \"./a.js\";\n" + runTest},
+			[]Location{row("a.test.js", goextract.KindFile, "a.test.js", 1)},
+			[]string{noteScript},
+		},
+		{
+			"A Ginkgo suite", "g/g.go", ginkgoTree,
+			[]Location{row("g/g_test.go", goextract.KindFile, "g/g_test.go", 1)},
+			nil,
+		},
+		{
+			"A callback in a product file is no test", "a.ts",
+			map[string]string{"a.ts": boot, "plain.ts": plain},
+			nil,
+			[]string{noteScript},
+		},
+		{
+			"A test file beside a callback in a product file", "a.ts",
+			map[string]string{
+				"a.ts": boot, "plain.ts": plain,
+				"a.test.ts": "import { other } from \"./a\";\nit(\"runs\", () => { other(); });\n",
+			},
+			[]Location{row("a.test.ts", goextract.KindFile, "a.test.ts", 1)},
+			[]string{noteScript},
+		},
+		{
+			"A test file with a function and a callback", "a.ts",
+			map[string]string{
+				"a.ts":      runTS + "export function inner() {}\n",
+				"a.test.ts": "import { run, inner } from \"./a\";\n" + runTest + "function helper() { inner(); }\n",
+			},
+			[]Location{
+				row("a.test.ts", goextract.KindFile, "a.test.ts", 1),
+				row("helper", goextract.KindFunction, "a.test.ts", 3),
+			},
+			[]string{noteScript},
+		},
+		{
+			"A variable of a test file", "g/g.go",
+			map[string]string{
+				"go.mod":      "module example.com/m\n\ngo 1.27\n",
+				"g/g.go":      "package g\n\nfunc Other() {}\n",
+				"g/g_test.go": "package g\n\nvar hooks = map[string]func(){\"o\": func() { Other() }}\n",
+			},
+			[]Location{row("hooks", goextract.KindVariable, "g/g_test.go", 3)},
+			nil,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := treeEngine(t, tc.files).Affected([]string{tc.changed}, 0)
+			if err != nil {
+				t.Fatalf("Affected(%s): %v", tc.changed, err)
+			}
+			if diff := cmp.Diff(tc.want, got.AffectedTests, cmpopts.EquateEmpty()); diff != "" {
+				t.Errorf("tests affected by %s (-want +got):\n%s", tc.changed, diff)
+			}
+			if diff := cmp.Diff(tc.notes, got.Notes); diff != "" {
+				t.Errorf("notes (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+// TestExploreNamesCallbackTests covers the requirement "Explore names a test
+// file whose calls no named function makes", and the note of explore.
+func TestExploreNamesCallbackTests(t *testing.T) {
+	for _, tc := range []struct {
+		name, symbol string
+		files        map[string]string
+		want         string
+		note         bool
+	}{
+		{
+			"A test in a callback", "run",
+			map[string]string{
+				"a.ts":      "export function run() {}\nexport function go() { run(); }\n",
+				"a.test.ts": "import { run } from \"./a\";\nit(\"runs\", () => { run(); });\n",
+			},
+			"- `run` (a.ts:1) — 2 callers in `a.ts`; tests: `a.test.ts`",
+			true,
+		},
+		{
+			"A callback in a product file is no test", "boot",
+			map[string]string{
+				"a.ts":     "export function boot() {}\n",
+				"plain.ts": "import { boot } from \"./a\";\nsetup(() => { boot(); });\n",
+			},
+			"- `boot` (a.ts:1) — 1 caller in `a.ts`; no test file among the callers",
+			true,
+		},
+		{
+			"A Ginkgo suite", "Value", ginkgoTree,
+			"- `Value` (g/g.go:3) — 1 caller in `g/g.go`; tests: `g/g_test.go`",
+			false,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			out, err := treeEngine(t, tc.files).Explore(tc.symbol, 0)
+			if err != nil {
+				t.Fatalf("Explore(%s): %v", tc.symbol, err)
+			}
+			if !slices.Contains(strings.Split(out, "\n"), tc.want) {
+				t.Errorf("Explore(%s) has no line %q:\n%s", tc.symbol, tc.want, out)
+			}
+			if got := strings.Contains(out, "\n- note: "+noteScript+"\n"); got != tc.note {
+				t.Errorf("Explore(%s) holds the note of TypeScript: %t, want %t:\n%s", tc.symbol, got, tc.note, out)
+			}
+		})
 	}
 }

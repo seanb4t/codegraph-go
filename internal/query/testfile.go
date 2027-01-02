@@ -24,9 +24,8 @@ type testConvention struct {
 	// helper such as TestUtils.java can be anywhere.
 	leaf bool
 	// limit says why codegraph can miss a test: isTest does not take the
-	// name of its file, or the index does not hold its call. Go has none,
-	// although the index does not hold a call in a function literal of a
-	// package variable, as Ginkgo has it. The docs say so.
+	// name of its file, or the index does not hold its call. The help of
+	// affected names the limits of Go.
 	limit string
 }
 
@@ -56,9 +55,10 @@ func otherNameLimit(language string) string {
 	return "codegraph does not list a " + language + " test in a file without a usual test name"
 }
 
-// callbackLimit is the limit of JavaScript and TypeScript: the index has
-// no caller for a call that no named function makes.
-const callbackLimit = "codegraph does not see a call in a top-level callback, such as that of it(), so it can miss a test"
+// scriptLimit is the limit of JavaScript and TypeScript: a test that only
+// names a class or a function makes no call of it, and a module that an
+// import of a directory or of a package names is not found.
+const scriptLimit = "codegraph follows calls only, and not each call through an import of a directory or of a package name, so it can miss a test"
 
 // scriptTests holds the names that JavaScript and TypeScript share:
 // __tests__ of Jest, .test and .spec of Jest and Vitest, -test and _test of
@@ -99,8 +99,8 @@ var testConventionByExt = conventions(map[string]testConvention{
 		isTest: matches(`(^|/)(test_[^/]*|[^/]*_test|tests)\.py$`),
 		limit:  "codegraph does not see each call on a fixture or another value without a known type, so it can miss a Python test",
 	},
-	".ts .tsx":           {isTest: scriptTests, limit: callbackLimit},
-	".js .jsx .mjs .cjs": {isTest: javaScriptTests, limit: callbackLimit},
+	".ts .tsx":           {isTest: scriptTests, limit: scriptLimit},
+	".js .jsx .mjs .cjs": {isTest: javaScriptTests, limit: scriptLimit},
 	// Cargo builds tests/*.rs and tests/*/main.rs as tests, and leaves
 	// tests/common/mod.rs to helpers. The Rust book puts unit tests in a
 	// module named tests, which can have its own file.

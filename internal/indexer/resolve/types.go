@@ -237,7 +237,7 @@ func Types(view symbols.View, modulePath string, r goextract.FileResult) TypeOut
 				}
 				continue
 			}
-			metadata := rs.dataRefMetadata(r, ref)
+			metadata := rs.dataRefMetadata(r, ref, targetID)
 			if v := ref.Value; r.Language == "go" && v != nil && metadata[goextract.MetaBinds] == goextract.BindsUnknown {
 				// The value of a field in a literal has no reference of
 				// its own that waits on the name.

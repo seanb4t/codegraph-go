@@ -796,8 +796,8 @@ func isExported(name string) bool {
 // dataRefMetadata returns the metadata of the references edge of ref:
 // its access role, goextract.BindingInit when ref is the whole initializer of its
 // source, and for a write the value it binds, or goextract.BindsUnknown.
-func (rs *resolver) dataRefMetadata(r goextract.FileResult, ref goextract.UnresolvedRef) map[string]string {
-	if ref.Access == "" && !ref.Binding {
+func (rs *resolver) dataRefMetadata(r goextract.FileResult, ref goextract.UnresolvedRef, targetID string) map[string]string {
+	if (ref.Access == "" && !ref.Binding) || rs.replacesCallable(ref, targetID) {
 		return nil
 	}
 	md := map[string]string{}
@@ -816,6 +816,25 @@ func (rs *resolver) dataRefMetadata(r goextract.FileResult, ref goextract.Unreso
 		}
 	}
 	return md
+}
+
+// replacesCallable reports whether ref is a write in a callback that
+// replaces a method, or a function of another module, as a test does. Such
+// a write gives its edge no role, so the callers of targetID keep their
+// calls. The edge stays, so a sync reparses the file when targetID goes
+// away or becomes a field or a variable. A write to a bare name counts,
+// because a variable that holds a function has the kind of a function.
+func (rs *resolver) replacesCallable(ref goextract.UnresolvedRef, targetID string) bool {
+	if !ref.Callback {
+		return false
+	}
+	switch rs.view.Kind(targetID) {
+	case goextract.KindMethod:
+		return true
+	case goextract.KindFunction:
+		return ref.PkgAlias != ""
+	}
+	return false
 }
 
 // valueRef returns the reference to v, the value that the write ref binds.

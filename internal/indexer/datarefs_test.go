@@ -52,8 +52,8 @@ func dataEdges(t *testing.T, r graphstore.Reader, path, kind, src, edgeKind stri
 // TestGoDataReferences covers the Go references of the data-symbols
 // contract: a package variable's initializer links the variable to the
 // function value it holds without making it a caller, an initializer
-// that invokes a function makes a call, a function literal's body is not
-// invoked at initialization, a local that shadows a package variable is
+// that invokes a function makes a call, a call in a function literal of an
+// initializer has the variable as its caller, a local that shadows a package variable is
 // not a reference to it, and reads and writes of package variables and
 // struct fields carry their access role, merged when one function does
 // both. The values of a return statement are reads.
@@ -138,8 +138,8 @@ func run() {
 	if calls := dataEdges(t, r, cli, goextract.KindVariable, "initial", goextract.RefKindCalls); len(calls) != 1 {
 		t.Errorf("initial calls %v, want the call to compute", calls)
 	}
-	if calls := dataEdges(t, r, cli, goextract.KindVariable, "deferred", goextract.RefKindCalls); len(calls) != 0 {
-		t.Errorf("deferred calls %v, want none: a function literal does not run at initialization", calls)
+	if calls := dataEdges(t, r, cli, goextract.KindVariable, "deferred", goextract.RefKindCalls); len(calls) != 1 {
+		t.Errorf("deferred calls %v, want the call to compute in its function literal", calls)
 	}
 
 	shadow := dataEdges(t, r, cli, goextract.KindFunction, "shadow", goextract.RefKindReferences)
