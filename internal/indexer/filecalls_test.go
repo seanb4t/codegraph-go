@@ -642,3 +642,34 @@ func TestCallbackAssignments(t *testing.T) {
 		},
 	})
 }
+
+// TestAssignmentsThroughATypeAssertion covers the write of a variable
+// whose target holds a type assertion or a non-null mark.
+func TestAssignmentsThroughATypeAssertion(t *testing.T) {
+	const (
+		decls = "export function real() {}\nexport function stub() {}\nexport function shown() {}\n"
+		head  = "import { real, stub, shown } from \"./a\";\nlet run = real;\n"
+	)
+	var cases []callCase
+	for _, write := range []string{
+		"(run as any) = stub;",
+		"(run satisfies any) = stub;",
+		"run! = stub;",
+		"(<any>run) = stub;",
+		"(/* fake */ run as any) = stub;",
+		"for ((run as any) of fakes) {}",
+	} {
+		cases = append(cases,
+			callCase{
+				name:  "A callback: " + write,
+				files: map[string]string{"a.ts": decls, "a.test.ts": head + "it(\"x\", () => { " + write + " run(); shown(); });\n"},
+				want:  map[string][]string{"a.test.ts:a.test.ts": {"a.ts:shown"}},
+			},
+			callCase{
+				name:  "A named function: " + write,
+				files: map[string]string{"a.ts": decls, "b.ts": head + "export function first() { " + write + " run(); shown(); }\n"},
+				want:  map[string][]string{"b.ts:first": {"a.ts:shown"}},
+			})
+	}
+	runCallCases(t, cases)
+}

@@ -43,8 +43,9 @@ func (ex *extractor) collectFileCode(root *tree_sitter.Node) {
 // no function or method with a node holds, with the node fromID as their
 // source. It goes into each function value. A function declaration and the
 // methods of a class declaration have nodes of their own. Of a class
-// declaration only the heritage is read, and a class expression is not. The names that code declares hide the names of
-// the module, as in the body of a function.
+// declaration only the heritage is read, and a class expression is not.
+// The names that code declares hide the names of the module, as in the
+// body of a function.
 func (ex *extractor) collectUnownedCode(fromID string, code *tree_sitter.Node) {
 	ex.env = ex.bodyEnv(nil, "", code, code)
 	defer func() { ex.env = nil }()

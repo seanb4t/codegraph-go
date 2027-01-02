@@ -296,10 +296,8 @@ func (ex *extractor) captureWrite(fromID string, expr *tree_sitter.Node, access 
 		if value != nil && len(ex.result.Unresolved) > before {
 			ex.result.Unresolved[len(ex.result.Unresolved)-1].Value = value
 		}
-	case "parenthesized_expression":
-		if expr.NamedChildCount() > 0 {
-			ex.captureWrite(fromID, expr.NamedChild(0), access, value)
-		}
+	case "parenthesized_expression", "as_expression", "satisfies_expression", "non_null_expression", "type_assertion":
+		ex.captureWrite(fromID, innerTarget(expr), access, value)
 	case "object_pattern", "array_pattern":
 		for _, n := range patternIdentifiers(expr) {
 			ex.captureWrite(fromID, n, access, nil)
@@ -307,6 +305,19 @@ func (ex *extractor) captureWrite(fromID string, expr *tree_sitter.Node, access 
 	default:
 		ex.captureExprRead(fromID, expr)
 	}
+}
+
+// innerTarget returns the expression inside the parentheses, the type
+// assertion or the non-null mark n, or nil.
+func innerTarget(n *tree_sitter.Node) *tree_sitter.Node {
+	for i := range n.NamedChildCount() {
+		switch c := n.NamedChild(i); c.Kind() {
+		case "comment", "type_arguments":
+		default:
+			return c
+		}
+	}
+	return nil
 }
 
 // captureAssignment records the write and the reads of one assignment,
