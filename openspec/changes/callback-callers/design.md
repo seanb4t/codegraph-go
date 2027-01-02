@@ -207,7 +207,7 @@ The new revision of the indexer makes each store rebuild at the next sync or ind
 - I3: The store after a sync equals the store of a fresh index. Enforced: `internal/indexer/sync.go`. Test: `TestFileCallSyncEquivalence`.
 - I4: The walk ends for each input and holds no recursion: it traverses only with `walkDescendants`. Enforced: `internal/indexer/tsextract/filecalls.go` (new), `internal/indexer/goextract/filecalls.go` (new). Test: `TestFileCallWalkKeepsAFlatStack` in each of the two extractor packages. It lowers the limit of the Go stack with `debug.SetMaxStack`, calls the walk on the tree of a file with nested callbacks, and puts the limit back.
 - I5: `affected` lists a file node only for a file whose path is a test path. Enforced: `internal/query/traverse.go`. Test: `TestAffectedListsCallbackTests`.
-- I6: When a function value with the file or a variable as its caller assigns a second function to a variable, a call through that variable gets no `calls` edge to one function. Enforced: `internal/indexer/tsextract/filecalls.go` (new), `internal/indexer/goextract/filecalls.go` (new). Test: `TestCallbackAssignments`.
+- I6: When a function value with the file or a variable as its caller assigns a second function to a variable, a call through that variable gets no `calls` edge to one function. Enforced: `internal/indexer/tsextract/filecalls.go` (new), `internal/indexer/goextract/filecalls.go` (new). Test: `TestCallbackAssignments` and `TestAssignmentsThroughATypeAssertion`.
 
 ## Not covered
 
@@ -218,7 +218,7 @@ The new revision of the indexer makes each store rebuild at the next sync or ind
 - A Go declaration whose count of values differs from its count of names. The blank name gets nothing (D3), and a function literal of the value is not read for a named variable (D4).
 - A statement at the top level that is an `enum` or a `namespace`. The walk of D2 reads it as each other statement, and the prototype gives the file as the caller, but no scenario holds it.
 - A rule of this change for a Go conversion (C2). Since the fix of #623, a conversion such as `pkg.T(x)` has a `calls` edge to the type, as in a named function. Here the edge has the file or the variable as its source.
-- A Go test file that reaches a function only through a helper in another test file. The walk of `affected` ends at the first Go test file, as today, so the list holds the file of the helper alone (D8).
+- A Go test file that reaches a function only through a helper, in the same test file or in another one. The walk of `affected` ends at the first symbol of a Go test file, as today, so the list holds the helper and no row for the file that calls it (D8, #653). The depth of the walk also limits the list, as today.
 - A use of a class or a function that is no call, and an import of a directory or of a package name. The note of D9 names them. The walk records no read of a variable and no `new` in a callback.
 - A call that gets no edge in the body of a named function, such as a method call on a value of unknown type. It gets none in a callback either.
 - The title of a test in a row, and a limit on the rows of an output.
