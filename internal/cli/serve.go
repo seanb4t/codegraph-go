@@ -338,9 +338,10 @@ tools appear on the next request, with no client restart.
 
 In a linked git worktree with no index of its own, the server makes one from
 the main checkout's index. When few files differ, the index is ready before
-the first request. When many files differ, the server builds the index in the
-background. Until it is ready, tool calls use the main checkout's index, and
-each result says so in a notice. --no-worktree-index or
+the first request. When many files differ, or a few changes reach many files,
+the server builds the index in the background. Until it is ready, tool calls
+use the main checkout's index, and each result says so in a notice.
+--no-worktree-index or
 CODEGRAPH_NO_WORKTREE_INDEX=1 turns this off. The server then uses the main
 checkout's index.`,
 		Example: `  # all eight tools (the default)
