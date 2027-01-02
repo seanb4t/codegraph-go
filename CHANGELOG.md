@@ -1,5 +1,23 @@
 # Changelog
 
+## [v0.26.0](https://github.com/seanb4t/codegraph-go/releases/tag/v0.26.0) — 2027-01-02
+
+### Features
+
+- In TypeScript, JavaScript and Go, a call that no named function makes, such as a call in the callback of it() or in a Ginkgo suite, now has its file or its variable as the caller, so callers and affected list the test file.
+
+### Fixes
+
+- A Go selector on an imported package, such as the conversion `pkg.T(x)`, no longer gets an edge to a method that has the same name.
+- One source file that is nested very deeply, or whose symbols and references take too much room, no longer ends an index run or uses gigabytes of memory; codegraph status names the file and the reason.
+- A sync now updates the calls through a struct field or a function whose value changes in another file, such as a function that another file replaces or a method that a Go keyed literal names before the method exists.
+- In TypeScript, JavaScript and Go, a call through a variable that a loop header, a select case or an assignment with a type assertion sets no longer gets an edge to the first value of the variable, and a var of an inner block hides an import of the same name to the end of its function.
+
+### Performance
+
+- A sync after an edit that changes no binding, such as a comment, no longer reparses every file that can reach the edited file through package variables, constants or fields. An edit that changes a binding still reparses each file that depends on it.
+- A sync that must reparse more than 1,000 files and more than a quarter of the repository now runs a full index, so a large branch switch needs far less memory; codegraph sync says so on stderr.
+
 ## [v0.25.0](https://github.com/seanb4t/codegraph-go/releases/tag/v0.25.0) — 2026-12-29
 
 ### Features

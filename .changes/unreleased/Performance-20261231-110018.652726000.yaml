@@ -1,3 +1,0 @@
-kind: Performance
-body: A sync after an edit that changes no binding, such as a comment, no longer reparses every file that can reach the edited file through package variables, constants or fields. An edit that changes a binding still reparses each file that depends on it.
-time: 2026-12-31T11:00:18.652726-05:00

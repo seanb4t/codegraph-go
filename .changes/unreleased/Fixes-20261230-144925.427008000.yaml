@@ -1,3 +1,0 @@
-kind: Fixes
-body: A Go selector on an imported package, such as the conversion `pkg.T(x)`, no longer gets an edge to a method that has the same name.
-time: 2026-12-30T14:49:25.427008-05:00

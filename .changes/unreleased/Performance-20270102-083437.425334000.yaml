@@ -1,3 +1,0 @@
-kind: Performance
-body: A sync that must reparse more than 1,000 files and more than a quarter of the repository now runs a full index, so a large branch switch needs far less memory; codegraph sync says so on stderr.
-time: 2027-01-02T08:34:37.425334-05:00
