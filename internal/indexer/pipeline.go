@@ -26,7 +26,9 @@ type Options struct {
 	// MaxChanged makes Sync return *ErrTooManyChanges, before it writes
 	// anything, when more files were added, modified or deleted than it
 	// allows. A changed build constraint of a Go file counts as a change of
-	// every file. Zero means no limit. Run ignores it, and so does a Sync that
+	// every file. A Sync that must reparse too many files for a sync, and
+	// would run a full index of more files than MaxChanged, returns that error
+	// too. Zero means no limit. Run ignores it, and so does a Sync that
 	// rebuilds a store without the file index.
 	MaxChanged int
 
@@ -47,21 +49,29 @@ func (o Options) defaultPlatform() gobuild.Platform {
 }
 
 // ErrTooManyChanges is the error Sync returns when more files changed than
-// Options.MaxChanged allows. The store is unchanged. Match it with
-// errors.As.
+// Options.MaxChanged allows, or when it needs a full index of more files
+// than that. The store is unchanged. Match it with errors.As.
 type ErrTooManyChanges struct {
-	// Changed counts the added, modified and deleted files, or every file
-	// when Constraint is true.
+	// Changed counts the added, modified and deleted files. It counts every
+	// file when Constraint is true, and the files to reparse when Reparse is
+	// true.
 	Changed int
 	// Total counts the files discovered in the repository.
 	Total int
 	// Constraint is true when a changed build constraint of a Go file made
 	// the sync count every file as changed. Changed is Total then.
 	Constraint bool
+	// Reparse is true when the sync had to reparse too many files and would
+	// run a full index. Fewer files than Changed can differ then.
+	Reparse bool
 }
 
 func (e *ErrTooManyChanges) Error() string {
-	return fmt.Sprintf("indexer: %d of %d files changed, more than the sync limit allows", e.Changed, e.Total)
+	what := "changed"
+	if e.Reparse {
+		what = "to reparse"
+	}
+	return fmt.Sprintf("indexer: %d of %d files %s, more than the sync limit allows", e.Changed, e.Total, what)
 }
 
 // Stats summarizes one Run invocation: how many files were discovered, how
@@ -92,6 +102,12 @@ type Stats struct {
 	EdgesRemoved         int
 	DependentsRecomputed int
 
+	// TooLargeForSync holds the count with which a Sync stopped because it
+	// had to reparse too many files (see tooLargeForSync), when the full
+	// index that it ran in its place succeeded. It is nil for each other
+	// run.
+	TooLargeForSync *ReparseCount
+
 	// PriorGenerationErr is the error of a full index that could not read
 	// the coverage generation of the store it replaces. The run went on
 	// and stamped generation 1. Nil means that the read worked, or that
@@ -118,6 +134,14 @@ type Stats struct {
 	// stats with SweepErr set, so a command can report it as well. Nil means
 	// that nothing stays.
 	SweepErr error
+}
+
+// ReparseCount is the number of files that a sync had to reparse when it
+// stopped, out of the Total source files of the repository. The sync does
+// not look for more files after it stops, so Reparse can be lower than the
+// number that the whole sync needs.
+type ReparseCount struct {
+	Reparse, Total int
 }
 
 // Run is a full index of the repository at repoRoot into the store at

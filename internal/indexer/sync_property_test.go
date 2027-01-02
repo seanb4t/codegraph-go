@@ -1016,10 +1016,14 @@ func callsAcrossRustFiles(t *rapid.T, r graphstore.Reader) bool {
 // a declaration types and the imports of Rust. In at least one run an edit
 // of a constraint must change an edge, and in at least one a sync must
 // leave a tree with constraints without a rebuild, so the property reaches
-// both the rebuild for a constraint and the sync beside one.
+// both the rebuild for a constraint and the sync beside one. Half of the
+// runs lower the limits above which a sync runs a full index. In at least
+// one run a sync must pass the limits, and in at least one of those a sync
+// must stay below them.
 func TestSyncEqualsFreshIndex(t *testing.T) {
 	base := t.TempDir()
 	throughField, acrossRust, constraintMoved, noRebuild := 0, 0, 0, 0
+	aboveLimits, belowLimits := 0, 0
 	defer func() {
 		if !t.Failed() && constraintMoved == 0 {
 			t.Errorf("no edit of a constraint changed an edge")
@@ -1032,6 +1036,9 @@ func TestSyncEqualsFreshIndex(t *testing.T) {
 		}
 		if !t.Failed() && throughField == 0 {
 			t.Errorf("no run edited the receiver part and ended with a call edge through a field of it")
+		}
+		if !t.Failed() && (aboveLimits == 0 || belowLimits == 0) {
+			t.Errorf("with lowered limits, %d syncs ran a full index because of them and %d reparsed files themselves; want some of each", aboveLimits, belowLimits)
 		}
 	}()
 	rapid.Check(t, func(t *rapid.T) {
@@ -1060,6 +1067,13 @@ func TestSyncEqualsFreshIndex(t *testing.T) {
 			t.Fatalf("Run: %v", err)
 		}
 		checkStore(t, storeDir, len(m.files))
+		lowLimits := rapid.Bool().Draw(t, "lowLimits")
+		if lowLimits {
+			origFiles, origPercent := fullIndexFiles, fullIndexPercent
+			defer func() { fullIndexFiles, fullIndexPercent = origFiles, origPercent }()
+			fullIndexFiles = rapid.IntRange(0, 4).Draw(t, "fullIndexFiles")
+			fullIndexPercent = rapid.IntRange(0, 100).Draw(t, "fullIndexPercent")
+		}
 
 		ops := slices.Concat(propOps, propOverloadOps, propRecvOps, propRustOps, propBuildOps)
 		firstRecvOp := len(propOps) + len(propOverloadOps)
@@ -1105,6 +1119,12 @@ func TestSyncEqualsFreshIndex(t *testing.T) {
 				t.Fatalf("Sync after %q: %v", desc, err)
 			}
 			checkStore(t, storeDir, len(m.files))
+			switch {
+			case stats.TooLargeForSync != nil:
+				aboveLimits++
+			case lowLimits && stats.FilesReparsed > 0 && stats.FilesReparsed < stats.Files:
+				belowLimits++
+			}
 			if op == firstBuildOp {
 				moved = moved || !maps.Equal(before, edgeKeys(t, storeDir))
 			}

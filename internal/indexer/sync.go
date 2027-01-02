@@ -73,8 +73,9 @@ func refuseNewerStore(meta *schema.Meta) error {
 }
 
 // errStoreNeedsRebuild is what syncIncremental returns when it needs a full
-// index: for a store that it cannot use when the writer lock is held, and
-// for a file with a new build constraint.
+// index: for a store that it cannot use when the writer lock is held, for a
+// file with a new build constraint, and, as a *syncTooLargeError, for a sync
+// that must reparse too many files.
 var errStoreNeedsRebuild = errors.New("the store needs a full index")
 
 // needsRebuild reports whether an incremental sync cannot use the store
@@ -93,8 +94,8 @@ func needsRebuild(meta *schema.Meta, platform gobuild.Platform) bool {
 // a symbol this sync adds, and the files whose edges depend on a fact of
 // another file that this sync changes (sync_bindings.go, sync_owners.go,
 // sync_methods.go and sync_includes.go), are reparsed;
-// a changed build constraint of a Go file, and a store of another platform,
-// reparse every file;
+// a changed build constraint of a Go file, a store of another platform, and
+// a reparse of too many files (tooLargeForSync) run a full index instead;
 // changed/deleted files' subgraphs are pruned via the x/ file-owned
 // secondary index (D-02); and the whole prune+write lands in exactly ONE
 // atomic Writer commit (D-01b — never per-symbol). One routine, three
@@ -118,13 +119,15 @@ func Sync(repoRoot, storeDir string, opts Options) (Stats, error) {
 	if syncBeforeLockHook != nil {
 		syncBeforeLockHook()
 	}
+	var tooLarge *syncTooLargeError
 	if !rebuild {
 		stats, err := syncIncremental(repoRoot, storeDir, opts, start)
 		if !errors.Is(err, errStoreNeedsRebuild) {
 			return stats, err
 		}
+		tooLarge, _ = errors.AsType[*syncTooLargeError](err)
 	}
-	// The store needs a full index, by the check above or by a check of
+	// The sync needs a full index, by the check above or by a check of
 	// syncIncremental under the writer lock. Sync delegates to the
 	// from-scratch code path of Run, which stamps each capability flag
 	// and the revision, so each later Sync is incremental. The full index
@@ -133,12 +136,18 @@ func Sync(repoRoot, storeDir string, opts Options) (Stats, error) {
 	opts.refuseNewerStore = true
 	stats, err := run(context.Background(), repoRoot, storeDir, opts)
 	stats.FilesReparsed = stats.Files
+	if err == nil && tooLarge != nil {
+		stats.TooLargeForSync = &tooLarge.count
+	}
 	return stats, err
 }
 
 // syncIncremental is the incremental path of Sync. When the change needs a
-// full index, it writes nothing and returns errStoreNeedsRebuild. Its caller runs the full index after this function
-// released the lock, because the full index takes the lock itself.
+// full index, it writes nothing and returns errStoreNeedsRebuild. It counts
+// the files to reparse before each parse, because the count grows with the
+// files that depend on the parsed ones. Its caller runs the full index
+// after this function released the lock, because the full index takes the
+// lock itself.
 func syncIncremental(repoRoot, storeDir string, opts Options, start time.Time) (Stats, error) {
 	// A sync is a writer of the store, so it holds the writer lock from
 	// here to its end. A full index holds the same lock for its whole
@@ -267,6 +276,9 @@ func syncIncremental(repoRoot, storeDir string, opts Options, start time.Time) (
 
 	if changed := len(added) + len(modified) + len(deleted); opts.MaxChanged > 0 && changed > opts.MaxChanged {
 		return Stats{}, &ErrTooManyChanges{Changed: changed, Total: len(files)}
+	}
+	if err := opts.checkReparse(len(added)+len(modified), len(files)); err != nil {
+		return Stats{}, err
 	}
 
 	// Phase 10 D-07: diff the c/ namespace exactly like the `deleted`
@@ -511,6 +523,10 @@ func syncIncremental(repoRoot, storeDir string, opts Options, start time.Time) (
 	}
 	sort.Slice(batchFiles, func(i, j int) bool { return batchFiles[i].RelPath < batchFiles[j].RelPath })
 
+	if err := opts.checkReparse(len(batchFiles), len(files)); err != nil {
+		w.Close()
+		return Stats{}, err
+	}
 	results, err := Extract(batchFiles, workers)
 	if err == nil {
 		err = internalError(results)
@@ -526,13 +542,11 @@ func syncIncremental(repoRoot, storeDir string, opts Options, start time.Time) (
 	changes, err := changesConstraint(r0, results)
 	if err != nil || changes {
 		w.Close()
-		switch {
-		case err != nil:
+		if err != nil {
 			return Stats{}, err
-		case opts.MaxChanged > 0 && len(files) > opts.MaxChanged:
-			return Stats{}, &ErrTooManyChanges{Changed: len(files), Total: len(files), Constraint: true}
 		}
-		return Stats{}, errStoreNeedsRebuild
+		refusal := &ErrTooManyChanges{Changed: len(files), Total: len(files), Constraint: true}
+		return Stats{}, opts.needFullIndex(len(files), refusal, errStoreNeedsRebuild)
 	}
 
 	// A node id that several files emit, such as a C# partial type, is a
@@ -674,6 +688,10 @@ func syncIncremental(repoRoot, storeDir string, opts Options, start time.Time) (
 				if f, ok := discovered[path]; ok {
 					waitingFiles = append(waitingFiles, f)
 				}
+			}
+			if err := opts.checkReparse(len(batchFiles)+len(waitingFiles), len(files)); err != nil {
+				w.Close()
+				return Stats{}, err
 			}
 			wave, err := Extract(waitingFiles, workers)
 			if err == nil {
