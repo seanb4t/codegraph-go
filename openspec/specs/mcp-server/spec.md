@@ -391,7 +391,7 @@ A failure inside a known tool SHALL come back as a JSON-RPC result with `isError
 
 ### Requirement: A briefly locked store does not fail or hang a call
 
-A tool call SHALL NOT fail or wait because the sync of its own server process has the graph store open. That call SHALL read the graph of one completed sync, never a part of a sync. When another process holds the store, the call SHALL retry for a bounded time and then return a result with `isError: true`. The same bounded retry applies while a sync puts a rebuilt store of an earlier release in place, and while the server process closes its last handle of the store.
+A tool call SHALL NOT fail or wait because the sync of its own server process has the graph store open. That call SHALL read the graph of one completed sync, never a part of a sync. When another process holds the store, the call SHALL retry for a bounded time and then return a result with `isError: true`. The same bounded retry applies while a sync that ran a full index puts the new store in place, and while the server process closes its last handle of the store.
 
 #### Scenario: A short lock
 
@@ -628,7 +628,7 @@ When the server starts in a git worktree that would use the index of another wor
 
 ### Requirement: A worktree index with few changes is ready before the first request
 
-When at most a fixed number of the worktree's files differ from the index the server copies, the server SHALL finish the worktree index before it reads its first request.
+When at most a fixed number of the worktree's files differ from the index the server copies, and the sync of the copy needs no full index of more files than that number, the server SHALL finish the worktree index before it reads its first request.
 
 #### Scenario: A worktree on the main checkout's commit
 
@@ -637,7 +637,7 @@ When at most a fixed number of the worktree's files differ from the index the se
 
 ### Requirement: A worktree index with many changes is built in the background
 
-When more files differ than that number, or the other working tree's index cannot be copied, the server SHALL answer `initialize` without waiting for the worktree index. Until it is ready, tool calls SHALL use the other working tree's index, with the worktree notice. After it is ready, tool calls SHALL use it with no restart or reconnect.
+When more files differ than that number, or the sync of the copy needs a full index of more files than that number, or the other working tree's index cannot be copied, the server SHALL answer `initialize` without waiting for the worktree index. Until it is ready, tool calls SHALL use the other working tree's index, with the worktree notice. After it is ready, tool calls SHALL use it with no restart or reconnect.
 
 #### Scenario: Many changed files
 
@@ -645,6 +645,13 @@ When more files differ than that number, or the other working tree's index canno
 - **THEN** `initialize` answers before the worktree index is ready
 - **AND** a `codegraph_explore` call made before it is ready begins with the worktree notice
 - **AND** a `codegraph_explore` call made after it is ready reads the worktree index and carries no notice
+
+#### Scenario: A few changes that reach many files
+
+- **WHEN** the server starts in a linked worktree with no index, fewer files differ than the server's limit, and the files that depend on them bring the sync of the copy above the limits for a full index
+- **THEN** `initialize` answers before the worktree index is ready
+- **AND** the line on stderr for the start of the build says that a sync had to reparse too many files, with the number of those files and the number of files of the worktree
+- **AND** the worktree index, when it is ready, holds the same nodes and edges as a fresh index of the worktree
 
 #### Scenario: The main checkout's store is held by another process
 
