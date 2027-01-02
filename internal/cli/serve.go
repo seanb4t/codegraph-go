@@ -73,7 +73,9 @@ func serveServerPaths(start string) (indexRoot, confineRoot string, hasIndex boo
 // line and returns nil, and that process brings the graph up to date. A
 // store that a newer codegraph wrote is not an error either:
 // serveReconcile writes one stderr line and returns nil, and the server
-// answers from the store as it is. Every other error is returned.
+// answers from the store as it is. Every other error is returned. A sync that
+// ran a full index because it had to reparse too many files gives one stderr
+// line too.
 func serveReconcile(indexRoot string, stderr io.Writer) error {
 	paths, err := indexdir.Resolve(indexRoot)
 	if err != nil {
@@ -84,6 +86,7 @@ func serveReconcile(indexRoot string, stderr io.Writer) error {
 	// before the check for the lock.
 	warnFullIndex(stderr, paths.Store, stats, err)
 	if err == nil {
+		printFullIndexLine(stderr, stats)
 		return nil
 	}
 	switch {
@@ -335,9 +338,10 @@ tools appear on the next request, with no client restart.
 
 In a linked git worktree with no index of its own, the server makes one from
 the main checkout's index. When few files differ, the index is ready before
-the first request. When many files differ, the server builds the index in the
-background. Until it is ready, tool calls use the main checkout's index, and
-each result says so in a notice. --no-worktree-index or
+the first request. When many files differ, or a few changes reach many files,
+the server builds the index in the background. Until it is ready, tool calls
+use the main checkout's index, and each result says so in a notice.
+--no-worktree-index or
 CODEGRAPH_NO_WORKTREE_INDEX=1 turns this off. The server then uses the main
 checkout's index.`,
 		Example: `  # all eight tools (the default)

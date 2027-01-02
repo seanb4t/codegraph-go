@@ -24,6 +24,7 @@ The files to reparse become known in three steps:
 
 **Non-Goals:**
 
+- A lower target for the garbage collector. The operator took it out of the change (Q4 of `clarify.md`).
 - A lower memory use for a sync that stays below the limits.
 - A promise about a number of megabytes. The numbers are measurements on one Mac.
 
@@ -47,7 +48,7 @@ A deleted file does not count, because the sync does not parse it. The files tha
 
 At places 2 and 3 the sync closes its write batch, which drops it. Nothing reached the store before, because the only commit is at the end.
 
-A sync that stops at place 3 already holds the results of the earlier files. They are garbage when `syncIncremental` returns, but the process does not give the memory back at once, so the peak is higher than that of a plain full index. One Cassandra commit needed 697 MB in place of 443 MB. The operator accepted this (R3). The alternative is to compute all dependents before the first parse, but the waves depend on the results of the parse.
+A sync that stops at place 3 already holds the results of the earlier files. They are garbage when `syncIncremental` returns, but the process does not give the memory back at once, so the peak is higher than that of a plain full index. In the prototype, which also lowered the collector target, one Cassandra commit needed 697 MB in place of 443 MB. The operator accepted this (R3). The alternative is to compute all dependents before the first parse, but the waves depend on the results of the parse.
 
 ### D3: The full index starts through the existing path
 
@@ -86,49 +87,29 @@ The line is not one of `WarningLines`. Those lines get the prefix `warning: ` an
 
 The number in the line is what the sync knew when it stopped. Most large syncs stop at place 1 of D2, before the dependents are known, so the full count can be higher. `reparsed=` on stdout gives the number of indexed files, as after each rebuild today.
 
-### D7: The collector target has one owner
+## Measurements
 
-`internal/indexer/gctarget.go` holds `lowerGCTarget() (restore func())`. `Run` and `Sync` call it first and defer the restore. `run` does not call it, so a full index inside a sync is one holder and not two.
+Measured on 2027-01-02 on one Mac (16 cores, macOS, mains power), with Cassandra 5.0.8 at `17222709` (4,761 files, 98,658 nodes, 334,000 edges). The base binary is the merge base `616a6ed5`. The final binary has the rule and no collector target. The Mac was in normal use, with a load between 11 and 13 before each run. The peak memory is stable under load, and the times are rough.
 
-`debug.SetGCPercent` is a setting of the process. Two runs can overlap in one process, for example in `serve` when a canceled worktree build still runs. So the function counts its holders under a mutex:
+Each value is the median of 3 runs, with the range in parentheses. The time is the wall time, and the memory is the maximum resident set size from `/usr/bin/time -l`.
 
-- The first holder sets the target to 25 and keeps the old value.
-- A later holder adds one to the count.
-- The last one that ends sets the old value back. A restore function that runs two times counts one time.
+| Run | Base: memory | Final: memory | Base: time | Final: time |
+|---|---|---|---|---|
+| A sync of 4,369 files | 2,007 MB (1,979 to 2,024) | 646 MB (619 to 671) | 8.1 s | 4.0 s |
+| A sync of 445 files | 918 MB (899 to 941) | 899 MB (889 to 936) | 3.2 s | 3.2 s |
+| A full index | 631 MB (615 to 665) | 640 MB (620 to 657) | 3.5 s | 4.1 s |
 
-Because the restore is deferred, it also runs after an error and after a panic.
-
-If `GOGC` is set and not empty, the function does nothing. The Go runtime reads an empty `GOGC` as not set, so the function does too. Each other value stays with the runtime, also `off` and a value that is no number.
-
-Effects that the operator accepted (R2): a query that runs in the daemon or in `serve` during a sync gets the target too, and its collector runs more often. A worktree build that outlives its canceled context holds the target until it ends. Each of them ends when the run ends.
-
-No other product code sets the target. `TestReferencesCount` in `internal/indexer/limits_test.go` sets it for itself, and it calls neither `Run` nor `Sync`.
-
-### D8: The gate for the collector target
-
-The gate decides whether D7 stays. It compares two binaries on one quiet Mac with the regression mode of `tools/bench/runner`:
-
-1. Build the base binary from the merge base with `main`, in a worktree of its own, and the branch binary from the commit that holds only D7.
-2. Record the baseline: `go run ./tools/bench/runner -mode regression -go-binary <base> -baseline <scratch>/mac.json -rebless`.
-3. Compare: the same command with the branch binary and without `-rebless`.
-
-The numbers go into `## Measurements` of this file and into the pull request, whether the gate passes or fails.
-
-The committed `tools/bench/baseline.json` is not read or written. The runner builds its corpus from the same seed in both steps, and it records the same system, runner and file system, so it accepts the comparison. The limit is 10 % less throughput. The gate also allows 15 % more memory.
-
-Quiet means: the Mac runs on mains power, no other agent or backup works, and the load average of one minute is below 2 before each step. If a step cannot start that way, the gate waits.
-
-The message of the gate asks for one more run before a failure counts. If the first comparison fails, steps 2 and 3 run one more time, and the second result decides.
-
-If the gate fails, D7, its two requirements and its tasks go out of the change, and the rest goes on (Q2). The peak of the large Cassandra sync is then about 698 MB in place of 442 MB.
-
-The gate measures a full index of 120,000 small files. It does not measure the time of a sync. The time that the target costs in a sync was between 0 and 40 % on a busy machine, and task 5.2 reports it without a limit.
+- The sync of 4,369 files comes from a comment line at the end of 70 % of the Java files. The final binary stops it before the first parse, and prints `sync: 3311 of 4761 files to reparse, so a full index ran`. The report of the prototype has 698 MB for the rule alone.
+- The sync of 445 files comes from a comment line at the end of `ColumnFamilyStore.java`. It stays a sync, and its memory does not change.
+- The change does not touch the code of the full index, so the difference in its row is noise.
+- Both syncs reparse the same number of files as in the report of the prototype. So #649 and #656 did not change the size of these two syncs.
+- After the large sync of the final binary, the store has the same nodes, edges, files and excluded files as a fresh index of the same tree. The meta record differs only in the time of the sync and in the counter of commits, which `storetest.ExportNormalized` leaves out too.
+- A second process ran `codegraph callers` again and again during one large sync. With the base binary, 1 of 8 calls failed with the store-locked error, and the slowest took 4.1 s. With the final binary, none of 21 failed, and the slowest took 0.9 s.
 
 ## Risks / Trade-offs
 
 - [A full index needs more time than the sync that it replaces in a repository where a full index is slow] → The floor of 1,000 files keeps small repositories out. In codegraph-go, a sync of more than 1,000 of its 1,155 files gets slower. The operator accepted it (A4).
 - [The limits come from three repositories] → They are two variables in one file, so a later change corrects them.
-- [The gate passes or fails because of noise] → Both binaries run on the same machine in one session, and one failure is repeated.
 - [A reader keeps the store open for longer than the retry, so the exchange at the end of the full index fails] → The old graph stays, and the daemon starts the sync again up to 5 times. See `## Not covered`.
 - [The revision of the indexer goes up, so each store is rebuilt one time] → This is the rule for each change of the indexer. The change cannot avoid it.
 
@@ -143,8 +124,6 @@ None. The store format does not change. An older binary refuses the store becaus
 | A sync of a large part of a large repository runs a full index | D1, D2, D3 |
 | A caller that limits a sync gets no full index from its size | D4 |
 | A sync says that it became a full index | D3, D6 |
-| A full index and a sync run with a low collector target | D7, D8 |
-| The collector target of the user stays | D7 |
 | A briefly locked store does not fail or hang a call | D3 |
 | A worktree index with few changes is ready before the first request | D4, D5 |
 | A worktree index with many changes is built in the background | D5 |
@@ -154,25 +133,22 @@ None. The store format does not change. An older binary refuses the store becaus
 - The rule and its error, in `internal/indexer/synclimit.go` (new), follow `errStoreNeedsRebuild` and the case of the build constraint in `internal/indexer/sync.go`.
 - The variables for the limits follow `batchCap` in `internal/indexer/claim.go`, and the tests replace them with `setHook` of `internal/indexer/pipeline_test.go`.
 - `Stats.FullIndexLine` follows `Stats.WarningLines` in `internal/indexer/warnings.go`.
-- The collector target, in `internal/indexer/gctarget.go` (new), follows no pattern of the repository. It uses `runtime/debug` and `sync` of the standard library.
 - The new reason of the worktree index follows `ReasonConstraint` in `internal/wtindex/wtindex.go`.
 - The tests of the rule use `syncCase` of `internal/indexer/sync_cinclude_test.go`, which compares the store with a fresh index, and `TestSyncEqualsFreshIndex` of `internal/indexer/sync_property_test.go`.
-- The gate uses `tools/bench/runner/main.go` with flags that exist.
 
 ## Invariants
 
 - I1: After a sync, with or without a full index in its place, the store equals a fresh index of the tree. Route nodes and their edges are an exception for a sync that stays a sync, as in the requirement "An incremental sync gives the same graph as a fresh index". Enforced: `internal/indexer/sync.go`. Test: `TestSyncEqualsFreshIndex`, with limits that it draws.
 - I2: A sync that stops because of the limits wrote nothing to the store. Enforced: `internal/indexer/sync.go`. Test: `TestSyncLimitWithMaxChanged`.
-- I3: When no run is active, the collector target is the value from before the first run. Enforced: `internal/indexer/gctarget.go`. Test: `TestGCTargetOfOverlappingRuns`.
-- I4: A `GOGC` of the user is never replaced. Enforced: `internal/indexer/gctarget.go`. Test: `TestGCTargetKeepsGOGC`.
 
 ## Not covered
 
-- The memory of a sync below the limits. In a repository where 1,000 files are less than 25 %, a sync of more than 1,000 files stays a sync. The largest one in the replay of Cassandra needed 840 MB. The stored indexes of #607 and #197 are the answer to it.
+- The memory of a sync below the limits. In a repository where 1,000 files are less than 25 %, a sync of more than 1,000 files stays a sync. The largest one in the replay of Cassandra needed 840 MB with the collector target of the prototype, and needs more without it. Nobody measured that replay without the target. The stored indexes of #607 and #197 are the answer to it.
 - The memory of a sync that passes the limits late. It is higher than that of a plain full index (D2).
 - A reader that keeps the store open through each retry of the exchange. The large sync then fails with the store-locked error after the work of a full index, and the old graph stays. The daemon tries again up to 5 times and then waits for the next change. A sync in the process of that reader shares its handle and succeeds today. Each full index has this limit already.
+- A file system that cannot exchange two directories in one step. Each full index of an existing store fails there today, also the one after an upgrade. A large sync now needs that exchange too, so it fails there, where the sync of today commits in place. The old graph stays, and the error names the exchange. Nobody tested which file systems this concerns.
+- The disk space of a large sync. The full index needs space for a second store until the exchange.
 - A bound in megabytes, on macOS or on Linux. Linux was not measured, and the change claims only its behavior there.
-- A program in the same process that changes the collector target during a run. The restore then sets the value from before the run. No product code does this.
 - A line about the full index for the worktree index. Its build in the background has its own two lines (D6).
 - A line about a full index that ran for another reason, such as a new revision.
 - A tree that changes between the stop of the sync and the start of the full index. The full index reads the tree again, so the store is right, but the two counts of the line can differ from the summary.

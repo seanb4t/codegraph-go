@@ -415,6 +415,34 @@ func daemonWaitState(indexDir string, start time.Time) string {
 	return b.String()
 }
 
+// TestServeReportsTooManyToReparse checks the two lines on stderr for a
+// worktree index whose sync had to reparse too many files.
+func TestServeReportsTooManyToReparse(t *testing.T) {
+	t.Setenv("CODEGRAPH_NO_WATCH", "")
+	wt, indexRoot, pending := pendingWorktreeBuild(t)
+	pending.Reason, pending.Changed, pending.Total = wtindex.ReasonTooManyToReparse, 1200, 4761
+
+	stderr := newSyncWriter()
+	cancel, done := serveWatchStart(indexRoot, true, pending, false, true, indexer.Options{Quiet: true}, stderr, func() {})
+	defer func() {
+		cancel()
+		<-done
+	}()
+	awaitDaemonLock(t, wt, stderr)
+	cancel()
+	<-done
+
+	out := stderr.String()
+	for _, want := range []string{
+		"codegraph serve: building an index for the worktree " + pending.WorktreeRoot() + " in the background (a sync would reparse too many files of the worktree: 1200 of 4761 files)\n",
+		"the index for the worktree " + pending.WorktreeRoot() + " is ready",
+	} {
+		if strings.Count(out, want) != 1 {
+			t.Errorf("stderr does not hold %q one time:\n%s", want, out)
+		}
+	}
+}
+
 func TestServeWatchStartBuildsThenWatches(t *testing.T) {
 	t.Setenv("CODEGRAPH_NO_WATCH", "")
 	wt, indexRoot, pending := pendingWorktreeBuild(t)

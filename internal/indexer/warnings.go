@@ -36,6 +36,16 @@ func (s Stats) WarningLines(storeDir string, failed bool) []string {
 	return lines
 }
 
+// FullIndexLine returns the line which says that a sync ran a full index
+// because it had to reparse too many files, and the empty string for each
+// other run. It is no warning, so WarningLines does not hold it.
+func (s Stats) FullIndexLine() string {
+	if s.TooLargeForSync == nil {
+		return ""
+	}
+	return fmt.Sprintf("sync: %d of %d files to reparse, so a full index ran", s.TooLargeForSync.Reparse, s.TooLargeForSync.Total)
+}
+
 // JoinWarnings returns s with the warning errors of o joined to its own.
 // The counts of s stay. A caller that collects the warnings of several
 // steps, such as the index of a worktree, keeps them in one Stats, so that

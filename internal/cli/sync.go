@@ -13,8 +13,8 @@ import (
 	"github.com/seanb4t/codegraph-go/internal/indexer"
 )
 
-// runSync is indexer.Sync. A test replaces it to give `sync` and the startup
-// sync of `serve` the stats of a sync that left directories and then failed.
+// runSync is indexer.Sync. A test replaces it to choose the stats and the
+// error of `sync` and of the startup sync of `serve`.
 var runSync = indexer.Sync
 
 // runAndClearPending calls run, which is runSync or runFullIndex, for the
@@ -37,10 +37,11 @@ func runAndClearPending(
 }
 
 // newSyncCmd builds the `codegraph sync` command: the user-facing entry to
-// indexer.Sync (INDX-03) — a store-seeded incremental update rather than a
-// from-scratch rebuild. Mirrors newIndexCmd exactly: requires .codegraph/
-// to already exist (ErrNotInitialized otherwise, directing the user to
-// `codegraph init` first), same --quiet/--verbose flags (D-01b).
+// indexer.Sync (INDX-03) — a store-seeded incremental update, or a full
+// index when the sync must reparse too many files. Mirrors newIndexCmd
+// exactly: requires .codegraph/ to already exist (ErrNotInitialized
+// otherwise, directing the user to `codegraph init` first), same
+// --quiet/--verbose flags (D-01b).
 func newSyncCmd() *cobra.Command {
 	var quiet, verbose bool
 	var workers int
@@ -70,16 +71,22 @@ func newSyncCmd() *cobra.Command {
 			// via the shared helper (WR-04 06-REVIEW.md, see
 			// progress_cli.go). Stop is deferred so teardown runs even on
 			// indexer.Sync error.
-			defer startProgress(quiet, "syncing")()
+			// It also stops before the first line of output.
+			stopProgress := startProgress(quiet, "syncing")
+			defer stopProgress()
 
 			stats, err := runAndClearPending(runSync, root, paths, indexer.Options{
 				Workers: workers,
 				Verbose: verbose,
 				Quiet:   quiet,
 			}, cmd.ErrOrStderr())
+			stopProgress()
 			warnFullIndex(cmd.ErrOrStderr(), storeDir, stats, err)
 			if err != nil {
 				return err
+			}
+			if !quiet {
+				printFullIndexLine(cmd.ErrOrStderr(), stats)
 			}
 			printSyncSummary(cmd, stats, quiet, verbose)
 			return nil
@@ -91,6 +98,14 @@ func newSyncCmd() *cobra.Command {
 	addWorkersFlag(cmd, &workers)
 
 	return cmd
+}
+
+// printFullIndexLine prints the line of a sync that ran a full index because
+// it had to reparse too many files. It prints nothing for each other run.
+func printFullIndexLine(w io.Writer, stats indexer.Stats) {
+	if line := stats.FullIndexLine(); line != "" {
+		fmt.Fprintln(w, line)
+	}
 }
 
 // printSyncSummary extends printSummary's default files/nodes/edges/
