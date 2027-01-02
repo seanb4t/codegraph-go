@@ -60,8 +60,9 @@ None.
 
 ## Impact
 
-- `internal/indexer/tsextract`, `internal/indexer/goextract`: the walk over the statements at the top level of a file, over the initializer of the blank variable, and over the function values of an initializer. It records calls and assignments. The rules of a call, of a name and of an assignment are the ones of today.
-- `internal/indexer`: no change to pass 2 or to the sync. A `calls` edge can have a file node as its source today, in Rust.
+- `internal/indexer/tsextract`, `internal/indexer/goextract`: the walk over the statements at the top level of a file, over the initializer of the blank variable, and over the function values of an initializer. It records calls and assignments. The rules of a call, of a name and of an assignment are the ones of a named function. Some of them change for a named function too, where today they give a wrong edge: the write of a loop header, of a Go select case and of a target with a type assertion, and a `var` of an inner block.
+- `internal/indexer`: no change to the sync. Pass 2 gets one rule: a callback that replaces a method or an imported function takes no caller from it. A `calls` edge can have a file node as its source today, in Rust.
+- `internal/query/expand.go`: the walk of `explore` takes a file after each other node and does not go on from it.
 - `internal/query/testfile.go`: the text of the note for TypeScript, TSX and JavaScript, and the comment on Go.
 - `internal/cli/affected.go`, `docs/CLI-REFERENCE.md`: the help of `affected`.
 - `internal/mcp/resources/callers.md`, `internal/mcp/resources/impact.md`: a paragraph on a caller of the kind `file`.
