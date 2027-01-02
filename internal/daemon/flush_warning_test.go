@@ -91,7 +91,7 @@ func TestFlushLogsAFullIndex(t *testing.T) {
 	}{
 		{"A sync above the limits", indexer.Stats{TooLargeForSync: &indexer.ReparseCount{Reparse: 3000, Total: 4761}}, nil, line},
 		{"A sync that stayed one", indexer.Stats{FilesReparsed: 3}, nil, ""},
-		{"A full index that failed", indexer.Stats{Files: 4761}, errSync, "daemon: sync: injected sync error\n"},
+		{"A full index that failed", indexer.Stats{Files: 4761, TooLargeForSync: &indexer.ReparseCount{Reparse: 3000, Total: 4761}}, errSync, "daemon: sync: injected sync error\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root, _ := fakeFixture(t)

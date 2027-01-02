@@ -79,7 +79,7 @@ func TestSyncReportsAFullIndex(t *testing.T) {
 	}{
 		{name: "The command", stats: tooLarge, stdout: summary, stderr: line},
 		{name: "The command with --quiet", stats: tooLarge, quiet: true},
-		{name: "A run that failed", stats: indexer.Stats{Files: 4761}, err: errRun},
+		{name: "A run that failed", stats: indexer.Stats{Files: 4761, TooLargeForSync: &indexer.ReparseCount{Reparse: 3000, Total: 4761}}, err: errRun},
 		{name: "A full index for another reason", stats: full, stdout: summary},
 		{name: "The startup sync", stats: tooLarge, startup: true, stderr: line},
 		{name: "A startup sync for another reason", stats: full, startup: true},

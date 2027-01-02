@@ -146,6 +146,8 @@ None. The store format does not change. An older binary refuses the store becaus
 - The memory of a sync below the limits. In a repository where 1,000 files are less than 25 %, a sync of more than 1,000 files stays a sync. The largest one in the replay of Cassandra needed 840 MB with the collector target of the prototype, and needs more without it. Nobody measured that replay without the target. The stored indexes of #607 and #197 are the answer to it.
 - The memory of a sync that passes the limits late. It is higher than that of a plain full index (D2).
 - A reader that keeps the store open through each retry of the exchange. The large sync then fails with the store-locked error after the work of a full index, and the old graph stays. The daemon tries again up to 5 times and then waits for the next change. A sync in the process of that reader shares its handle and succeeds today. Each full index has this limit already.
+- A file system that cannot exchange two directories in one step. Each full index of an existing store fails there today, also the one after an upgrade. A large sync now needs that exchange too, so it fails there, where the sync of today commits in place. The old graph stays, and the error names the exchange. Nobody tested which file systems this concerns.
+- The disk space of a large sync. The full index needs space for a second store until the exchange.
 - A bound in megabytes, on macOS or on Linux. Linux was not measured, and the change claims only its behavior there.
 - A line about the full index for the worktree index. Its build in the background has its own two lines (D6).
 - A line about a full index that ran for another reason, such as a new revision.

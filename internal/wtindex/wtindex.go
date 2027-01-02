@@ -3,7 +3,8 @@
 //
 // Prepare copies the other index as a pebble checkpoint into a temporary
 // directory under the worktree root and syncs the copy with the worktree's
-// files, when few enough files differ. Otherwise it returns a pending Build,
+// files, when few enough files differ and the sync needs no full index of
+// many files. Otherwise it returns a pending Build,
 // whose Finish builds the index later. Either way the finished index is
 // renamed to <worktree>/.codegraph, so a reader never opens one that is not
 // complete.
@@ -27,10 +28,11 @@ import (
 type Limits struct {
 	// Foreground is the most changed files Prepare syncs before it
 	// returns. It must be at least 1. More changed files leave the build
-	// to Finish.
+	// to Finish, and so does a sync that needs a full index of more files
+	// than that.
 	Foreground int
-	// SeededFraction is the largest share of changed files, out of the
-	// worktree's files, for which Finish syncs the copied index. Above it,
+	// SeededFraction is the largest share of Build.Changed out of
+	// Build.Total for which Finish syncs the copied index. Above it,
 	// Finish indexes the worktree from scratch.
 	SeededFraction float64
 }
@@ -62,7 +64,8 @@ type Build struct {
 	// sync because more than Limits.Foreground files changed, or because the
 	// sync needed a full index of more files than that. A changed build
 	// constraint counts as a change of every file. With
-	// ReasonTooManyToReparse, Changed counts the files to reparse.
+	// ReasonTooManyToReparse, Changed counts the files to reparse that the
+	// sync knew when it stopped.
 	Changed, Total int
 	// Warnings holds the warning errors of the build: of the full index of
 	// Finish, and of each sync, which can fall back to a full index. Only
@@ -100,7 +103,7 @@ type Build struct {
 
 // Prepare gives the worktree at worktreeRoot an index made from the index
 // of the working tree at mainRoot, when that takes at most lim.Foreground
-// changed files. It returns a ready Build when <worktree>/.codegraph
+// changed files and no full index of more files than that. It returns a ready Build when <worktree>/.codegraph
 // exists, and a pending Build when the index is left to Finish. It never
 // changes mainRoot's index. An error means no index will be made, and the
 // temporary directory is gone or the error says that it stays. With an error,
@@ -196,8 +199,8 @@ func (b *Build) seed(mainStore string) (string, error) {
 	return "", nil
 }
 
-// seedUsable reports whether a sync of the store at storeDir stays
-// incremental: the store has every record a sync needs, this build's
+// seedUsable reports whether an incremental sync can use the store at
+// storeDir: the store has every record a sync needs, this build's
 // schema version, this build's indexer revision and this machine's system.
 func seedUsable(storeDir string) (bool, error) {
 	full, err := indexer.NeedsFullIndex(storeDir)
@@ -223,7 +226,7 @@ func seedUsable(storeDir string) (bool, error) {
 }
 
 // Finish builds a pending index and places it. It syncs the copied index
-// when at most lim.SeededFraction of the worktree's files changed, and
+// when Changed is at most lim.SeededFraction of Total, and
 // indexes the worktree from scratch otherwise. It returns ctx's error,
 // without placing the index, when ctx ends first. Another index that
 // appears at the worktree root first wins, and Finish discards its own.
@@ -273,8 +276,7 @@ func (b *Build) build() error {
 var fullIndex = indexer.Run
 
 // syncIndex is the sync that Prepare and a seeded build run on the copied
-// index. A test replaces it to make Prepare fail, to end its context, or to
-// give a sync a warning.
+// index. A test replaces it to choose the result of that sync.
 var syncIndex = indexer.Sync
 
 // place moves the build's directory into place, unless ctx has ended. An

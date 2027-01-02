@@ -49,12 +49,14 @@ func (o Options) defaultPlatform() gobuild.Platform {
 }
 
 // ErrTooManyChanges is the error Sync returns when more files changed than
-// Options.MaxChanged allows, or when it needs a full index of more files
-// than that. The store is unchanged. Match it with errors.As.
+// Options.MaxChanged allows, or when a changed build constraint or too many
+// files to reparse need a full index of more files than that. The store is
+// unchanged. Match it with errors.As.
 type ErrTooManyChanges struct {
 	// Changed counts the added, modified and deleted files. It counts every
-	// file when Constraint is true, and the files to reparse when Reparse is
-	// true.
+	// file when Constraint is true. When Reparse is true, it counts the files
+	// to reparse that the sync knew when it stopped, so the full count can be
+	// higher.
 	Changed int
 	// Total counts the files discovered in the repository.
 	Total int
@@ -90,7 +92,8 @@ type Stats struct {
 	// FilesReparsed, FilesPruned, NodesRemoved, EdgesRemoved, and
 	// DependentsRecomputed are Sync-only summary counts (Phase 4 D-01b) —
 	// zero-valued for a from-scratch Run. FilesReparsed is the size of the
-	// Extract() batch (added ∪ modified ∪ dependent); FilesPruned counts
+	// Extract() batch (added ∪ modified ∪ dependent), or every file when the
+	// sync ran a full index, which leaves the other counts zero; FilesPruned counts
 	// modified+deleted files whose subgraph was pruned via the x/ index;
 	// NodesRemoved/EdgesRemoved count the individual n/e records
 	// point-deleted during that prune; DependentsRecomputed counts files

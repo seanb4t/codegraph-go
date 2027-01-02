@@ -129,12 +129,13 @@ func Sync(repoRoot, storeDir string, opts Options) (Stats, error) {
 	// The sync needs a full index, by the check above or by a check of
 	// syncIncremental under the writer lock. Sync delegates to the
 	// from-scratch code path of Run, which stamps each capability flag
-	// and the revision, so each later Sync is incremental. The full index
+	// and the revision, so a later Sync can use the store. The full index
 	// refuses a store whose revision went above this binary since the
 	// last check.
 	opts.refuseNewerStore = true
 	stats, err := run(context.Background(), repoRoot, storeDir, opts)
 	stats.FilesReparsed = stats.Files
+	stats.Duration = time.Since(start)
 	if err == nil && tooLarge != nil {
 		stats.TooLargeForSync = &tooLarge.count
 	}

@@ -9,4 +9,4 @@ const ExtractorRevision uint32 = 48
 
 // ExtractorSourcesHash is the hash of the indexer sources and of the
 // tree-sitter module versions that ExtractorRevision stands for.
-const ExtractorSourcesHash = "bcec1716caba50c42b263d9fa2c4239cc4e5938b0ece9ce07e303ab5032a0962"
+const ExtractorSourcesHash = "8378d5b1853617d43c6114738ead57c7637354426c17273498dc6f7214a81ac2"

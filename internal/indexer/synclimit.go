@@ -6,11 +6,11 @@ import "fmt"
 // commit, and a full index does not. So a sync above both of these limits
 // leaves its work to a full index. Only a test sets them.
 var (
-	// fullIndexFiles is the largest number of files that a sync reparses in
-	// a repository of any size.
+	// fullIndexFiles is the number of files that a sync can always reparse,
+	// whatever their share of the repository.
 	fullIndexFiles = 1000
-	// fullIndexPercent is the largest share of the source files, in percent,
-	// that a sync reparses in a repository with more files than that.
+	// fullIndexPercent is the share of the source files, in percent, that a
+	// sync can always reparse, whatever their number.
 	fullIndexPercent = 25
 )
 
@@ -30,9 +30,9 @@ func (e *syncTooLargeError) Error() string {
 
 func (e *syncTooLargeError) Unwrap() error { return errStoreNeedsRebuild }
 
-// checkReparse returns the error with which a sync stops before it parses
-// files that bring it to reparse files of the total source files, and nil
-// when the sync goes on.
+// checkReparse returns the error that stops a sync whose next parse brings
+// its count of parsed files to reparse, out of total source files. It
+// returns nil when the sync goes on.
 func (o Options) checkReparse(reparse, total int) error {
 	if !tooLargeForSync(reparse, total) {
 		return nil
@@ -43,7 +43,7 @@ func (o Options) checkReparse(reparse, total int) error {
 }
 
 // needFullIndex returns the error of a sync that needs a full index of that
-// many files: refusal for a caller whose Options.MaxChanged is lower than
+// many files: refusal for a caller that sets Options.MaxChanged below
 // files, and rebuild, which makes Sync run the full index, for each other
 // caller.
 func (o Options) needFullIndex(files int, refusal *ErrTooManyChanges, rebuild error) error {

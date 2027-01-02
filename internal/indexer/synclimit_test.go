@@ -17,7 +17,7 @@ import (
 	"github.com/seanb4t/codegraph-go/internal/testtree"
 )
 
-// setSyncLimits lowers the two limits of tooLargeForSync for the test, so
+// setSyncLimits sets the two limits of tooLargeForSync for the test, so
 // that a small tree passes them.
 func setSyncLimits(t *testing.T, files, percent int) {
 	t.Helper()
@@ -58,8 +58,8 @@ func editApart(n int) []syncStep {
 	return steps
 }
 
-// callersTree is a tree of five Go files. Three of them call Open, which
-// open.go declares when it is there, and one calls nothing.
+// callersTree is a tree of Go files. Three of them call Open, and one calls
+// nothing. open.go has the source open, and is absent when that is empty.
 func callersTree(open string) map[string]string {
 	files := map[string]string{"go.mod": "module example.com/m\n\ngo 1.27\n", "apart.go": "package m\n\nfunc apart() {}\n"}
 	for i := range 3 {
