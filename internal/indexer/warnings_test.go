@@ -10,6 +10,16 @@ import (
 	"pgregory.net/rapid"
 )
 
+func TestFullIndexLine(t *testing.T) {
+	above := Stats{TooLargeForSync: &ReparseCount{Reparse: 3000, Total: 4761}}
+	if got, want := above.FullIndexLine(), "sync: 3000 of 4761 files to reparse, so a full index ran"; got != want {
+		t.Errorf("FullIndexLine = %q, want %q", got, want)
+	}
+	if got := (Stats{Files: 3, FilesReparsed: 3}).FullIndexLine(); got != "" {
+		t.Errorf("FullIndexLine = %q for a run that was not above the limits, want nothing", got)
+	}
+}
+
 func TestLeavesSplitsOnlyAJoin(t *testing.T) {
 	a, b := errors.New("a-text"), errors.New("b-text")
 	for _, tc := range []struct {

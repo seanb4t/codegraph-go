@@ -42,9 +42,13 @@ var DefaultLimits = Limits{Foreground: 50, SeededFraction: 0.15}
 const (
 	ReasonTooManyChanges = "too many files differ from the main checkout's index"
 	ReasonConstraint     = "the build constraint of a Go file differs from the main checkout's index"
-	ReasonMainLocked     = "another codegraph process holds the main checkout's index"
-	ReasonMainOutdated   = "the main checkout's index needs a full rebuild"
-	ReasonOtherDevice    = "the main checkout's index is on another filesystem"
+	// ReasonTooManyToReparse is the reason when the files that depend on a
+	// few changes bring the sync of the copy above the limits for a full
+	// index.
+	ReasonTooManyToReparse = "a sync would reparse too many files of the worktree"
+	ReasonMainLocked       = "another codegraph process holds the main checkout's index"
+	ReasonMainOutdated     = "the main checkout's index needs a full rebuild"
+	ReasonOtherDevice      = "the main checkout's index is on another filesystem"
 )
 
 // Build is the outcome of Prepare.
@@ -55,8 +59,10 @@ type Build struct {
 	Reason string
 	// Changed and Total count the files that differ from the copied index
 	// and the worktree's files. Prepare sets them only when it stopped its
-	// sync because more than Limits.Foreground files changed. A changed
-	// build constraint counts as a change of every file.
+	// sync because more than Limits.Foreground files changed, or because the
+	// sync needed a full index of more files than that. A changed build
+	// constraint counts as a change of every file. With
+	// ReasonTooManyToReparse, Changed counts the files to reparse.
 	Changed, Total int
 	// Warnings holds the warning errors of the build: of the full index of
 	// Finish, and of each sync, which can fall back to a full index. Only
@@ -130,8 +136,11 @@ func Prepare(ctx context.Context, worktreeRoot, mainRoot string, lim Limits) (*B
 	switch {
 	case errors.As(err, &tooMany):
 		b.Reason = ReasonTooManyChanges
-		if tooMany.Constraint {
+		switch {
+		case tooMany.Constraint:
 			b.Reason = ReasonConstraint
+		case tooMany.Reparse:
+			b.Reason = ReasonTooManyToReparse
 		}
 		b.Changed, b.Total = tooMany.Changed, tooMany.Total
 		return b, nil
@@ -145,9 +154,10 @@ func Prepare(ctx context.Context, worktreeRoot, mainRoot string, lim Limits) (*B
 }
 
 // Cause returns the reason of a pending build for a message, with the number
-// of changed files when that number is the reason.
+// of files that changed or that a sync would reparse when that number is the
+// reason.
 func (b *Build) Cause() string {
-	if b.Reason != ReasonTooManyChanges {
+	if b.Reason != ReasonTooManyChanges && b.Reason != ReasonTooManyToReparse {
 		return b.Reason
 	}
 	return fmt.Sprintf("%s: %d of %d files", b.Reason, b.Changed, b.Total)

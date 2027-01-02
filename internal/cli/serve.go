@@ -73,7 +73,9 @@ func serveServerPaths(start string) (indexRoot, confineRoot string, hasIndex boo
 // line and returns nil, and that process brings the graph up to date. A
 // store that a newer codegraph wrote is not an error either:
 // serveReconcile writes one stderr line and returns nil, and the server
-// answers from the store as it is. Every other error is returned.
+// answers from the store as it is. Every other error is returned. A sync that
+// ran a full index because it had to reparse too many files gives one stderr
+// line too.
 func serveReconcile(indexRoot string, stderr io.Writer) error {
 	paths, err := indexdir.Resolve(indexRoot)
 	if err != nil {
@@ -84,6 +86,7 @@ func serveReconcile(indexRoot string, stderr io.Writer) error {
 	// before the check for the lock.
 	warnFullIndex(stderr, paths.Store, stats, err)
 	if err == nil {
+		printFullIndexLine(stderr, stats)
 		return nil
 	}
 	switch {

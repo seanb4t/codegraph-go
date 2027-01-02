@@ -552,8 +552,13 @@ func (d *Daemon) flush(_ map[string]struct{}) error {
 	}
 	if err != nil {
 		log.Printf("daemon: sync: %v", err)
-	} else if clearErr := mark.Clear(); clearErr != nil {
-		log.Printf("daemon: clearing pending sidecar: %v", clearErr)
+	} else {
+		if line := stats.FullIndexLine(); line != "" {
+			log.Printf("daemon: %s", line)
+		}
+		if clearErr := mark.Clear(); clearErr != nil {
+			log.Printf("daemon: clearing pending sidecar: %v", clearErr)
+		}
 	}
 
 	if d.onSync != nil {

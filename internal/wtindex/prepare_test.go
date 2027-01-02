@@ -225,6 +225,45 @@ func TestPrepareChangedConstraint(t *testing.T) {
 	}
 }
 
+// TestPrepareTooManyToReparse checks that a sync that would reparse too many
+// files leaves the build to Finish, and that Finish then indexes the
+// worktree from scratch and starts no second sync.
+func TestPrepareTooManyToReparse(t *testing.T) {
+	mainRoot, wt := worktreeFixture(t, map[string]string{"base.go": "package wt\n\nfunc Base() {}\n"})
+	writeFiles(t, wt, map[string]string{"only.go": "package wt\n\nfunc OnlyHere() { Base() }\n"})
+	orig := syncIndex
+	t.Cleanup(func() { syncIndex = orig })
+	syncs := 0
+	syncIndex = func(string, string, indexer.Options) (indexer.Stats, error) {
+		syncs++
+		return indexer.Stats{}, &indexer.ErrTooManyChanges{Changed: 1200, Total: 4761, Reparse: true}
+	}
+
+	b, err := Prepare(t.Context(), wt, mainRoot, DefaultLimits)
+	if err != nil {
+		t.Fatalf("Prepare: %v", err)
+	}
+	defer discard(t, b)
+	if b.Ready || b.Reason != ReasonTooManyToReparse || b.Changed != 1200 || b.Total != 4761 {
+		t.Errorf("Prepare = Ready %v, Reason %q, Changed %d, Total %d; want pending, %q, 1200, 4761", b.Ready, b.Reason, b.Changed, b.Total, ReasonTooManyToReparse)
+	}
+	if got, want := b.Cause(), "a sync would reparse too many files of the worktree: 1200 of 4761 files"; got != want {
+		t.Errorf("Cause = %q; want %q", got, want)
+	}
+
+	if err := b.Finish(t.Context()); err != nil {
+		t.Fatalf("Finish: %v", err)
+	}
+	if !b.Ready || !b.rebuilt || syncs != 1 {
+		t.Errorf("after Finish: Ready %v, rebuilt %v, %d syncs; want a ready index built from scratch and the one sync of Prepare", b.Ready, b.rebuilt, syncs)
+	}
+	nodes, edges := graphOf(t, filepath.Join(wt, indexDirName, storeDirName))
+	freshNodes, freshEdges := freshGraph(t, wt)
+	if !slices.Contains(nodes, onlyHereID) || !slices.Equal(nodes, freshNodes) || !slices.Equal(edges, freshEdges) {
+		t.Errorf("the worktree index differs from a fresh index:\nnodes %v, want %v\nedges %v, want %v", nodes, freshNodes, edges, freshEdges)
+	}
+}
+
 func TestPrepareMainStoreLocked(t *testing.T) {
 	mainRoot, wt := worktreeFixture(t, map[string]string{"base.go": "package wt\n\nfunc Base() {}\n"})
 	writeFiles(t, wt, map[string]string{"only.go": "package wt\n\nfunc OnlyHere() {}\n"})

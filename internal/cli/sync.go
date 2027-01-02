@@ -81,6 +81,9 @@ func newSyncCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if !quiet {
+				printFullIndexLine(cmd.ErrOrStderr(), stats)
+			}
 			printSyncSummary(cmd, stats, quiet, verbose)
 			return nil
 		},
@@ -91,6 +94,14 @@ func newSyncCmd() *cobra.Command {
 	addWorkersFlag(cmd, &workers)
 
 	return cmd
+}
+
+// printFullIndexLine prints the line of a sync that ran a full index because
+// it had to reparse too many files. It prints nothing for each other run.
+func printFullIndexLine(w io.Writer, stats indexer.Stats) {
+	if line := stats.FullIndexLine(); line != "" {
+		fmt.Fprintln(w, line)
+	}
 }
 
 // printSyncSummary extends printSummary's default files/nodes/edges/
