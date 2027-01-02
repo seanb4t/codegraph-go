@@ -3,6 +3,8 @@ package query
 import (
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/seanb4t/codegraph-go/internal/graphstore"
@@ -278,6 +280,65 @@ func TestBFSBounds_NodeCap(t *testing.T) {
 	}
 	if len(nodeIDs) != bounds.MaxNodes {
 		t.Fatalf("expandBFS node cap: got %d nodes, want exactly bounds.MaxNodes=%d", len(nodeIDs), bounds.MaxNodes)
+	}
+}
+
+// TestExpansionAdmitsFilesLast gives a root more callers than each limit
+// takes. A caller that is a function comes in before a caller that is a
+// file, whatever their ids are, and a file comes in when there is room.
+func TestExpansionAdmitsFilesLast(t *testing.T) {
+	nodes := map[string]*schema.Node{
+		"function:root": {Id: "function:root", Kind: goextract.KindFunction, Name: "root", FilePath: "a.ts"},
+	}
+	var edges []*schema.Edge
+	for _, id := range []string{"file:1", "file:2", "file:3", "function:1", "variable:1"} {
+		kind, _, _ := strings.Cut(id, ":")
+		nodes[id] = &schema.Node{Id: id, Kind: kind, Name: id, FilePath: "a.ts"}
+		edges = append(edges, &schema.Edge{Source: id, Target: "function:root", Kind: goextract.RefKindCalls})
+	}
+	r := &expandFakeReader{nodes: nodes, edges: edges}
+
+	bounds := DefaultExploreBFSBounds
+	bounds.MaxNodes = 4
+	got, _, _, err := expandBFS(r, []gatherCandidate{gc("function:root", 1.0)}, bounds)
+	if err != nil {
+		t.Fatalf("expandBFS: %v", err)
+	}
+	if want := []string{"file:1", "function:1", "function:root", "variable:1"}; !slices.Equal(got, want) {
+		t.Errorf("expandBFS nodes = %v, want %v", got, want)
+	}
+
+	got, err = expandGlueNodes(r, []string{"function:root"}, map[string]bool{"a.ts": true}, 3)
+	if err != nil {
+		t.Fatalf("expandGlueNodes: %v", err)
+	}
+	slices.Sort(got)
+	if want := []string{"file:1", "function:1", "variable:1"}; !slices.Equal(got, want) {
+		t.Errorf("expandGlueNodes = %v, want %v", got, want)
+	}
+}
+
+// TestBFSEndsAtAFile gives the root a file as its caller and a function that
+// the same file calls. The walk takes the file, and it does not go on from
+// the file to the function. A function caller takes the walk on.
+func TestBFSEndsAtAFile(t *testing.T) {
+	nodes := make(map[string]*schema.Node)
+	for _, id := range []string{"function:root", "file:suite", "function:other", "function:caller", "function:next"} {
+		kind, _, _ := strings.Cut(id, ":")
+		nodes[id] = &schema.Node{Id: id, Kind: kind, Name: id}
+	}
+	r := &expandFakeReader{nodes: nodes, edges: []*schema.Edge{
+		{Source: "file:suite", Target: "function:root", Kind: goextract.RefKindCalls},
+		{Source: "file:suite", Target: "function:other", Kind: goextract.RefKindCalls},
+		{Source: "function:caller", Target: "function:root", Kind: goextract.RefKindCalls},
+		{Source: "function:caller", Target: "function:next", Kind: goextract.RefKindCalls},
+	}}
+	got, _, _, err := expandBFS(r, []gatherCandidate{gc("function:root", 1.0)}, DefaultExploreBFSBounds)
+	if err != nil {
+		t.Fatalf("expandBFS: %v", err)
+	}
+	if want := []string{"file:suite", "function:caller", "function:next", "function:root"}; !slices.Equal(got, want) {
+		t.Errorf("expandBFS nodes = %v, want %v", got, want)
 	}
 }
 

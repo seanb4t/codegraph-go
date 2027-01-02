@@ -23,10 +23,12 @@ import (
 	"errors"
 	"slices"
 	"sort"
+	"strings"
 
 	"github.com/seanb4t/codegraph-go/internal/bfs"
 	"github.com/seanb4t/codegraph-go/internal/graphstore"
 	"github.com/seanb4t/codegraph-go/internal/indexer/goextract"
+	"github.com/seanb4t/codegraph-go/internal/indexer/nodeid"
 	"github.com/seanb4t/codegraph-go/internal/schema"
 )
 
@@ -276,6 +278,22 @@ func buildExpandAdjacency(r graphstore.Reader) (map[string][]string, []*schema.E
 	return adj, edges, nil
 }
 
+// compareAdmission orders the node ids a and b for a walk with a limit on
+// its nodes: a file comes after each other node, and two nodes of one of
+// these groups are in the order of their ids. A file is the caller of the
+// calls that no function makes, such as the calls of a test suite, and a
+// symbol can have hundreds of them.
+func compareAdmission(a, b string) int {
+	aFile, bFile := nodeid.KindOf(a) == goextract.KindFile, nodeid.KindOf(b) == goextract.KindFile
+	switch {
+	case aFile == bFile:
+		return strings.Compare(a, b)
+	case aFile:
+		return 1
+	}
+	return -1
+}
+
 // expandBFS is H11: build the bounded subgraph node/edge set
 // computeGraphRelevance (rwr.go) later ranks over. Input roots are the
 // H3-H6 gathered/scored candidates (gather.go's gatherCandidate); any
@@ -293,7 +311,8 @@ func buildExpandAdjacency(r graphstore.Reader) (map[string][]string, []*schema.E
 // instruction to "keep deterministic frontier ordering"). WR-04: an
 // edge endpoint that does not resolve to an actual node (a dangling
 // edge) is skipped rather than visited, mirroring Impact's BFS
-// (traverse.go) dangling-skip discipline.
+// (traverse.go) dangling-skip discipline. The walk takes a file and does
+// not go on from it, because the calls of one file have no other relation.
 func expandBFS(r graphstore.Reader, roots []gatherCandidate, bounds ExpandBFSBounds) (nodeIDs, seedIDs []string, edges []*schema.Edge, err error) {
 	pruned := make([]gatherCandidate, 0, len(roots))
 	for _, c := range roots {
@@ -343,7 +362,7 @@ func expandBFS(r graphstore.Reader, roots []gatherCandidate, bounds ExpandBFSBou
 		var next []string
 		for _, id := range frontier {
 			neighbors := append([]string(nil), adj[id]...)
-			sort.Strings(neighbors)
+			slices.SortFunc(neighbors, compareAdmission)
 			for _, n := range neighbors {
 				if bounds.MaxNodes > 0 && len(order) >= bounds.MaxNodes {
 					break
@@ -360,7 +379,9 @@ func expandBFS(r graphstore.Reader, roots []gatherCandidate, bounds ExpandBFSBou
 				}
 				visited[n] = true
 				order = append(order, n)
-				next = append(next, n)
+				if nodeid.KindOf(n) != goextract.KindFile {
+					next = append(next, n)
+				}
 			}
 			if bounds.MaxNodes > 0 && len(order) >= bounds.MaxNodes {
 				break
@@ -464,8 +485,9 @@ func admitGlueCandidate(r graphstore.Reader, id string, rootSet, surfacedFiles, 
 // across every root are capped at glueCap; when the cap binds,
 // candidates are kept in sorted-Id order — RESEARCH §C.2/H12's own
 // admission order is not recoverable from the frozen capture, so D-04's
-// lowest-Id-first convention is used (matching sortRWRScores), giving repeated calls over the same
-// input an identical result.
+// lowest-Id-first convention is used (matching sortRWRScores), with the
+// files last, giving repeated calls over the same input an identical
+// result.
 func expandGlueNodes(r graphstore.Reader, rootIDs []string, surfacedFiles map[string]bool, glueCap int) ([]string, error) {
 	if glueCap <= 0 || len(rootIDs) == 0 {
 		return nil, nil
@@ -505,7 +527,7 @@ func expandGlueNodes(r graphstore.Reader, rootIDs []string, surfacedFiles map[st
 	for id := range candidates {
 		ids = append(ids, id)
 	}
-	sort.Strings(ids)
+	slices.SortFunc(ids, compareAdmission)
 	if len(ids) > glueCap {
 		ids = ids[:glueCap]
 	}
