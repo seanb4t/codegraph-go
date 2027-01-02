@@ -126,6 +126,7 @@ type Stats struct {
 // run that fails or stops halfway leaves the store as it was. See run for
 // the steps.
 func Run(repoRoot, storeDir string, opts Options) (Stats, error) {
+	defer lowerGCTarget()()
 	return run(context.Background(), repoRoot, storeDir, opts)
 }
 

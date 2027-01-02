@@ -108,6 +108,7 @@ func needsRebuild(meta *schema.Meta, platform gobuild.Platform) bool {
 // nodes (loadStoreView's symbols), not just the reparse batch, so a
 // reference into an unchanged file still resolves (RESEARCH Pitfall 1).
 func Sync(repoRoot, storeDir string, opts Options) (Stats, error) {
+	defer lowerGCTarget()()
 	start := time.Now()
 
 	rebuild, err := needsFileIndexBackfill(storeDir, opts.defaultPlatform())
