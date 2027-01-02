@@ -135,6 +135,10 @@ func patternIdentifiers(pattern *tree_sitter.Node) []*tree_sitter.Node {
 			for i := uint(0); i < n.NamedChildCount(); i++ {
 				visit(n.NamedChild(i))
 			}
+		case "non_null_expression":
+			if c := innerTarget(n); c != nil {
+				visit(c)
+			}
 		}
 	}
 	visit(pattern)

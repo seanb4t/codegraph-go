@@ -100,6 +100,10 @@ type extractor struct {
 	fields map[string]*TypeEnv
 	env    *TypeEnv
 
+	// literals holds the start of each literal_value whose field writes
+	// are recorded, while collectInitializerCalls runs, and is nil else.
+	literals map[uint32]bool
+
 	// typeNodesByName maps a type name to the node id of its first
 	// declaration in the file. A Go method names its receiver type, not a
 	// declaration, so a method of a repeated type attaches to the first
@@ -1299,6 +1303,9 @@ func (ex *extractor) compositeOwnerOf(t *tree_sitter.Node) compositeOwner {
 // the value is a name, it is the value the write binds. The extractor
 // does not record a read of an element value.
 func (ex *extractor) captureCompositeElements(fromID string, body *tree_sitter.Node, owner compositeOwner) {
+	if ex.literals != nil {
+		ex.literals[uint32(body.StartByte())] = true
+	}
 	for i := uint(0); i < body.NamedChildCount(); i++ {
 		elem := body.NamedChild(i)
 		if elem.Kind() != "keyed_element" {

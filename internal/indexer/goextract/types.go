@@ -245,10 +245,11 @@ type UnresolvedRef struct {
 	// for a read. The resolver records what it resolves to as "binds" on
 	// the edge.
 	Value *ValueRef
-	// Callback marks a write in a function value that no node stands for,
-	// such as the callback of a test. It counts for a variable and for a
-	// field, and not for a method: a test that replaces the method of its
-	// own object does not change what the other callers call.
+	// Callback marks a write in a function value outside each function and
+	// method with a node, such as the callback of a test. Only the
+	// TypeScript and JavaScript extractor sets it. The resolver keeps the
+	// edge of such a write to a method, or to a function of another module,
+	// without its role.
 	Callback bool
 	// ImplicitReceiver marks a bare name that may be a member of
 	// ReceiverType, the enclosing type, through its supertypes. When the

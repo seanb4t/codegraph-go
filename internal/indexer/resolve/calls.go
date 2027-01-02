@@ -115,7 +115,7 @@ func Calls(view symbols.View, h symbols.Hierarchy, r goextract.FileResult) CallO
 			}
 			out.edges = append(out.edges, &schema.Edge{
 				Source: ref.FromID, Target: targetID, Kind: goextract.RefKindReferences,
-				Line: ref.Line, Col: ref.Col, Provenance: "ast", Metadata: rs.dataRefMetadata(r, ref),
+				Line: ref.Line, Col: ref.Col, Provenance: "ast", Metadata: rs.dataRefMetadata(r, ref, targetID),
 			})
 			out.resolved++
 		}

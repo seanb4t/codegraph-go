@@ -509,6 +509,8 @@ func TestCallbackAssignments(t *testing.T) {
 	const (
 		realStub = "func Real() {}\n\nfunc Stub() {}\n\nvar run = Real\n"
 		suite    = "g/g_test.go:g/g_test.go"
+
+		configTree = "type Config struct{ Run func() }\n\nfunc Real() {}\n\nfunc Stub() {}\n\nfunc Use() { c := Config{Run: Real}; c.Run() }\n"
 	)
 	runCallCases(t, []callCase{
 		{
@@ -640,6 +642,72 @@ func TestCallbackAssignments(t *testing.T) {
 				""),
 			want: map[string][]string{"g/g.go:First": {"g/g.go:Shown"}, "g/g.go:Second": {"g/g.go:Shown"}},
 		},
+		{
+			name: "A callback replaces a function of an imported module",
+			files: map[string]string{
+				"a.ts":      "export function run() {}\nexport function go() { run(); }\n",
+				"a.test.ts": "import * as a from \"./a\";\nit(\"x\", () => { a.run = fake; });\n",
+			},
+			want: map[string][]string{"a.ts:go": {"a.ts:run"}},
+		},
+		{
+			name: "A callback replaces a function through a default import",
+			files: map[string]string{
+				"a.ts":      "export const run = () => {};\nexport function go() { run(); }\n",
+				"a.test.ts": "import a from \"./a\";\nit(\"x\", () => { a.run = fake; });\n",
+			},
+			want: map[string][]string{"a.ts:go": {"a.ts:run"}},
+		},
+		{
+			name: "A callback sets a variable that holds an arrow function",
+			files: map[string]string{
+				"a.ts":      "export function shown() {}\n",
+				"a.test.ts": "import { shown } from \"./a\";\nlet run = () => {};\nbeforeEach(() => { run = fake; });\nit(\"x\", () => { run(); shown(); });\n",
+			},
+			want: map[string][]string{"a.test.ts:a.test.ts": {"a.ts:shown"}},
+		},
+		{
+			name: "A struct literal of a container sets a field",
+			files: suiteTree(configTree,
+				`var _ = Describe("a", func() { It("x", func() { c := Config{Run: Stub}; c.Run() }) })`),
+			want: map[string][]string{
+				suite:        {"g/g_test.go:Describe", "g/g_test.go:It"},
+				"g/g.go:Use": {"g/g.go:Real"},
+			},
+		},
+		{
+			name: "A nested struct literal in an argument of a container sets a field",
+			files: suiteTree(configTree+"\ntype Outer struct{ In []Config }\n\nfunc Take(o *Outer) {}\n",
+				`var _ = Describe("a", func() { Take(&Outer{In: []Config{{Run: Stub}}}); var c Config; c.Run() })`),
+			want: map[string][]string{
+				suite:        {"g/g.go:Take", "g/g_test.go:Describe"},
+				"g/g.go:Use": {"g/g.go:Real"},
+			},
+		},
+		{
+			name: "A struct literal in a table of a suite sets a field",
+			files: suiteTree(configTree,
+				`var _ = Describe("a", func(c Config) { c.Run() }, Config{Run: Stub})`),
+			want: map[string][]string{
+				suite:        {"g/g_test.go:Describe"},
+				"g/g.go:Use": {"g/g.go:Real"},
+			},
+		},
+		{
+			name: "No struct literal of a container sets the field",
+			files: suiteTree(configTree,
+				`var _ = Describe("a", func() { It("x", func() { c := Config{}; c.Run() }) })`),
+			want: map[string][]string{
+				suite:        {"g/g.go:Real", "g/g_test.go:Describe", "g/g_test.go:It"},
+				"g/g.go:Use": {"g/g.go:Real"},
+			},
+		},
+		{
+			name: "A range loop and a select declare the name of the variable",
+			files: suiteTree(realStub+"\nfunc Use() { run() }\n\nfunc Loop(l []func()) { for _, run := range l { run() } }\n\nfunc Wait(c chan func()) { select { case run := <-c: run() } }\n",
+				`var _ = Describe("a", func() { for _, run := range []func(){Stub} { run() } })`),
+			want: map[string][]string{"g/g.go:Use": {"g/g.go:Real"}, suite: {"g/g_test.go:Describe"}},
+		},
 	})
 }
 
@@ -658,6 +726,7 @@ func TestAssignmentsThroughATypeAssertion(t *testing.T) {
 		"(<any>run) = stub;",
 		"(/* fake */ run as any) = stub;",
 		"for ((run as any) of fakes) {}",
+		"[run!] = [stub];",
 	} {
 		cases = append(cases,
 			callCase{

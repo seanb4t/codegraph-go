@@ -79,11 +79,21 @@ func TestFileCallSyncEquivalence(t *testing.T) {
 		{
 			name: "The method that a callback sets becomes a field",
 			files: map[string]string{
-				"a.ts":      "export function real() {}\nexport class Svc {\n  find() {}\n  use() { this.find(); }\n}\n",
-				"a.test.ts": "import { Svc } from \"./a\";\nit(\"x\", () => { const s = new Svc(); s.find = fake; s.use(); });\n",
+				"a.ts":      "export function real() {}\nexport function kept() {}\nexport class Svc {\n  static all() {}\n  use() { Svc.all(); kept(); }\n}\n",
+				"a.test.ts": "import { Svc } from \"./a\";\nit(\"x\", () => { Svc.all = fake; });\n",
 			},
-			steps: []syncStep{edit("a.ts", "export function real() {}\nexport class Svc {\n  find = real;\n  use() { this.find(); }\n}\n")},
-			check: callEdges(map[string][]string{"a.test.ts:a.test.ts": {"a.ts:Svc.use"}}),
+			steps: []syncStep{edit("a.ts", "export function real() {}\nexport function kept() {}\nexport class Svc {\n  static all = real;\n  use() { Svc.all(); kept(); }\n}\n")},
+			check: callEdges(map[string][]string{"a.ts:Svc.use": {"a.ts:kept"}}),
+		},
+		{
+			name: "A callback sets an inherited method and a caller changes",
+			files: map[string]string{
+				"a.ts":      "export class Base { find() {} }\nexport class Svc extends Base {}\n",
+				"b.ts":      "import { Base } from \"./a\";\nexport function use(b: Base) { b.find(); }\n",
+				"a.test.ts": "import { Svc } from \"./a\";\nit(\"x\", () => { const s = new Svc(); s.find = fake; });\n",
+			},
+			steps: []syncStep{edit("b.ts", "import { Base } from \"./a\";\n// A comment.\nexport function use(b: Base) { b.find(); }\n")},
+			check: callEdges(map[string][]string{"b.ts:use": {"a.ts:Base.find"}}),
 		},
 		{
 			name:  "A Go callee gets a new name",

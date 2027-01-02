@@ -8,8 +8,8 @@ import (
 
 // topLevelCode returns the part of the top-level statement stmt whose calls
 // and assignments the file makes, or nil for an import and for a
-// declaration of a variable, a function, a class or a type. For an export
-// with a value, it is the value.
+// declaration of a variable, a function, a class, an interface or a type
+// alias. For an export with a value, it is the value.
 func topLevelCode(stmt *tree_sitter.Node) *tree_sitter.Node {
 	if stmt.Kind() == "export_statement" {
 		if value := stmt.ChildByFieldName("value"); value != nil {

@@ -24,7 +24,8 @@ type testConvention struct {
 	// helper such as TestUtils.java can be anywhere.
 	leaf bool
 	// limit says why codegraph can miss a test: isTest does not take the
-	// name of its file, or the index does not hold its call. Go has none.
+	// name of its file, or the index does not hold its call. The help of
+	// affected names the limits of Go.
 	limit string
 }
 

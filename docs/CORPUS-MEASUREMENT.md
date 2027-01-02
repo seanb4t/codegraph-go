@@ -73,7 +73,7 @@ Do NOT hand-edit this file.
   - imports: 2187
   - instantiates: 1136
   - overrides: 25
-  - references: 13831
+  - references: 13846
   - returns: 1098
   - type_of: 30
 - **Files by language:**
